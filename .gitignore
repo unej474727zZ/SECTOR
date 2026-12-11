@@ -1,0 +1,22 @@
+# Godot 4+ & .NET
+.godot/
+.mono/
+.vs/
+bin/
+obj/
+
+# Builds, exportaciones y archivos pesados (>100MB rechazados por GitHub)
+/android/
+/build/
+*.apk
+*.aab
+*.pck
+*.zip
+*.exe
+*.x86_64
+
+# Logs y cachés locales
+logs/
+live_agent_console.log
+__pycache__/
+*.pyc

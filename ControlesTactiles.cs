@@ -1,0 +1,1449 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// Controles táctiles automáticos para Android (.apk), modelados exactamente sobre D:\o_s_s_vr:
+/// - Pantalla libre (TouchLookZone):
+///     * Toque rápido = 1 disparo inmediato (sin disparar al deslizar cámara o hacer zoom con 2 dedos).
+///     * Dejar el dedo pegado (>= 165 ms) o doble toque sostenido = disparo continuo hasta soltar el dedo.
+/// - Botón FUEGO dedicado (abajo-derecha): tocar 1 vez fija el DISPARO AUTOMÁTICO (FUEGO: FIJADO), volver a tocar lo detiene.
+/// - Botón ARMAS (debajo del minimapa, mismo diseño e icono SVG que BtnSwitch de o_s_s_vr):
+///     * Toque = abre/cierra Menú Holográfico de 15 armas.
+///     * Deslizar ◄ ► = cambia de arma al instante sin abrir el menú.
+///     * Mantener 2.0s = alterna la linterna de cabecera sin abrir el menú.
+/// </summary>
+public partial class ControlesTactiles : Control
+{
+	private const long TapMaxDurationMs = 240;
+	private const long HoldStartMs = 165;
+	private const long DoubleTapMaxIntervalMs = 300;
+	private const float TapMaxDragBasePx = 26.0f;
+	private const float DoubleTapMaxDistBasePx = 65.0f;
+	private const float SwitchSwipeThresholdBasePx = 28.0f;
+	private const float SwitchHoldFlashlightSec = 2.0f;
+	private const float VistaHoldInspectorSec = 3.0f;
+
+	public bool Activo { get; private set; }
+	public Vector2 Movimiento { get; private set; } = Vector2.Zero;
+	public bool Disparando => _autoFireActivo || _dedoDisparoPantalla != -1;
+	public bool AutoFireActivo => _autoFireActivo;
+	public bool DisparandoSecundario => _btnSecundarioPresionado;
+	public bool TurboTanque => _btnTurboPresionado || _turboToggle;
+	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr (a pie en móvil).</summary>
+	public int ModoMarchaMovil { get; private set; } = 0;
+	public bool FrenandoVehiculo => _btnFrenoPresionado;
+	public bool HablandoMic => _btnMicPresionado;
+	public bool DronSubiendo => _btnDronSubirPresionado && _jugador != null && _jugador.EnModoDron;
+	public bool DronBajando => _btnDronBajarPresionado && _jugador != null && _jugador.EnModoDron;
+
+	public bool ConsumirDisparoCanonPendiente()
+	{
+		bool v = _disparoCanonPendiente;
+		_disparoCanonPendiente = false;
+		return v;
+	}
+
+	public bool ConsumirDisparoMgPendiente()
+	{
+		bool v = _disparoMgPendiente;
+		_disparoMgPendiente = false;
+		return v;
+	}
+
+	private sealed class InfoToquePantalla
+	{
+		public long StartMs;
+		public Vector2 StartPos;
+		public Vector2 LastPos;
+		public bool MovedFar;
+		public bool HoldFiring;
+	}
+
+	private int _dedoMovimiento = -1;
+	private Vector2 _centroPad;
+	private Vector2 _posStick;
+	private float _radioPad = 145.0f;
+	private float _radioStick = 56.0f;
+	private float _escala = 1.0f;
+	private Vector2 _ultimoViewport = Vector2.Zero;
+
+	private readonly Dictionary<int, Vector2> _dedosCamara = new();
+	private readonly Dictionary<int, InfoToquePantalla> _toquesPantalla = new();
+	private readonly HashSet<int> _dedosUiBloqueados = new();
+	private float _prevPinchDist = -1.0f;
+
+	private bool _autoFireActivo = false;
+	private int _dedoDisparoPantalla = -1;
+	private long _ultimoTapMs = 0;
+	private Vector2 _ultimoTapPos = Vector2.Zero;
+
+	private bool _btnSecundarioPresionado = false;
+	private bool _btnTurboPresionado = false;
+	private bool _btnFrenoPresionado = false;
+	private bool _btnMicPresionado = false;
+	private bool _btnDronSubirPresionado = false;
+	private bool _btnDronBajarPresionado = false;
+	private bool _turboToggle = false;
+	private bool _disparoCanonPendiente = false;
+	private bool _disparoMgPendiente = false;
+	private float _feedbackLogsTimer = 0.0f;
+	private int _ultimoNoLeidosChat = 0;
+
+	// Gesto completo del botón ARMAS (igual que BtnSwitch en hud_vr.gd)
+	private int _armasDedo = -1;
+	private Vector2 _armasPosInicio = Vector2.Zero;
+	private bool _armasDeslizo = false;
+	private bool _armasHoldLinternaHecho = false;
+	private float _armasHoldSeg = 0.0f;
+	private float _armasSwipeFlashTimer = 0.0f;
+	private Texture2D _armasIconoTex;
+
+	// Gesto secreto del botón VISTA (1ªP ⇄ 3ªP): toque corto cambia perspectiva, mantener 3.0s abre Inspector 360 limpio
+	private int _vistaDedo = -1;
+	private string _vistaBtnId = "";
+	private float _vistaHoldSeg = 0.0f;
+	private bool _vistaHoldInspectorHecho = false;
+
+	private Jugador _jugador;
+	private readonly List<RectBoton> _botones = new();
+
+	private sealed class RectBoton
+	{
+		public string Id;
+		public string Texto;
+		public Color ColorFondo;
+		public Color ColorBorde;
+		public Rect2 Rect;
+		public int Dedo = -1;
+		public int FontSize = 22;
+	}
+
+	public void Inicializar(Jugador jugador)
+	{
+		_jugador = jugador;
+		Name = "ControlesTactiles";
+		Activo = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) ||
+				 OS.HasFeature("mobile") ||
+				 DisplayServer.IsTouchscreenAvailable();
+
+		Visible = Activo;
+		MouseFilter = MouseFilterEnum.Ignore;
+		SetAnchorsPreset(LayoutPreset.FullRect);
+
+		CargarIconoArmas();
+		if (Activo)
+		{
+			RecalcularBotones();
+		}
+	}
+
+	public void EstablecerActivoParaPruebas(bool activo)
+	{
+		Activo = activo;
+		Visible = activo;
+		if (activo)
+		{
+			if (_armasIconoTex == null) CargarIconoArmas();
+			RecalcularBotones();
+			QueueRedraw();
+		}
+	}
+
+	public void DesactivarAutoFire()
+	{
+		if (_autoFireActivo)
+		{
+			_autoFireActivo = false;
+			QueueRedraw();
+		}
+	}
+
+	public void ResetearPorInspector()
+	{
+		ResetearEstadoTactil();
+	}
+
+	public Rect2 ObtenerRectBotonPorId(string id)
+	{
+		if (_botones.Count == 0) RecalcularBotones();
+		foreach (var b in _botones)
+		{
+			if (b.Id == id && BotonVisible(b)) return b.Rect;
+		}
+		return new Rect2();
+	}
+
+	private void CargarIconoArmas()
+	{
+		if (_armasIconoTex != null) return;
+		const string ruta = "res://assets/textures/tactical_weapon_switch.svg";
+		if (FileAccess.FileExists(ruta))
+		{
+			string svgTxt = FileAccess.GetFileAsString(ruta);
+			if (!string.IsNullOrEmpty(svgTxt))
+			{
+				var img = new Image();
+				if (img.LoadSvgFromString(svgTxt, 0.25f) == Error.Ok && !img.IsEmpty())
+				{
+					_armasIconoTex = ImageTexture.CreateFromImage(img);
+					return;
+				}
+			}
+		}
+		if (ResourceLoader.Exists(ruta))
+		{
+			_armasIconoTex = ResourceLoader.Load<Texture2D>(ruta);
+		}
+	}
+
+	private void RecalcularBotones()
+	{
+		Vector2 vp = GetViewportRect().Size;
+		if (vp.X < 100 || vp.Y < 100) return;
+
+		_ultimoViewport = vp;
+		_escala = Mathf.Clamp(vp.Y / 720.0f, 1.0f, 1.85f);
+
+		// Márgenes amplios que alejan los botones de las zonas de gesto lateral/inferior de Android
+		float safeRightExtra = 0.0f;
+		float safeBottomExtra = 0.0f;
+		Rect2I safe = DisplayServer.GetDisplaySafeArea();
+		Vector2I winSz = DisplayServer.WindowGetSize();
+		if (winSz.X > 100 && winSz.Y > 100 && safe.Size.X > 100 && safe.Size.Y > 100)
+		{
+			float sx = vp.X / winSz.X;
+			float sy = vp.Y / winSz.Y;
+			safeRightExtra = Mathf.Max(0.0f, (winSz.X - (safe.Position.X + safe.Size.X)) * sx);
+			safeBottomExtra = Mathf.Max(0.0f, (winSz.Y - (safe.Position.Y + safe.Size.Y)) * sy);
+		}
+
+		// Joystick grande y cómodo abajo a la izquierda
+		_radioPad = 114.0f * _escala;
+		_radioStick = 45.0f * _escala;
+		_centroPad = new Vector2(_radioPad + 54.0f * _escala, vp.Y - _radioPad - (46.0f * _escala + safeBottomExtra * 0.5f));
+		if (_dedoMovimiento == -1) _posStick = _centroPad;
+
+		_botones.Clear();
+
+		float margenDer = Mathf.Max(82.0f * _escala, safeRightExtra + 48.0f * _escala);
+		float margenAbj = Mathf.Max(58.0f * _escala, safeBottomExtra + 34.0f * _escala);
+		float gap = 16.0f * _escala;
+
+		// Botón dedicado FUEGO / DISPARO AUTO (abajo-derecha, estilo o_s_s_vr BtnAutoFire)
+		float wFuego = 132.0f * _escala;
+		float hFuego = 104.0f * _escala;
+		float xFuego = vp.X - margenDer - wFuego;
+		float yFuego = vp.Y - margenAbj - hFuego;
+
+		float wSec = 98.0f * _escala;
+		float hSec = 78.0f * _escala;
+		float xIzq = xFuego - gap - wSec;
+
+		int fsGrande = Mathf.RoundToInt(17.0f * _escala);
+		int fsMed = Mathf.RoundToInt(15.0f * _escala);
+
+		// 1. Botón FUEGO (toggle DISPARO AUTO / FUEGO: FIJADO)
+		_botones.Add(new RectBoton
+		{
+			Id = "FUEGO",
+			Texto = "FUEGO",
+			ColorFondo = new Color(0.08f, 0.10f, 0.14f, 0.85f),
+			ColorBorde = new Color(1.0f, 0.85f, 0.25f, 0.95f),
+			Rect = new Rect2(xFuego, yFuego, wFuego, hFuego),
+			FontSize = fsGrande
+		});
+
+		// 2. Botón ARMAS debajo del minimapa (mismo lugar, estética y funciones que BtnSwitch de o_s_s_vr)
+		float mapScale = Mathf.Clamp(vp.Y / 720.0f, 1.0f, 1.6f);
+		float mapSide = Mathf.Round(152.0f * mapScale);
+		float wArmas = Mathf.Max(mapSide, 152.0f * _escala);
+		float hArmas = 54.0f * _escala;
+		float xArmas = vp.X - wArmas - 14.0f;
+		float yArmas = 12.0f + mapSide + 8.0f * _escala;
+		_botones.Add(new RectBoton
+		{
+			Id = "ARMAS",
+			Texto = "ARMAS",
+			ColorFondo = new Color(0.08f, 0.10f, 0.14f, 0.85f),
+			ColorBorde = new Color(1.0f, 0.85f, 0.25f, 0.95f),
+			Rect = new Rect2(xArmas, yArmas, wArmas, hArmas),
+			FontSize = fsMed
+		});
+
+		// 2B. Botón BAG (4 slots · máx. 8 kg) justo debajo de ARMAS
+		float hMoch = 44.0f * _escala;
+		_botones.Add(new RectBoton
+		{
+			Id = "MOCHILA",
+			Texto = "BAG",
+			ColorFondo = new Color(0.06f, 0.14f, 0.20f, 0.82f),
+			ColorBorde = new Color(0.38f, 0.92f, 1.0f, 0.88f),
+			Rect = new Rect2(xArmas, yArmas + hArmas + 8.0f * _escala, wArmas, hMoch),
+			FontSize = Mathf.Max(13, Mathf.RoundToInt(13.5f * _escala))
+		});
+
+		// SALTAR (solo a pie, a la izquierda de FUEGO)
+		_botones.Add(new RectBoton
+		{
+			Id = "SALTAR",
+			Texto = "SALTAR",
+			ColorFondo = new Color(0.28f, 0.78f, 0.98f, 0.16f),
+			ColorBorde = new Color(0.55f, 0.88f, 1.0f, 0.50f),
+			Rect = new Rect2(xIzq, vp.Y - margenAbj - hSec, wSec, hSec),
+			FontSize = fsMed
+		});
+
+		// FRENO (EXCLUSIVO al pilotar cualquier vehículo, en el lugar de SALTAR)
+		_botones.Add(new RectBoton
+		{
+			Id = "FRENO",
+			Texto = "FRENO",
+			ColorFondo = new Color(0.94f, 0.18f, 0.16f, 0.24f),
+			ColorBorde = new Color(1.0f, 0.44f, 0.36f, 0.72f),
+			Rect = new Rect2(xIzq, vp.Y - margenAbj - hSec, wSec, hSec),
+			FontSize = fsMed
+		});
+
+		// C4! / MG 12.7 / FRAG (encima de SALTAR / FRENO)
+		float yC4 = vp.Y - margenAbj - hSec - gap - hSec;
+		_botones.Add(new RectBoton
+		{
+			Id = "DETONAR",
+			Texto = "C4!",
+			ColorFondo = new Color(1.0f, 0.48f, 0.14f, 0.16f),
+			ColorBorde = new Color(1.0f, 0.65f, 0.32f, 0.52f),
+			Rect = new Rect2(xIzq, yC4, wSec, hSec),
+			FontSize = fsMed
+		});
+
+		// ▲ SUBIR y ▼ BAJAR (EXCLUSIVOS al volar el DRON FPV)
+		_botones.Add(new RectBoton
+		{
+			Id = "DRON_UP",
+			Texto = "▲ SUBIR",
+			ColorFondo = new Color(0.14f, 0.78f, 0.52f, 0.30f),
+			ColorBorde = new Color(0.42f, 1.0f, 0.74f, 0.90f),
+			Rect = new Rect2(xIzq, yC4, wSec, hSec),
+			FontSize = fsMed
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "DRON_DN",
+			Texto = "▼ BAJAR",
+			ColorFondo = new Color(0.16f, 0.58f, 0.94f, 0.30f),
+			ColorBorde = new Color(0.46f, 0.86f, 1.0f, 0.90f),
+			Rect = new Rect2(xIzq, vp.Y - margenAbj - hSec, wSec, hSec),
+			FontSize = fsMed
+		});
+
+		// Botones compactos ▲ / ▼ de cambios de velocidad (EXCLUSIVOS en Moto Manual o 3 Modos)
+		float wGear = 78.0f * _escala;
+		float hGear = 56.0f * _escala;
+		float xGear = xIzq - gap - wGear;
+		_botones.Add(new RectBoton
+		{
+			Id = "SUBIR_M",
+			Texto = "▲ VEL+",
+			ColorFondo = new Color(0.92f, 0.50f, 0.12f, 0.28f),
+			ColorBorde = new Color(1.0f, 0.78f, 0.34f, 0.85f),
+			Rect = new Rect2(xGear, yC4, wGear, hGear),
+			FontSize = fsMed
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "BAJAR_M",
+			Texto = "▼ VEL-",
+			ColorFondo = new Color(0.18f, 0.62f, 0.92f, 0.28f),
+			ColorBorde = new Color(0.48f, 0.88f, 1.0f, 0.85f),
+			Rect = new Rect2(xGear, yC4 + hGear + gap * 0.65f, wGear, hGear),
+			FontSize = fsMed
+		});
+
+		// USAR (encima de C4!): OCULTO por defecto, solo aparece cuando hay interacción necesaria
+		_botones.Add(new RectBoton
+		{
+			Id = "USAR",
+			Texto = "USAR",
+			ColorFondo = new Color(0.20f, 0.88f, 0.52f, 0.22f),
+			ColorBorde = new Color(0.45f, 1.0f, 0.70f, 0.72f),
+			Rect = new Rect2(xIzq, yC4 - gap - hSec, wSec, hSec),
+			FontSize = fsMed
+		});
+
+		// DRON (a pie) / MIRA-VISTA (en vehículo) encima de FUEGO
+		float hDron = 66.0f * _escala;
+		float yDron = yFuego - gap - hDron;
+		_botones.Add(new RectBoton
+		{
+			Id = "DRON",
+			Texto = "DRON",
+			ColorFondo = new Color(0.38f, 0.92f, 0.58f, 0.16f),
+			ColorBorde = new Color(0.55f, 0.96f, 0.70f, 0.52f),
+			Rect = new Rect2(xFuego + (wFuego - wSec) * 0.5f, yDron, wSec, hDron),
+			FontSize = fsMed
+		});
+
+		// Botón prominente VISTA (3ªP ⇄ 1ªP) justo encima de DRON
+		float hVista = 52.0f * _escala;
+		_botones.Add(new RectBoton
+		{
+			Id = "VISTA",
+			Texto = "3ªP ⇄ 1ªP",
+			ColorFondo = new Color(0.10f, 0.68f, 0.98f, 0.34f),
+			ColorBorde = new Color(0.45f, 0.96f, 1.0f, 0.94f),
+			Rect = new Rect2(xFuego + (wFuego - wSec) * 0.5f, yDron - gap - hVista, wSec, hVista),
+			FontSize = fsMed
+		});
+
+		// Barra superior derecha (izquierda del minimapa): GFX | LOGS | MOTO | T-72 | HUD
+		float wHud = 92.0f * _escala;
+		float hHud = 54.0f * _escala;
+		float xHud = vp.X - (mapSide + 28.0f * _escala) - wHud;
+		float yHud = 18.0f;
+		_botones.Add(new RectBoton
+		{
+			Id = "HUD",
+			Texto = "HUD",
+			ColorFondo = new Color(0.64f, 0.46f, 0.94f, 0.20f),
+			ColorBorde = new Color(0.80f, 0.68f, 1.0f, 0.55f),
+			Rect = new Rect2(xHud, yHud, wHud, hHud),
+			FontSize = fsMed
+		});
+
+		// SALA debajo de HUD para no invadir el HUD superior izquierdo ni el minimapa/ARMAS
+		_botones.Add(new RectBoton
+		{
+			Id = "SALA",
+			Texto = "SALA",
+			ColorFondo = new Color(0.76f, 0.34f, 0.94f, 0.24f),
+			ColorBorde = new Color(0.90f, 0.64f, 1.0f, 0.72f),
+			Rect = new Rect2(xHud, yHud + hHud + gap * 0.6f, wHud, 46.0f * _escala),
+			FontSize = fsMed
+		});
+
+		float wTanque = 104.0f * _escala;
+		float xTanque = xHud - gap - wTanque;
+		_botones.Add(new RectBoton
+		{
+			Id = "TANQUE",
+			Texto = "T-72",
+			ColorFondo = new Color(0.95f, 0.72f, 0.16f, 0.22f),
+			ColorBorde = new Color(1.0f, 0.86f, 0.36f, 0.65f),
+			Rect = new Rect2(xTanque, yHud, wTanque, hHud),
+			FontSize = fsMed
+		});
+
+		// Botón CLIMA / HORARIO debajo de T-72 (a la izquierda de SALA)
+		_botones.Add(new RectBoton
+		{
+			Id = "CLIMA",
+			Texto = "REAL",
+			ColorFondo = new Color(0.16f, 0.62f, 0.94f, 0.24f),
+			ColorBorde = new Color(0.48f, 0.88f, 1.0f, 0.76f),
+			Rect = new Rect2(xTanque, yHud + hHud + gap * 0.6f, wTanque, 46.0f * _escala),
+			FontSize = Mathf.Max(13, Mathf.RoundToInt(13.5f * _escala))
+		});
+
+		float wMoto = 104.0f * _escala;
+		float xMoto = xTanque - gap - wMoto;
+		_botones.Add(new RectBoton
+		{
+			Id = "MOTO",
+			Texto = "MOTO",
+			ColorFondo = new Color(0.18f, 0.76f, 0.96f, 0.22f),
+			ColorBorde = new Color(0.44f, 0.92f, 1.0f, 0.65f),
+			Rect = new Rect2(xMoto, yHud, wMoto, hHud),
+			FontSize = fsMed
+		});
+
+		float wLogs = 92.0f * _escala;
+		float xLogs = xMoto - gap - wLogs;
+		_botones.Add(new RectBoton
+		{
+			Id = "LOGS",
+			Texto = "LOGS",
+			ColorFondo = new Color(0.12f, 0.72f, 0.36f, 0.24f),
+			ColorBorde = new Color(0.32f, 0.96f, 0.56f, 0.72f),
+			Rect = new Rect2(xLogs, yHud, wLogs, hHud),
+			FontSize = fsMed
+		});
+
+		float wGfx = 90.0f * _escala;
+		float xGfx = xLogs - gap - wGfx;
+		_botones.Add(new RectBoton
+		{
+			Id = "GFX",
+			Texto = "GFX",
+			ColorFondo = new Color(0.95f, 0.56f, 0.16f, 0.22f),
+			ColorBorde = new Color(1.0f, 0.78f, 0.38f, 0.68f),
+			Rect = new Rect2(xGfx, yHud, wGfx, hHud),
+			FontSize = fsMed
+		});
+
+		// Botón TURBO encima del joystick izquierdo + botones MIC (Push-to-Talk) y CHAT a su derecha
+		float wTurbo = 108.0f * _escala;
+		float hTurbo = 52.0f * _escala;
+		float yTurbo = _centroPad.Y - _radioPad - gap * 0.8f - hTurbo;
+		float xTurbo = _centroPad.X - wTurbo * 0.5f;
+		_botones.Add(new RectBoton
+		{
+			Id = "TURBO",
+			Texto = "TURBO",
+			ColorFondo = new Color(0.14f, 0.72f, 0.92f, 0.16f),
+			ColorBorde = new Color(0.38f, 0.90f, 1.0f, 0.55f),
+			Rect = new Rect2(xTurbo, yTurbo, wTurbo, hTurbo),
+			FontSize = fsMed
+		});
+
+		float wComm = 88.0f * _escala;
+		float xMic = xTurbo + wTurbo + gap * 0.65f;
+		_botones.Add(new RectBoton
+		{
+			Id = "MIC",
+			Texto = "MIC",
+			ColorFondo = new Color(0.10f, 0.64f, 0.34f, 0.24f),
+			ColorBorde = new Color(0.32f, 0.98f, 0.58f, 0.78f),
+			Rect = new Rect2(xMic, yTurbo, wComm, hTurbo),
+			FontSize = fsMed
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "CHAT",
+			Texto = "CHAT",
+			ColorFondo = new Color(0.36f, 0.24f, 0.84f, 0.24f),
+			ColorBorde = new Color(0.68f, 0.52f, 1.0f, 0.78f),
+			Rect = new Rect2(xMic + wComm + gap * 0.55f, yTurbo, wComm, hTurbo),
+			FontSize = fsMed
+		});
+
+		// Cuarteto táctico compacto sobre TURBO: SONAR, SAT, NVG, TRANCE
+		float wTac = 74.0f * _escala;
+		float hTac = 46.0f * _escala;
+		float yTac = yTurbo - gap * 0.7f - hTac;
+		float xTacBase = 36.0f * _escala;
+		float tacStep = wTac + gap * 0.55f;
+		_botones.Add(new RectBoton
+		{
+			Id = "SONAR",
+			Texto = "SONAR",
+			ColorFondo = new Color(0.10f, 0.68f, 0.96f, 0.20f),
+			ColorBorde = new Color(0.38f, 0.94f, 1.0f, 0.65f),
+			Rect = new Rect2(xTacBase, yTac, wTac, hTac),
+			FontSize = fsMed
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "SAT",
+			Texto = "SAT",
+			ColorFondo = new Color(0.24f, 0.42f, 0.96f, 0.20f),
+			ColorBorde = new Color(0.55f, 0.78f, 1.0f, 0.65f),
+			Rect = new Rect2(xTacBase + tacStep, yTac, wTac, hTac),
+			FontSize = fsMed
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "NVG",
+			Texto = "NVG",
+			ColorFondo = new Color(0.12f, 0.78f, 0.34f, 0.20f),
+			ColorBorde = new Color(0.42f, 1.0f, 0.58f, 0.65f),
+			Rect = new Rect2(xTacBase + tacStep * 2.0f, yTac, wTac, hTac),
+			FontSize = fsMed
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "RADIO",
+			Texto = "TRANCE",
+			ColorFondo = new Color(0.56f, 0.20f, 0.88f, 0.22f),
+			ColorBorde = new Color(0.28f, 0.90f, 1.0f, 0.70f),
+			Rect = new Rect2(xTacBase + tacStep * 3.0f, yTac, wTac * 1.12f, hTac),
+			FontSize = fsMed
+		});
+	}
+
+	private bool BotonVisible(RectBoton btn)
+	{
+		if (_jugador == null) return true;
+		bool enVeh = _jugador.EnVehiculo;
+		if (btn.Id == "ARMAS") return !enVeh;
+		if (btn.Id == "MOCHILA") return !enVeh && !_jugador.EscondidoEnTanqueAgua;
+		if (btn.Id == "FRENO") return enVeh;
+		if (btn.Id == "SALTAR") return !enVeh && !_jugador.EnModoDron;
+		if (btn.Id == "DRON_UP" || btn.Id == "DRON_DN") return !enVeh && _jugador.EnModoDron;
+		if (btn.Id == "USAR") return _jugador.NecesitaUsar;
+		if (btn.Id == "DETONAR") return enVeh || (!_jugador.EnModoDron && (_jugador.CargandoObjeto || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados));
+		if (btn.Id == "SUBIR_M" || btn.Id == "BAJAR_M")
+			return false;
+		if (btn.Id == "VISTA") return !enVeh && !_jugador.EnModoDron;
+		if (btn.Id == "TANQUE") return !_jugador.EsPartidaVps || _jugador.EnTanque || _jugador.CercaDeTanque;
+		return true;
+	}
+
+	public override void _Notification(int what)
+	{
+		if (what == NotificationApplicationFocusOut ||
+			what == NotificationWMWindowFocusOut ||
+			what == NotificationApplicationPaused ||
+			what == NotificationPaused)
+		{
+			ResetearEstadoTactil();
+		}
+	}
+
+	private void ResetearEstadoTactil()
+	{
+		_dedoMovimiento = -1;
+		_dedosCamara.Clear();
+		_toquesPantalla.Clear();
+		_dedosUiBloqueados.Clear();
+		_prevPinchDist = -1.0f;
+		_autoFireActivo = false;
+		_dedoDisparoPantalla = -1;
+		_ultimoTapMs = 0;
+		_btnSecundarioPresionado = false;
+		_btnTurboPresionado = false;
+		_btnFrenoPresionado = false;
+		_btnMicPresionado = false;
+		_btnDronSubirPresionado = false;
+		_btnDronBajarPresionado = false;
+		_turboToggle = false;
+		_disparoCanonPendiente = false;
+		_disparoMgPendiente = false;
+		_armasDedo = -1;
+		_armasDeslizo = false;
+		_armasHoldLinternaHecho = false;
+		_armasHoldSeg = 0.0f;
+		_vistaDedo = -1;
+		_vistaBtnId = "";
+		_vistaHoldSeg = 0.0f;
+		_vistaHoldInspectorHecho = false;
+		Movimiento = Vector2.Zero;
+		_posStick = _centroPad;
+		foreach (var b in _botones) b.Dedo = -1;
+		QueueRedraw();
+	}
+
+	public override void _Process(double delta)
+	{
+		if (!Activo || _jugador == null) return;
+		if (_jugador.EnInspectorSandbox || _jugador.ChatAbierto)
+		{
+			if (_vistaDedo != -1 || _dedoMovimiento != -1 || _dedosCamara.Count > 0 || _armasDedo != -1 || _btnMicPresionado)
+			{
+				ResetearEstadoTactil();
+			}
+			return;
+		}
+		float dt = (float)delta;
+		bool necesitaRedraw = false;
+
+		if (_feedbackLogsTimer > 0.0f)
+		{
+			_feedbackLogsTimer = Mathf.Max(0.0f, _feedbackLogsTimer - dt);
+			if (_feedbackLogsTimer <= 0.0f) necesitaRedraw = true;
+		}
+		if (_armasSwipeFlashTimer > 0.0f)
+		{
+			_armasSwipeFlashTimer = Mathf.Max(0.0f, _armasSwipeFlashTimer - dt);
+			if (_armasSwipeFlashTimer <= 0.0f) necesitaRedraw = true;
+		}
+		int noLeidosAhora = ChatSocialManager.Instancia?.TotalNoLeidos ?? 0;
+		if (noLeidosAhora != _ultimoNoLeidosChat)
+		{
+			_ultimoNoLeidosChat = noLeidosAhora;
+			necesitaRedraw = true;
+		}
+
+		// Mantener ARMAS 2.0s sin deslizar -> alterna linterna (igual que hud_vr.gd)
+		if (_armasDedo != -1 && !_armasDeslizo && !_armasHoldLinternaHecho)
+		{
+			_armasHoldSeg += dt;
+			if (_armasHoldSeg >= SwitchHoldFlashlightSec)
+			{
+				_armasHoldLinternaHecho = true;
+				_jugador.AlternarLinternaMovil();
+				necesitaRedraw = true;
+			}
+		}
+
+		// Mantener botón 1ªP ⇄ 3ªP (VISTA) por 3.0s -> abre herramienta secreta de chequeo 360 limpio
+		if (_vistaDedo != -1 && !_vistaHoldInspectorHecho)
+		{
+			_vistaHoldSeg += dt;
+			if (_vistaHoldSeg >= VistaHoldInspectorSec)
+			{
+				_vistaHoldInspectorHecho = true;
+				_vistaDedo = -1;
+				_vistaBtnId = "";
+				_vistaHoldSeg = 0.0f;
+				ResetearEstadoTactil();
+				_jugador.AlternarInspectorSandbox(porTactil: true);
+				return;
+			}
+		}
+
+		// Dejar el dedo pegado en pantalla (>= 165 ms sin arrastrar cámara) -> disparo continuo hasta soltar
+		if (_dedoDisparoPantalla == -1 && _dedosCamara.Count == 1 && !_jugador.EstaMuerto && !_jugador.EnModoGeneral)
+		{
+			long nowMs = (long)Time.GetTicksMsec();
+			foreach (var kv in _toquesPantalla)
+			{
+				var info = kv.Value;
+				if (!info.MovedFar && !info.HoldFiring && (nowMs - info.StartMs) >= HoldStartMs)
+				{
+					info.HoldFiring = true;
+					_dedoDisparoPantalla = kv.Key;
+					DispararPantallaInmediato();
+					necesitaRedraw = true;
+					break;
+				}
+			}
+		}
+
+		if (necesitaRedraw) QueueRedraw();
+	}
+
+	private void DispararPantallaInmediato()
+	{
+		if (_jugador == null || _jugador.EstaMuerto || _jugador.EnModoGeneral) return;
+		if (_jugador.EnVehiculo)
+		{
+			_disparoCanonPendiente = true;
+			return;
+		}
+		_jugador.DispararUnTiroMovil();
+	}
+
+	public override void _Input(InputEvent @event)
+	{
+		if (!Activo || _jugador == null) return;
+
+		if (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto)
+		{
+			if (_dedoMovimiento != -1 || _dedosCamara.Count > 0 || _toquesPantalla.Count > 0 ||
+				_autoFireActivo || _dedoDisparoPantalla != -1 || _btnSecundarioPresionado ||
+				_btnTurboPresionado || _btnFrenoPresionado || _btnMicPresionado || _turboToggle || _armasDedo != -1 || _vistaDedo != -1)
+			{
+				ResetearEstadoTactil();
+			}
+			return;
+		}
+
+		Vector2 vp = GetViewportRect().Size;
+		if (_botones.Count == 0 || vp.DistanceSquaredTo(_ultimoViewport) > 4.0f)
+		{
+			RecalcularBotones();
+		}
+
+		if (@event is InputEventScreenTouch touch)
+		{
+			long nowMs = (long)Time.GetTicksMsec();
+			if (touch.Pressed)
+			{
+				ManejarTouchDown(touch, vp, nowMs);
+			}
+			else
+			{
+				ManejarTouchUp(touch, nowMs);
+			}
+			QueueRedraw();
+		}
+		else if (@event is InputEventScreenDrag drag)
+		{
+			ManejarTouchDrag(drag, vp);
+		}
+	}
+
+	private void ManejarTouchDown(InputEventScreenTouch touch, Vector2 vp, long nowMs)
+	{
+		// 0. Si el selector en vivo de caja de velocidades de la moto está abierto y tocan dentro -> dejar pasar al UI
+		if (_jugador.SelectorTransmisionAbierto && _jugador.PuntoEnSelectorTransmision(touch.Position))
+		{
+			_dedosUiBloqueados.Add(touch.Index);
+			return;
+		}
+
+		// 1. Si el Menú Holográfico de Armas o la Mochila están abiertos y se toca dentro del panel -> interacción exclusiva
+		if (_jugador.MenuMochilaAbierto && _jugador.PuntoEnMenuMochila(touch.Position))
+		{
+			_dedosUiBloqueados.Add(touch.Index);
+			_jugador.ProcesarToqueMenuMochila(touch.Position);
+			return;
+		}
+		if (_jugador.MenuArmasAbierto && _jugador.PuntoEnMenuArmas(touch.Position))
+		{
+			_dedosUiBloqueados.Add(touch.Index);
+			_jugador.ProcesarToqueMenuArmas(touch.Position);
+			return;
+		}
+
+		// 2. Minimapa (esquina superior derecha) -> alternar mapa grande
+		if (_jugador.PuntoEnMinimapa(touch.Position))
+		{
+			_dedosUiBloqueados.Add(touch.Index);
+			_jugador.AlternarMapaMovil(touch.Position);
+			return;
+		}
+
+		// 3. Botones táctiles visibles
+		foreach (var btn in _botones)
+		{
+			if (!BotonVisible(btn)) continue;
+			Rect2 hitRect = btn.Rect.Grow(8.0f * _escala);
+			if (hitRect.HasPoint(touch.Position))
+			{
+				_dedosUiBloqueados.Add(touch.Index);
+				btn.Dedo = touch.Index;
+				if (btn.Id == "ARMAS")
+				{
+					IniciarToqueArmas(touch.Index, touch.Position);
+				}
+				else if (btn.Id == "VISTA" || (btn.Id == "DRON" && _jugador.EnMoto))
+				{
+					_vistaDedo = touch.Index;
+					_vistaBtnId = btn.Id;
+					_vistaHoldSeg = 0.0f;
+					_vistaHoldInspectorHecho = false;
+				}
+				else
+				{
+					ManejarAccionBoton(btn.Id, true);
+				}
+				return;
+			}
+		}
+
+		// 4. Joystick virtual en zona inferior izquierda
+		if (touch.Position.X < vp.X * 0.40f && touch.Position.Y > vp.Y * 0.42f && _dedoMovimiento == -1)
+		{
+			_dedoMovimiento = touch.Index;
+			ActualizarPad(touch.Position);
+			return;
+		}
+
+		// 5. Pantalla libre (TouchLookZone estilo o_s_s_vr):
+		//    - Cámara + Pinch Zoom
+		//    - Toque corto = 1 tiro; dejar dedo pegado / doble toque sostenido = disparo continuo
+		_dedosCamara[touch.Index] = touch.Position;
+		if (_dedosCamara.Count == 2)
+		{
+			using var en = _dedosCamara.Values.GetEnumerator();
+			en.MoveNext(); Vector2 p0 = en.Current;
+			en.MoveNext(); Vector2 p1 = en.Current;
+			_prevPinchDist = p0.DistanceTo(p1);
+			// Zoom de 2 dedos nunca dispara
+			foreach (var infoEx in _toquesPantalla.Values)
+			{
+				infoEx.MovedFar = true;
+			}
+			_ultimoTapMs = 0;
+		}
+
+		bool dobleToqueSostenido = _dedosCamara.Count == 1 &&
+								   _ultimoTapMs > 0 &&
+								   (nowMs - _ultimoTapMs) <= DoubleTapMaxIntervalMs &&
+								   touch.Position.DistanceTo(_ultimoTapPos) <= DoubleTapMaxDistBasePx * _escala;
+
+		var info = new InfoToquePantalla
+		{
+			StartMs = nowMs,
+			StartPos = touch.Position,
+			LastPos = touch.Position,
+			MovedFar = _dedosCamara.Count >= 2,
+			HoldFiring = dobleToqueSostenido
+		};
+		_toquesPantalla[touch.Index] = info;
+
+		if (dobleToqueSostenido)
+		{
+			_dedoDisparoPantalla = touch.Index;
+			_ultimoTapMs = 0;
+			DispararPantallaInmediato();
+		}
+	}
+
+	private void ManejarTouchDrag(InputEventScreenDrag drag, Vector2 vp)
+	{
+		if (drag.Index == _dedoMovimiento)
+		{
+			ActualizarPad(drag.Position);
+			QueueRedraw();
+			return;
+		}
+		if (drag.Index == _armasDedo)
+		{
+			ProcesarDeslizamientoArmas(drag.Position);
+			return;
+		}
+		if (_dedosUiBloqueados.Contains(drag.Index))
+		{
+			return;
+		}
+
+		if (_dedosCamara.ContainsKey(drag.Index))
+		{
+			_dedosCamara[drag.Index] = drag.Position;
+			if (_dedosCamara.Count >= 2)
+			{
+				using var en = _dedosCamara.Values.GetEnumerator();
+				en.MoveNext(); Vector2 p0 = en.Current;
+				en.MoveNext(); Vector2 p1 = en.Current;
+				float dist = p0.DistanceTo(p1);
+				if (_prevPinchDist > 0.0f)
+				{
+					_jugador.AjustarZoomTactil(dist - _prevPinchDist, vp.Y);
+				}
+				_prevPinchDist = dist;
+			}
+			else if (drag.Relative.Length() < 300.0f * _escala)
+			{
+				_jugador.RotarCamaraTactil(drag.Relative);
+			}
+		}
+
+		if (_toquesPantalla.TryGetValue(drag.Index, out var info))
+		{
+			info.LastPos = drag.Position;
+			if (!info.HoldFiring && drag.Position.DistanceTo(info.StartPos) > TapMaxDragBasePx * _escala)
+			{
+				info.MovedFar = true;
+				_ultimoTapMs = 0;
+			}
+		}
+	}
+
+	private void ManejarTouchUp(InputEventScreenTouch touch, long nowMs)
+	{
+		if (touch.Index == _dedoMovimiento)
+		{
+			_dedoMovimiento = -1;
+			Movimiento = Vector2.Zero;
+			_posStick = _centroPad;
+		}
+		if (touch.Index == _armasDedo)
+		{
+			FinalizarToqueArmas();
+		}
+		if (touch.Index == _vistaDedo)
+		{
+			bool yaDisparoInspector = _vistaHoldInspectorHecho;
+			string idVista = _vistaBtnId;
+			_vistaDedo = -1;
+			_vistaBtnId = "";
+			_vistaHoldSeg = 0.0f;
+			_vistaHoldInspectorHecho = false;
+			if (!yaDisparoInspector && _jugador != null)
+			{
+				if (idVista == "VISTA")
+				{
+					_jugador.AlternarPerspectivaMovil();
+				}
+				else if (idVista == "DRON" && _jugador.EnMoto)
+				{
+					_jugador.AlternarCamaraMotoMovil();
+				}
+			}
+		}
+
+		_dedosUiBloqueados.Remove(touch.Index);
+
+		foreach (var btn in _botones)
+		{
+			if (btn.Dedo == touch.Index)
+			{
+				btn.Dedo = -1;
+				if (btn.Id != "ARMAS" && btn.Id != "VISTA" && !(btn.Id == "DRON" && _jugador.EnMoto))
+				{
+					ManejarAccionBoton(btn.Id, false);
+				}
+			}
+		}
+
+		if (_dedosCamara.Remove(touch.Index) && _dedosCamara.Count < 2)
+		{
+			_prevPinchDist = -1.0f;
+		}
+
+		if (touch.Index == _dedoDisparoPantalla)
+		{
+			_dedoDisparoPantalla = -1;
+			_ultimoTapMs = 0;
+		}
+
+		if (_toquesPantalla.TryGetValue(touch.Index, out var info))
+		{
+			if (!info.HoldFiring && !info.MovedFar)
+			{
+				long dur = nowMs - info.StartMs;
+				float dist = touch.Position.DistanceTo(info.StartPos);
+				if (dur <= TapMaxDurationMs && dist <= TapMaxDragBasePx * _escala)
+				{
+					DispararPantallaInmediato();
+					_ultimoTapMs = nowMs;
+					_ultimoTapPos = touch.Position;
+				}
+				else
+				{
+					_ultimoTapMs = 0;
+				}
+			}
+			else
+			{
+				_ultimoTapMs = 0;
+			}
+			_toquesPantalla.Remove(touch.Index);
+		}
+	}
+
+	private void IniciarToqueArmas(int touchIdx, Vector2 pos)
+	{
+		_armasDedo = touchIdx;
+		_armasPosInicio = pos;
+		_armasDeslizo = false;
+		_armasHoldLinternaHecho = false;
+		_armasHoldSeg = 0.0f;
+	}
+
+	private void ProcesarDeslizamientoArmas(Vector2 posActual)
+	{
+		if (_jugador == null || _jugador.EnVehiculo || _armasDeslizo || _armasHoldLinternaHecho) return;
+		float umbralPx = SwitchSwipeThresholdBasePx * _escala;
+		float dx = posActual.X - _armasPosInicio.X;
+		if (Mathf.Abs(dx) >= umbralPx)
+		{
+			_armasDeslizo = true;
+			if (dx < 0.0f) _jugador.SiguienteArmaMovil();
+			else _jugador.AnteriorArmaMovil();
+			_armasSwipeFlashTimer = 0.25f;
+			QueueRedraw();
+		}
+	}
+
+	private void FinalizarToqueArmas()
+	{
+		if (!_armasDeslizo && !_armasHoldLinternaHecho && _jugador != null && !_jugador.EnVehiculo)
+		{
+			_jugador.AlternarMenuArmasMovil();
+		}
+		_armasDedo = -1;
+		_armasDeslizo = false;
+		_armasHoldLinternaHecho = false;
+		_armasHoldSeg = 0.0f;
+	}
+
+	private void ActualizarPad(Vector2 posDedo)
+	{
+		Vector2 delta = posDedo - _centroPad;
+		if (delta.Length() > _radioPad)
+		{
+			delta = delta.Normalized() * _radioPad;
+		}
+		_posStick = _centroPad + delta;
+		Movimiento = new Vector2(delta.X / _radioPad, delta.Y / _radioPad);
+	}
+
+	private void ManejarAccionBoton(string id, bool presionado)
+	{
+		bool enTanque = _jugador.EnTanque;
+		bool enMoto = _jugador.EnMoto;
+		bool enVehUrb = _jugador.EnVehiculoUrbano;
+		bool enVeh = enTanque || enMoto || enVehUrb;
+
+		if (id == "FRENO")
+		{
+			_btnFrenoPresionado = presionado && enVeh;
+			return;
+		}
+		if (id == "MIC")
+		{
+			_btnMicPresionado = presionado;
+			QueueRedraw();
+			return;
+		}
+		if (id == "DRON_UP")
+		{
+			_btnDronSubirPresionado = presionado && !enVeh && _jugador.EnModoDron;
+			QueueRedraw();
+			return;
+		}
+		if (id == "DRON_DN")
+		{
+			_btnDronBajarPresionado = presionado && !enVeh && _jugador.EnModoDron;
+			QueueRedraw();
+			return;
+		}
+		if (enVeh && id == "DETONAR")
+		{
+			_btnSecundarioPresionado = presionado;
+			if (presionado) _disparoMgPendiente = true;
+			return;
+		}
+		if (!presionado) return;
+
+		if (id == "FUEGO")
+		{
+			if (!enVeh && _jugador != null && _jugador.CargandoObjeto)
+			{
+				_jugador.LanzarObjetoCargado();
+				QueueRedraw();
+				return;
+			}
+			_autoFireActivo = !_autoFireActivo;
+			if (_autoFireActivo)
+			{
+				DispararPantallaInmediato();
+			}
+			QueueRedraw();
+			return;
+		}
+		if (id == "MOCHILA")
+		{
+			_jugador.AlternarMochilaMovil();
+			QueueRedraw();
+			return;
+		}
+
+		if (id == "TURBO")
+		{
+			if (enVeh || (_jugador != null && _jugador.EnModoDron))
+			{
+				_turboToggle = !_turboToggle;
+			}
+			else
+			{
+				ModoMarchaMovil = (ModoMarchaMovil + 1) % 3;
+			}
+			QueueRedraw();
+			return;
+		}
+		if (id == "CHAT")
+		{
+			_jugador.AlternarChatMovil();
+			QueueRedraw();
+			return;
+		}
+		if (id == "USAR")
+		{
+			_jugador.InteractuarMovil();
+			return;
+		}
+		if (id == "LOGS")
+		{
+			_jugador.CopiarLogsMovil();
+			_feedbackLogsTimer = 2.5f;
+			QueueRedraw();
+			return;
+		}
+		if (id == "GFX")
+		{
+			_jugador.AlternarCalidadGraficaMovil();
+			QueueRedraw();
+			return;
+		}
+		if (id == "VISTA")
+		{
+			_jugador.AlternarPerspectivaMovil();
+			QueueRedraw();
+			return;
+		}
+		if (id == "SALA")
+		{
+			_jugador.VolverALobbyMovil();
+			return;
+		}
+		if (id == "CLIMA")
+		{
+			_jugador.AlternarClimaMovil();
+			QueueRedraw();
+			return;
+		}
+		if (id == "SONAR")
+		{
+			_jugador.ActivarSonarMovil();
+			QueueRedraw();
+			return;
+		}
+		if (id == "SAT")
+		{
+			_jugador.AlternarModoGeneralMovil();
+			QueueRedraw();
+			return;
+		}
+		if (id == "NVG")
+		{
+			_jugador.AlternarVisionNocturnaMovil();
+			QueueRedraw();
+			return;
+		}
+		if (id == "RADIO")
+		{
+			_jugador.CiclarRadioTranceMovil();
+			QueueRedraw();
+			return;
+		}
+
+		if (id == "SUBIR_M")
+		{
+			_jugador.SubirMarchaMotoMovil();
+			return;
+		}
+		if (id == "BAJAR_M")
+		{
+			_jugador.BajarMarchaMotoMovil();
+			return;
+		}
+		if (enVeh)
+		{
+			switch (id)
+			{
+				case "DRON":
+					if (enTanque) _jugador.AlternarCamaraTanqueMovil();
+					else if (enMoto) _jugador.AlternarCamaraMotoMovil();
+					else if (enVehUrb) _jugador.AlternarCamaraVehiculoUrbanoMovil();
+					break;
+				case "MOTO":
+					if (enTanque) _jugador.AlternarBarreminasTanqueMovil();
+					else _jugador.AlternarVehiculoMovil();
+					break;
+				case "TANQUE": _jugador.AlternarVehiculoMovil(); break;
+				case "HUD": _jugador.AlternarHudMovil(); break;
+			}
+			return;
+		}
+
+		switch (id)
+		{
+			case "SALTAR": _jugador.SaltarMovil(); break;
+			case "DETONAR":
+				if (_jugador.CargandoObjeto)
+				{
+					if (_jugador.CargandoBotiquin) _jugador.UsarBotiquinEnMano();
+					else _jugador.SoltarObjetoSuave();
+				}
+				else _jugador.DetonarC4Movil();
+				break;
+			case "DRON":
+				_btnDronSubirPresionado = false;
+				_btnDronBajarPresionado = false;
+				_jugador.AlternarDronMovil();
+				break;
+			case "HUD": _jugador.AlternarHudMovil(); break;
+			case "TANQUE": _jugador.SubirOTeleportarTanqueMovil(); break;
+			case "MOTO": _jugador.SubirOTeleportarMotoMovil(); break;
+		}
+	}
+
+	public override void _Draw()
+	{
+		if (!Activo || (_jugador != null && (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto))) return;
+		if (_botones.Count == 0 || GetViewportRect().Size.DistanceSquaredTo(_ultimoViewport) > 4.0f)
+		{
+			RecalcularBotones();
+		}
+
+		Font font = ThemeDB.FallbackFont;
+
+		// Joystick grande y muy transparente
+		DrawCircle(_centroPad, _radioPad, new Color(0.55f, 0.45f, 0.85f, 0.10f));
+		DrawArc(_centroPad, _radioPad, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, 0.30f), 2.2f);
+		DrawArc(_centroPad, _radioPad * 0.55f, 0, Mathf.Tau, 36, new Color(1.0f, 1.0f, 1.0f, 0.14f), 1.2f);
+		float alphaStick = _dedoMovimiento >= 0 ? 0.42f : 0.24f;
+		DrawCircle(_posStick, _radioStick, new Color(0.90f, 0.94f, 1.0f, alphaStick));
+		DrawArc(_posStick, _radioStick, 0, Mathf.Tau, 32, new Color(1.0f, 1.0f, 1.0f, 0.45f), 1.8f);
+
+		bool enTanque = _jugador != null && _jugador.EnTanque;
+		bool enMoto = _jugador != null && _jugador.EnMoto;
+		bool enVehUrb = _jugador != null && _jugador.EnVehiculoUrbano;
+		bool enDron = _jugador != null && _jugador.EnModoDron;
+		bool enVeh = enTanque || enMoto || enVehUrb;
+		bool cercaTanque = _jugador != null && _jugador.CercaDeTanque;
+		bool cercaMoto = _jugador != null && _jugador.CercaDeMoto;
+		bool menuArmasAbierto = _jugador != null && _jugador.MenuArmasAbierto;
+		string etqUsar = _jugador?.EtiquetaInteraccionCercana ?? "";
+		bool tieneInteraccion = !enVeh && !string.IsNullOrEmpty(etqUsar);
+
+		foreach (var btn in _botones)
+		{
+			if (!BotonVisible(btn)) continue;
+
+			if (btn.Id == "FUEGO")
+			{
+				DibujarBotonFuego(font, btn, enTanque, enMoto);
+				continue;
+			}
+			if (btn.Id == "ARMAS")
+			{
+				DibujarBotonArmas(font, btn, menuArmasAbierto);
+				continue;
+			}
+
+			string textoVis = btn.Id switch
+			{
+				"DETONAR" => enTanque ? "MG 12.7" : (enMoto ? "FRAG" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoBotiquin ? "CURAR +" : "SOLTAR") : btn.Texto)),
+				"MOCHILA" => _jugador != null ? $"BAG ({_jugador.ItemsMochilaCount}/4 · {_jugador.PesoActualMochilaKg:F1}kg)" : "BAG",
+				"FRENO" => "FRENO",
+				"SALTAR" => btn.Texto,
+				"TURBO" => (enVeh || enDron)
+					? (_turboToggle ? "TURBO ON" : "TURBO")
+					: ((_jugador != null && _jugador.AgotadoEstamina)
+						? "AGOTADO"
+						: (ModoMarchaMovil == 2 ? "CORRER" : (ModoMarchaMovil == 1 ? "TROTE" : "CAMINAR"))),
+				"MIC" => _btnMicPresionado ? "🎙 HABLA" : "🎙 MIC",
+				"CHAT" => (ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0)
+					? $"CHAT({ChatSocialManager.Instancia.TotalNoLeidos})"
+					: "CHAT",
+				"USAR" => enVeh ? "SALIR" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoObjetoPesado ? "SOLTAR" : "GUARDAR") : (tieneInteraccion ? etqUsar : (cercaTanque ? "T-72 ↑" : (cercaMoto ? "MOTO ↑" : "USAR")))),
+				"DRON" => enTanque ? "MIRA" : ((enMoto || enVehUrb) ? "VISTA" : (enDron ? "SALIR" : "DRON")),
+				"CLIMA" => _jugador != null ? $"☀ {_jugador.EtiquetaClimaCortaMovil}" : "☀ REAL",
+				"TANQUE" => enTanque ? "SALIR" : (cercaTanque ? "T-72 ↑" : "T-72"),
+				"MOTO" => enTanque ? "BARREM" : (enMoto ? "SALIR" : (cercaMoto ? ((_jugador != null && _jugador.CercaDeMotoAjena) ? "ROBAR ↑" : "MOTO ↑") : ((_jugador != null && _jugador.EsMultijugador) ? (_jugador.TotalMotosFlota > 0 ? $"MOTO({_jugador.TotalMotosFlota})" : "SIN MOTO") : "MOTO"))),
+				"LOGS" => _feedbackLogsTimer > 0.0f ? "COPIADO!" : btn.Texto,
+				"GFX" => _jugador != null ? _jugador.EtiquetaCalidadGrafica : "GFX",
+				"VISTA" => (_jugador != null && _jugador.EnTerceraPersona) ? "3ªP ⇄ 1ªP" : "1ªP ⇄ 3ªP",
+				"SALA" => "SALA",
+				"SONAR" => (_jugador != null && !_jugador.SonarListo) ? $"{_jugador.CooldownSonar:F0}s" : "SONAR",
+				"NVG" => (_jugador != null && _jugador.VisionNocturnaActiva) ? "NVG ON" : "NVG",
+				"RADIO" => RadioTranceManager.Instancia != null && RadioTranceManager.Instancia.EstaSonando
+					? (RadioTranceManager.Instancia.CanalActual switch
+					{
+						"uplifting" => "UPLIFT",
+						"psytrance" => "PSY/GOA",
+						"progressive" => "PROG",
+						"vocal" => "VOCAL",
+						"hardtrance" => "HARD",
+						"classic" => "CLASS",
+						_ => "TRANCE"
+					})
+					: "TRANCE",
+				_ => btn.Texto
+			};
+
+			bool pulsado = btn.Dedo >= 0;
+			bool turboActivo = (btn.Id == "TURBO" && ((enVeh || enDron) ? _turboToggle : ModoMarchaMovil > 0)) ||
+							   (btn.Id == "VISTA") ||
+							   (btn.Id == "MIC" && _btnMicPresionado) ||
+							   (btn.Id == "CHAT" && ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0) ||
+							   (btn.Id == "NVG" && _jugador != null && _jugador.VisionNocturnaActiva) ||
+							   (btn.Id == "RADIO" && RadioTranceManager.Instancia != null && RadioTranceManager.Instancia.EstaSonando);
+			bool logsCopiado = (btn.Id == "LOGS" && _feedbackLogsTimer > 0.0f);
+			bool resaltarSubir = (!enVeh && ((btn.Id == "TANQUE" && cercaTanque) || (btn.Id == "MOTO" && cercaMoto) || (btn.Id == "USAR" && _jugador != null && _jugador.NecesitaUsar)));
+
+			Color fondoBase = logsCopiado
+				? new Color(0.10f, 0.85f, 0.42f, 0.42f)
+				: (turboActivo
+					? new Color(0.14f, 0.85f, 1.0f, 0.36f)
+					: (resaltarSubir ? new Color(0.20f, 0.88f, 0.42f, 0.34f) : btn.ColorFondo));
+			Color bordeBase = logsCopiado
+				? new Color(0.45f, 1.0f, 0.68f, 0.96f)
+				: (turboActivo
+					? new Color(0.55f, 0.96f, 1.0f, 0.94f)
+					: (resaltarSubir ? new Color(0.45f, 1.0f, 0.65f, 0.88f) : btn.ColorBorde));
+
+			Color fondo = pulsado ? new Color(fondoBase.R, fondoBase.G, fondoBase.B, 0.50f) : fondoBase;
+			Color borde = pulsado ? new Color(bordeBase.R, bordeBase.G, bordeBase.B, 0.95f) : bordeBase;
+
+			DrawRect(btn.Rect, fondo, true);
+			DrawRect(btn.Rect, borde, false, 2.2f);
+
+			if (font != null)
+			{
+				Vector2 ts = font.GetStringSize(textoVis, HorizontalAlignment.Left, -1, btn.FontSize);
+				Vector2 p = btn.Rect.Position + (btn.Rect.Size - ts) * 0.5f + new Vector2(0, ts.Y * 0.78f);
+				DrawString(font, p + new Vector2(1.5f, 1.5f), textoVis, HorizontalAlignment.Left, -1, btn.FontSize, new Color(0, 0, 0, 0.55f));
+				DrawString(font, p, textoVis, HorizontalAlignment.Left, -1, btn.FontSize, new Color(1, 1, 1, 0.90f));
+			}
+		}
+	}
+
+	private void DibujarBotonFuego(Font font, RectBoton btn, bool enTanque, bool enMoto)
+	{
+		bool pulsado = btn.Dedo >= 0;
+		Color bg = _autoFireActivo
+			? new Color(0.92f, 0.22f, 0.08f, pulsado ? 0.95f : 0.88f)
+			: new Color(0.08f, 0.10f, 0.14f, pulsado ? 0.94f : 0.85f);
+		Color bd = _autoFireActivo
+			? new Color(1.00f, 0.88f, 0.25f, 0.98f)
+			: new Color(1.00f, 0.85f, 0.25f, 0.95f);
+
+		DibujarCajaEstiloOssVr(btn.Rect, bg, bd, 10.0f * _escala, 2.2f);
+
+		if (font == null) return;
+
+		bool cargandoObj = !enTanque && !enMoto && _jugador != null && _jugador.CargandoObjeto;
+		string titulo = cargandoObj
+			? "LANZAR"
+			: (_autoFireActivo
+				? "FUEGO: FIJADO"
+				: (enTanque ? "125mm AUTO" : (enMoto ? "TIRO AUTO" : "FUEGO")));
+		string sub = cargandoObj
+			? $"{_jugador.MasaObjetoCargadoKg:F1} KG"
+			: (_autoFireActivo ? "TOCA PARA PARAR" : "DISPARO AUTO");
+
+		Vector2 ts = font.GetStringSize(titulo, HorizontalAlignment.Left, -1, btn.FontSize);
+		Vector2 p = btn.Rect.Position + new Vector2((btn.Rect.Size.X - ts.X) * 0.5f, btn.Rect.Size.Y * 0.45f + ts.Y * 0.28f);
+		DrawString(font, p + new Vector2(1.5f, 1.5f), titulo, HorizontalAlignment.Left, -1, btn.FontSize, new Color(0, 0, 0, 0.72f));
+		DrawString(font, p, titulo, HorizontalAlignment.Left, -1, btn.FontSize, new Color(1.0f, _autoFireActivo ? 0.98f : 0.96f, _autoFireActivo ? 0.86f : 0.98f, 0.98f));
+
+		int fsSub = Mathf.Max(11, Mathf.RoundToInt(btn.FontSize * 0.64f));
+		Vector2 tsSub = font.GetStringSize(sub, HorizontalAlignment.Left, -1, fsSub);
+		Vector2 pSub = btn.Rect.Position + new Vector2((btn.Rect.Size.X - tsSub.X) * 0.5f, btn.Rect.Size.Y * 0.80f);
+		DrawString(font, pSub + new Vector2(1.0f, 1.0f), sub, HorizontalAlignment.Left, -1, fsSub, new Color(0, 0, 0, 0.65f));
+		DrawString(font, pSub, sub, HorizontalAlignment.Left, -1, fsSub, new Color(1.0f, 0.90f, 0.35f, 0.95f));
+	}
+
+	private void DibujarBotonArmas(Font font, RectBoton btn, bool menuAbierto)
+	{
+		bool pulsado = btn.Dedo >= 0;
+		bool swipeFlash = _armasSwipeFlashTimer > 0.0f;
+
+		Color bg = swipeFlash
+			? new Color(0.36f, 0.28f, 0.06f, 0.92f)
+			: (menuAbierto
+				? new Color(0.28f, 0.24f, 0.05f, pulsado ? 0.96f : 0.90f)
+				: new Color(0.08f, 0.10f, 0.14f, pulsado ? 0.94f : 0.85f));
+		Color bd = menuAbierto || swipeFlash
+			? new Color(1.00f, 0.95f, 0.45f, 1.00f)
+			: new Color(1.00f, 0.85f, 0.25f, 0.95f);
+
+		DibujarCajaEstiloOssVr(btn.Rect, bg, bd, 10.0f * _escala, 2.2f);
+
+		float iconPad = 6.0f * _escala;
+		float iconSide = btn.Rect.Size.Y - iconPad * 2.0f;
+		if (_armasIconoTex != null && iconSide > 8.0f)
+		{
+			var iconRect = new Rect2(btn.Rect.Position.X + iconPad, btn.Rect.Position.Y + iconPad, iconSide, iconSide);
+			DrawTextureRect(_armasIconoTex, iconRect, false);
+		}
+
+		if (font == null) return;
+		string txt = menuAbierto ? "ARMAS [ON]" : "ARMAS";
+		int fs = Mathf.RoundToInt(14.0f * _escala);
+		Vector2 ts = font.GetStringSize(txt, HorizontalAlignment.Left, -1, fs);
+		float leftZone = _armasIconoTex != null ? iconSide + iconPad * 1.4f : 8.0f * _escala;
+		float textAreaW = Mathf.Max(10.0f, btn.Rect.Size.X - leftZone);
+		Vector2 p = new Vector2(
+			btn.Rect.Position.X + leftZone + (textAreaW - ts.X) * 0.5f,
+			btn.Rect.Position.Y + (btn.Rect.Size.Y + ts.Y) * 0.5f - 2.0f * _escala
+		);
+		DrawString(font, p + new Vector2(1.2f, 1.2f), txt, HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.78f));
+		DrawString(font, p, txt, HorizontalAlignment.Left, -1, fs, menuAbierto ? new Color(1.0f, 0.96f, 0.52f, 1.0f) : new Color(0.98f, 0.98f, 1.0f, 0.98f));
+	}
+
+	private void DibujarCajaEstiloOssVr(Rect2 r, Color bg, Color border, float radius, float borderW)
+	{
+		DrawRect(r, bg, true);
+		DrawRect(r, border, false, borderW);
+		// Refuerzo de esquinas tácticas estilo o_s_s_vr
+		float c = Mathf.Min(radius, Mathf.Min(r.Size.X, r.Size.Y) * 0.28f);
+		Color cornerCol = new Color(1.0f, 0.96f, 0.70f, border.A);
+		float cw = borderW + 0.6f;
+		DrawLine(r.Position, r.Position + new Vector2(c, 0), cornerCol, cw);
+		DrawLine(r.Position, r.Position + new Vector2(0, c), cornerCol, cw);
+		DrawLine(new Vector2(r.End.X, r.Position.Y), new Vector2(r.End.X - c, r.Position.Y), cornerCol, cw);
+		DrawLine(new Vector2(r.End.X, r.Position.Y), new Vector2(r.End.X, r.Position.Y + c), cornerCol, cw);
+		DrawLine(new Vector2(r.Position.X, r.End.Y), new Vector2(r.Position.X + c, r.End.Y), cornerCol, cw);
+		DrawLine(new Vector2(r.Position.X, r.End.Y), new Vector2(r.Position.X, r.End.Y - c), cornerCol, cw);
+		DrawLine(r.End, r.End - new Vector2(c, 0), cornerCol, cw);
+		DrawLine(r.End, r.End - new Vector2(0, c), cornerCol, cw);
+	}
+}

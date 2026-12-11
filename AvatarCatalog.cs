@@ -1,0 +1,295 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+/// <summary>
+/// Registro central de los 7 avatares optimizados, catálogo de armas limpias de o_s_s_vr,
+/// perfil local persistente del jugador (3ª persona por defecto) y caché compartida.
+/// </summary>
+public static class AvatarCatalog
+{
+	public sealed class AvatarInfo
+	{
+		public int Id { get; init; }
+		public string Codigo { get; init; }
+		public string Nombre { get; init; }
+		public string Rol { get; init; }
+		public Color ColorAcento { get; init; }
+		public string RutaGlb => $"res://assets/models/avatars/{Codigo}.glb";
+		public string RutaThumb => $"res://assets/models/avatars/thumbs/{Codigo}.webp";
+	}
+
+	public const int VersionPerfilActual = 4;
+
+	public sealed class PlayerProfile
+	{
+		[JsonPropertyName("perfil_version")] public int PerfilVersion { get; set; } = 0;
+		[JsonPropertyName("avatar_id")] public int AvatarId { get; set; } = 0;
+		[JsonPropertyName("nickname")] public string Nickname { get; set; } = "";
+		[JsonPropertyName("ultima_ip_lan")] public string UltimaIpLan { get; set; } = "192.168.1.100";
+		[JsonPropertyName("host_vps")] public string HostVps { get; set; } = "162.35.32.113";
+		[JsonPropertyName("puerto_vps")] public int PuertoVps { get; set; } = 7780;
+		[JsonPropertyName("vista_tercera_persona")] public bool VistaTerceraPersona { get; set; } = true;
+		[JsonPropertyName("radio_canal")] public string RadioCanal { get; set; } = "";
+		[JsonPropertyName("radio_volumen")] public float RadioVolumen { get; set; } = 0.65f;
+		[JsonPropertyName("mic_habilitado")] public bool MicHabilitado { get; set; } = true;
+		[JsonPropertyName("mic_dispositivo")] public string MicDispositivo { get; set; } = "Default";
+		[JsonPropertyName("voz_global")] public bool VozGlobal { get; set; } = false;
+		[JsonPropertyName("voz_volumen")] public float VozVolumen { get; set; } = 1.0f;
+	}
+
+	/// <summary>
+	/// Nombre oficial activo en partida (el elegido por el jugador o el consecutivo asignado: player_01, player_02...).
+	/// </summary>
+	public static string NombreEnPartida { get; set; } = "player_01";
+
+	public static string ObtenerNombreSolicitado()
+	{
+		string raw = (PerfilActual?.Nickname ?? "").Trim();
+		if (string.IsNullOrWhiteSpace(raw) || raw.Equals("Operador", StringComparison.OrdinalIgnoreCase))
+		{
+			return "";
+		}
+		return raw;
+	}
+
+	public static string ObtenerNombreVisibleLocal()
+	{
+		string req = ObtenerNombreSolicitado();
+		if (!string.IsNullOrWhiteSpace(NombreEnPartida)) return NombreEnPartida;
+		return string.IsNullOrWhiteSpace(req) ? "player_01" : req;
+	}
+
+	public const string RutaAnimLibrary = "res://assets/animations/humanoid_combat.res";
+	public const string RutaJumpOss = "res://assets/animations/jump_oss.res";
+	public const string RutaRifleM16 = "res://assets/models/weapons/m16a2_clean.glb";
+	public const string RutaDesertEagle = "res://assets/models/weapons/desert_eagle_clean.glb";
+	public const string RutaSmg = "res://assets/models/weapons/smg_clean.glb";
+	public const string RutaSniper50Cal = "res://assets/models/weapons/sniper_50cal_clean.glb";
+	public const string RutaMinigun = "res://assets/models/weapons/minigun_clean.glb";
+	public const string RutaFlamethrower = "res://assets/models/weapons/flamethrower_clean.glb";
+	public const string RutaChainsaw = "res://assets/models/weapons/chainsaw_clean.glb";
+	public const string RutaTwinDshk = "res://assets/models/weapons/twin_dshk_clean.glb";
+	public const string RutaGrappleGun = "res://assets/models/weapons/grapple_gun_clean.glb";
+
+	private const string RutaPerfil = "user://player_profile.json";
+
+	public static readonly IReadOnlyList<AvatarInfo> Avatares = new[]
+	{
+		new AvatarInfo { Id = 0, Codigo = "avatar_01", Nombre = "Operador Alfa",    Rol = "Asalto Urbano",     ColorAcento = new Color(0.24f, 0.78f, 1.00f) },
+		new AvatarInfo { Id = 1, Codigo = "avatar_02", Nombre = "Táctico Bravo",    Rol = "Infiltración",      ColorAcento = new Color(0.28f, 0.92f, 0.56f) },
+		new AvatarInfo { Id = 2, Codigo = "avatar_03", Nombre = "Comando Charlie",  Rol = "Demoliciones",      ColorAcento = new Color(1.00f, 0.64f, 0.22f) },
+		new AvatarInfo { Id = 3, Codigo = "avatar_04", Nombre = "Vanguardia Delta", Rol = "Choque Pesado",     ColorAcento = new Color(0.95f, 0.34f, 0.34f) },
+		new AvatarInfo { Id = 4, Codigo = "avatar_05", Nombre = "Explorador Eco",   Rol = "Reconocimiento",    ColorAcento = new Color(0.70f, 0.52f, 1.00f) },
+		new AvatarInfo { Id = 5, Codigo = "avatar_06", Nombre = "Asalto Foxtrot",   Rol = "Fuerza Especial",   ColorAcento = new Color(1.00f, 0.84f, 0.28f) },
+		new AvatarInfo { Id = 6, Codigo = "avatar_07", Nombre = "Fuerza Golf",      Rol = "Ingeniero Táctico", ColorAcento = new Color(0.32f, 0.94f, 0.86f) },
+	};
+
+	private static PlayerProfile _perfil;
+	private static AnimationLibrary _cacheAnimLib;
+	private static readonly Dictionary<string, PackedScene> _cacheEscenasArma = new();
+
+	public static PlayerProfile PerfilActual
+	{
+		get
+		{
+			if (_perfil == null) CargarPerfil();
+			return _perfil;
+		}
+	}
+
+	public static AvatarInfo Obtener(int id)
+	{
+		int idx = Mathf.Clamp(id, 0, Avatares.Count - 1);
+		return Avatares[idx];
+	}
+
+	public static void CargarPerfil()
+	{
+		if (FileAccess.FileExists(RutaPerfil))
+		{
+			try
+			{
+				using var f = FileAccess.Open(RutaPerfil, FileAccess.ModeFlags.Read);
+				if (f != null)
+				{
+					var parsed = JsonSerializer.Deserialize<PlayerProfile>(f.GetAsText());
+					if (parsed != null)
+					{
+						parsed.AvatarId = Mathf.Clamp(parsed.AvatarId, 0, Avatares.Count - 1);
+						if (parsed.Nickname == null) parsed.Nickname = "";
+						if (string.IsNullOrWhiteSpace(parsed.HostVps)) parsed.HostVps = "162.35.32.113";
+						bool migro = false;
+						if (parsed.PerfilVersion < VersionPerfilActual)
+						{
+							if (parsed.PerfilVersion < 3)
+							{
+								parsed.VistaTerceraPersona = true;
+								parsed.PuertoVps = 7780;
+							}
+							if (parsed.Nickname.Trim().Equals("Operador", StringComparison.OrdinalIgnoreCase))
+							{
+								parsed.Nickname = "";
+							}
+							if (parsed.VozVolumen <= 0.01f) parsed.VozVolumen = 1.0f;
+							if (string.IsNullOrWhiteSpace(parsed.MicDispositivo)) parsed.MicDispositivo = "Default";
+							parsed.PerfilVersion = VersionPerfilActual;
+							migro = true;
+						}
+						if (parsed.PuertoVps <= 0 || parsed.PuertoVps > 65535) { parsed.PuertoVps = 7780; migro = true; }
+						_perfil = parsed;
+						NombreEnPartida = string.IsNullOrWhiteSpace(parsed.Nickname) ? "player_01" : parsed.Nickname.Trim();
+						if (migro) GuardarPerfil();
+						return;
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				GD.PushWarning($"[AVATAR] Error leyendo perfil, usando defaults: {ex.Message}");
+			}
+		}
+		_perfil = new PlayerProfile
+		{
+			PerfilVersion = VersionPerfilActual,
+			Nickname = "",
+			VistaTerceraPersona = true,
+			PuertoVps = 7780,
+			MicHabilitado = true,
+			MicDispositivo = "Default",
+			VozGlobal = false,
+			VozVolumen = 1.0f
+		};
+		NombreEnPartida = "player_01";
+		GuardarPerfil();
+	}
+
+	public static void GuardarPerfil()
+	{
+		if (_perfil == null) _perfil = new PlayerProfile();
+		_perfil.AvatarId = Mathf.Clamp(_perfil.AvatarId, 0, Avatares.Count - 1);
+		try
+		{
+			using var f = FileAccess.Open(RutaPerfil, FileAccess.ModeFlags.Write);
+			if (f != null)
+			{
+				var json = JsonSerializer.Serialize(_perfil, new JsonSerializerOptions { WriteIndented = true });
+				f.StoreString(json);
+			}
+		}
+		catch (Exception ex)
+		{
+			GD.PushWarning($"[AVATAR] Error guardando perfil: {ex.Message}");
+		}
+	}
+
+	public static AnimationLibrary ObtenerAnimLibraryCompartida()
+	{
+		if (_cacheAnimLib == null && ResourceLoader.Exists(RutaAnimLibrary))
+		{
+			_cacheAnimLib = ResourceLoader.Load<AnimationLibrary>(RutaAnimLibrary);
+			AsegurarAnimacionSaltoOss(_cacheAnimLib);
+			AsegurarAnimacionSaltoLimpia(_cacheAnimLib);
+		}
+		return _cacheAnimLib;
+	}
+
+	/// <summary>
+	/// Registra la animación de salto exacta de D:\o_s_s ('jump_oss.res', retargeteada a SkeletonProfileHumanoid
+	/// empezando en t=0.12s igual que o_s_s seek(0.12) para despegue instantáneo).
+	/// </summary>
+	private static void AsegurarAnimacionSaltoOss(AnimationLibrary lib)
+	{
+		if (lib == null || lib.HasAnimation("jump_oss")) return;
+		if (!ResourceLoader.Exists(RutaJumpOss)) return;
+		var anim = ResourceLoader.Load<Animation>(RutaJumpOss);
+		if (anim != null)
+		{
+			anim.LoopMode = Animation.LoopModeEnum.None;
+			lib.AddAnimation("jump_oss", anim);
+		}
+	}
+
+	/// <summary>
+	/// Corrige la animación 'rifle_jump' en memoria creando 'rifle_jump_clean' (estilo D:\o_s_s):
+	/// 1) Endereza la rotación Yaw de Hips (-74° lateral -> frente limpio).
+	/// 2) Elimina el levante artificial de Hips (+0.37m extra) dejando solo el encogimiento atlético natural.
+	/// 3) Ajusta la duración de 0.60s -> ~0.97s para acompañar todo el arco de salto real sin congelarse en el aire.
+	/// </summary>
+	private static void AsegurarAnimacionSaltoLimpia(AnimationLibrary lib)
+	{
+		if (lib == null || !lib.HasAnimation("rifle_jump") || lib.HasAnimation("rifle_jump_clean")) return;
+		var orig = lib.GetAnimation("rifle_jump");
+		if (orig == null) return;
+
+		var clean = (Animation)orig.Duplicate(true);
+		const float factorTiempo = 1.62f;
+		Quaternion corrYaw = new Quaternion(Vector3.Up, Mathf.DegToRad(68.0f));
+
+		int trackCount = clean.GetTrackCount();
+		for (int t = 0; t < trackCount; t++)
+		{
+			string path = clean.TrackGetPath(t).ToString();
+			bool esHips = path.EndsWith(":Hips", StringComparison.OrdinalIgnoreCase);
+			var tipo = clean.TrackGetType(t);
+			int keyCount = clean.TrackGetKeyCount(t);
+
+			if (esHips && tipo == Animation.TrackType.Position3D && keyCount > 0)
+			{
+				float minY = float.MaxValue;
+				float maxY = float.MinValue;
+				for (int k = 0; k < keyCount; k++)
+				{
+					Vector3 p = clean.TrackGetKeyValue(t, k).AsVector3();
+					if (p.Y < minY) minY = p.Y;
+					if (p.Y > maxY) maxY = p.Y;
+				}
+				float spanY = Mathf.Max(0.05f, maxY - minY);
+				for (int k = 0; k < keyCount; k++)
+				{
+					Vector3 p = clean.TrackGetKeyValue(t, k).AsVector3();
+					float norm = Mathf.Clamp((p.Y - minY) / spanY, 0.0f, 1.0f);
+					// Base de cadera coherente con idle/walk (0.94m) + ligero tuck atlético de +0.09m
+					clean.TrackSetKeyValue(t, k, new Vector3(0.0f, 0.94f + norm * 0.09f, 0.0f));
+				}
+			}
+			else if (esHips && tipo == Animation.TrackType.Rotation3D && keyCount > 0)
+			{
+				for (int k = 0; k < keyCount; k++)
+				{
+					Quaternion q = clean.TrackGetKeyValue(t, k).AsQuaternion();
+					clean.TrackSetKeyValue(t, k, (corrYaw * q).Normalized());
+				}
+			}
+
+			// Estirar tiempos en orden inverso para no reordenar keyframes al ampliar la duración
+			for (int k = keyCount - 1; k >= 0; k--)
+			{
+				double kt = clean.TrackGetKeyTime(t, k);
+				clean.TrackSetKeyTime(t, k, kt * factorTiempo);
+			}
+		}
+
+		clean.Length = Mathf.Max(0.85f, orig.Length * factorTiempo);
+		clean.LoopMode = Animation.LoopModeEnum.None;
+		lib.AddAnimation("rifle_jump_clean", clean);
+	}
+
+	public static PackedScene ObtenerEscenaArma(string rutaGlb)
+	{
+		if (string.IsNullOrEmpty(rutaGlb)) return null;
+		if (!_cacheEscenasArma.TryGetValue(rutaGlb, out var ps))
+		{
+			if (ResourceLoader.Exists(rutaGlb))
+			{
+				ps = ResourceLoader.Load<PackedScene>(rutaGlb);
+				_cacheEscenasArma[rutaGlb] = ps;
+			}
+		}
+		return ps;
+	}
+
+	public static PackedScene ObtenerEscenaM16() => ObtenerEscenaArma(RutaRifleM16);
+}

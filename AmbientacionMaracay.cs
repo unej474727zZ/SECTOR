@@ -1,0 +1,4266 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// Genera toda la ambientación urbana de Maracay (samanes, apamates, araguaneyes, postes y carros)
+/// usando MultiMeshInstance3D (6 draw calls totales).
+/// Puerta B+: Carros parqueados explotan en cadena, árboles (tronco y copa) son destructibles por balas y bombas,
+/// y los postes tienen colisión real para pegar C4 y derribarlos.
+/// </summary>
+public partial class AmbientacionMaracay : Node3D
+{
+	public int TotalArboles { get; private set; }
+	public int TotalPostes { get; private set; }
+	public int TotalCablesElectricos { get; private set; }
+	public int TotalSemaforos { get; private set; }
+	public int TotalSurtidores { get; private set; }
+	public int TotalCarros { get; private set; }
+	public int CarrosExplotados { get; private set; }
+	public int ArbolesDestruidos { get; private set; }
+	public int PostesDerribados { get; private set; }
+	public int SemaforosDerribados { get; private set; }
+	public int SurtidoresExplotados { get; private set; }
+
+	public enum TipoSuperficiePeligro
+	{
+		Ninguna = 0,
+		AsfaltoMojado = 1,
+		CharcoAgua = 2,
+		GrasaAceite = 3,
+		Lodo = 4
+	}
+
+	public readonly struct InfoSuperficie
+	{
+		public readonly TipoSuperficiePeligro Tipo;
+		public readonly float CoefAgarre;          // 1.0 = asfalto seco, 0.24 = grasa/aceite
+		public readonly float RiesgoResbalon;      // 0..1 probabilidad/intensidad de resbalón o coleo
+		public readonly float ResistenciaRodadura; // 1.0 = libre, 0.72 = barro/lodo espeso
+		public readonly string Etiqueta;
+
+		public InfoSuperficie(TipoSuperficiePeligro tipo, float agarre, float riesgo, float rodadura, string etiqueta)
+		{
+			Tipo = tipo;
+			CoefAgarre = agarre;
+			RiesgoResbalon = riesgo;
+			ResistenciaRodadura = rodadura;
+			Etiqueta = etiqueta;
+		}
+	}
+
+	private sealed class ParcheSuperficie
+	{
+		public Vector3 Pos;
+		public float RadioX;
+		public float RadioZ;
+		public float Yaw;
+		public TipoSuperficiePeligro Tipo;
+	}
+	private readonly List<ParcheSuperficie> _parchesSuperficie = new();
+	private Mundo _mundoRef;
+
+	private sealed class CarroEstado
+	{
+		public int Indice = 0;
+		public Vector3 Pos = Vector3.Zero;
+		public float Yaw = 0.0f;
+		public float Hp = 55.0f;
+		public bool Ardiendo;
+		public bool Explotado;
+		public float MechaExplosion;
+		public float AcumHumo;
+		public CollisionShape3D ColCarro = null;
+	}
+
+	private sealed class ArbolEstado
+	{
+		public int Indice;
+		public bool EsPalmera;
+		public MultiMesh MmTronco;
+		public MultiMesh MmCopa;
+		public Vector3 Pos;
+		public float Escala;
+		public Color ColorCopa;
+		public float Hp = 42.0f;
+		public bool Destruido;
+		public CollisionShape3D ColTronco;
+		public CollisionShape3D ColCopa;
+	}
+
+	private sealed class PosteEstado
+	{
+		public int Indice;
+		public Vector3 Pos;
+		public float Yaw;
+		public float Hp = 48.0f;
+		public bool Derribado;
+		public bool Cayendo;
+		public bool Rebotado;
+		public Vector3 EjeCaida;
+		public float AnguloCaida;
+		public float VelocidadCaida;
+		public CollisionShape3D ColPoste;
+		public List<int> TramosConectados;
+	}
+
+	private sealed class TramoCableEstado
+	{
+		public int PosteA;
+		public int PosteB;
+		public Vector3 SideDir;
+		public float Dist;
+		public float SagNormal;
+		public int VertBase;
+	}
+
+	private sealed class TanqueTechoEstado
+	{
+		public int Indice;
+		public int EdificioId = -1;
+		public Vector3 BasePos;
+		public Vector3 Pos;
+		public float Escala;
+		public Color Color;
+		public float Hp = 28.0f;
+		public bool Retirado;
+		public CollisionShape3D ColTanque;
+	}
+
+	private sealed class CasetaTechoEstado
+	{
+		public int Indice;
+		public int EdificioId = -1;
+		public Vector3 BasePos;
+		public Vector3 Pos;
+		public Vector3 Tam;
+		public float Yaw;
+		public float Hp = 55.0f;
+		public bool Destruida;
+		public CollisionShape3D ColCaseta;
+	}
+
+	private sealed class SemaforoEstado
+	{
+		public int Indice;
+		public Vector3 Pos;
+		public float Yaw;
+		public int Fase; // 0 = eje principal A, 1 = eje perpendicular B
+		public int CruceId;
+		public float Hp = 52.0f;
+		public bool Derribado;
+		public int EstadoActual = -1; // -2 = apagado, 0 = verde, 1 = ámbar, 2 = rojo
+		public Node3D Nodo;
+		public MeshInstance3D[] LentesRojas;
+		public MeshInstance3D[] LentesAmbar;
+		public MeshInstance3D[] LentesVerdes;
+		public CollisionShape3D ColPoste;
+		public CollisionShape3D ColBrazo;
+	}
+
+	private sealed class ColumnaEstacion
+	{
+		public MeshInstance3D Mesh;
+		public CollisionShape3D Col;
+		public Vector3 LocalPos;
+	}
+
+	private sealed class EstacionServicioEstado
+	{
+		public Vector3 Centro;
+		public float Yaw;
+		public Basis Rot;
+		public float Largo;
+		public float Ancho;
+		public float Alto;
+		public float HpEstructura = 160.0f;
+		public Node3D NodoRaiz;
+		public Node3D CanopyMitadIzq;
+		public Node3D CanopyMitadDer;
+		public bool CanopyColapsando;
+		public float CanopyColapsoT;
+		public Vector3 PosIniIzq, PosFinIzq, RotFinIzq;
+		public Vector3 PosIniDer, PosFinDer, RotFinDer;
+		public CollisionShape3D ColCanopy;
+		public readonly List<ColumnaEstacion> Columnas = new();
+		public Node3D NodoTotem;
+		public CollisionShape3D ColTotem;
+		public Vector3 PosTotem;
+		public bool TotemDerribadoPorOnda;
+		public readonly List<SurtidorEstado> Surtidores = new();
+		public readonly List<Vector3> PosBocasCisterna = new();
+		public bool CisternaIniciada;
+		public bool CisternaDetonada;
+		public float MechaCisterna;
+		public float AcumFuegoPrevio;
+		public float FuegoResidualTimer;
+		public float AcumFuegoResidual;
+		public StandardMaterial3D MatBrasasCrater;
+		public ExplosionGasolineraVfx VfxMonumental;
+		public bool AudioColosalIniciado;
+		public bool PanicoProgramado;
+		public float TimerPanico;
+		public float TimerSurtidoresCadena;
+		public int IndiceCadenaSurtidor;
+	}
+
+	private sealed class SurtidorEstado
+	{
+		public int Indice;
+		public Vector3 Pos;
+		public float Yaw;
+		public float Hp = 36.0f;
+		public bool Ardiendo;
+		public bool Explotado;
+		public float MechaExplosion;
+		public float AcumHumo;
+		public Node3D NodoVisual;
+		public MeshInstance3D CuerpoMesh;
+		public MeshInstance3D PantallaMesh;
+		public MeshInstance3D IslaMesh;
+		public CollisionShape3D ColSurtidor;
+		public EstacionServicioEstado Estacion;
+	}
+
+	private readonly List<CarroEstado> _carros = new();
+	private readonly List<CarroEstado> _carrosArdiendo = new();
+	private readonly List<(Vector3 Pos, float Yaw, int ColorIdx, bool EsGasolinera)> _puntosCarrosIniciales = new();
+	public IReadOnlyList<(Vector3 Pos, float Yaw, int ColorIdx, bool EsGasolinera)> ObtenerPuntosCarrosIniciales() => _puntosCarrosIniciales;
+	private readonly List<ArbolEstado> _arboles = new();
+	private readonly List<PosteEstado> _postes = new();
+	private readonly List<PosteEstado> _postesCayendo = new();
+	private readonly List<TramoCableEstado> _tramosCable = new();
+	private readonly List<TanqueTechoEstado> _tanquesTecho = new();
+	private readonly List<CasetaTechoEstado> _casetasTecho = new();
+	private readonly List<SemaforoEstado> _semaforos = new();
+	private readonly List<SurtidorEstado> _surtidores = new();
+	private readonly List<SurtidorEstado> _surtidoresArdiendo = new();
+	private readonly List<EstacionServicioEstado> _estaciones = new();
+	private readonly List<EstacionServicioEstado> _estacionesActivas = new();
+	private readonly List<CivilPanico> _civilesPanico = new();
+	private float _cooldownAudioPanico = 0.0f;
+	private float _acumLimpiezaCiviles = 0.0f;
+	private readonly List<StandardMaterial3D> _matsCanopyLuz = new();
+
+	private const int CableSegs = 8;
+	private const int CableLineas = 3;
+	private const float AnguloCaidaPosteMax = 1.5446f; // ~88.5° (tendido sobre la calle)
+	private ArrayMesh _meshCables;
+	private MeshInstance3D _nodoCables;
+	private Vector3[] _cableVerts;
+	private int[] _cableIndices;
+	private bool _cablesSucios = false;
+
+	private StandardMaterial3D _matSemRojoOn, _matSemRojoOff;
+	private StandardMaterial3D _matSemAmbarOn, _matSemAmbarOff;
+	private StandardMaterial3D _matSemVerdeOn, _matSemVerdeOff;
+	private float _acumSemaforos = 99.0f;
+
+	private MultiMesh _mmCarrosCuerpos;
+	private MultiMesh _mmCarrosCabinas;
+	private MultiMesh _mmPostesTubos;
+	private MultiMesh _mmPostesBrazos;
+	private MultiMesh _mmPostesHalos;
+	private MultiMesh _mmPostesConos;
+	private MultiMesh _mmTanquesTecho;
+	private MultiMesh _mmCasetasTecho;
+	private MultiMeshInstance3D _nodoPostesHalos;
+	private MultiMeshInstance3D _nodoPostesConos;
+	private StandardMaterial3D _matLampPoste;
+	private OmniLight3D[] _poolLucesPostes;
+	private bool _lucesPostesEncendidas = false;
+	private float _acumPoolLuces = 0.0f;
+	private bool _esMovil = false;
+	private GestorDestruccion _gestorPendiente;
+
+	private static readonly Color[] ColoresArboles =
+	{
+		new Color(0.22f, 0.56f, 0.19f), // 0: Samán verde esmeralda de Maracay
+		new Color(0.14f, 0.42f, 0.15f), // 1: Mango verde profundo frondoso de patio
+		new Color(0.93f, 0.46f, 0.74f), // 2: Apamate rosado/lila de Aragua
+		new Color(0.99f, 0.80f, 0.14f), // 3: Araguaney amarillo oro venezolano
+		new Color(0.25f, 0.62f, 0.21f), // 4: Palmera / Chaguaramo / Cocotero tropical
+		new Color(0.94f, 0.30f, 0.14f), // 5: Flamboyán / Bucare rojo-naranja tropical
+		new Color(0.30f, 0.63f, 0.20f), // 6: Guayabo / Jabillo verde lima soleado
+	};
+
+	private static readonly Color[] ColoresCarros =
+	{
+		new Color(0.90f, 0.91f, 0.92f), // Blanco
+		new Color(0.68f, 0.71f, 0.74f), // Plata / gris metálico
+		new Color(0.74f, 0.16f, 0.15f), // Rojo vino/carmesí
+		new Color(0.92f, 0.76f, 0.14f), // Amarillo taxi
+		new Color(0.16f, 0.32f, 0.58f), // Azul marino
+		new Color(0.24f, 0.25f, 0.27f), // Gris grafito
+		new Color(0.45f, 0.16f, 0.20f), // Vinotinto
+	};
+
+	public void Construir(
+		List<float[]> arboles,
+		List<float[]> postes,
+		List<float[]> carros,
+		List<float[]> tanquesTecho = null,
+		List<float[]> casetasTecho = null,
+		List<int[]> cablesElectricos = null,
+		List<float[]> semaforos = null,
+		List<Mundo.GasStationDto> gasStations = null)
+	{
+		Name = "Ambientacion_Maracay";
+		_esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		if (arboles != null && arboles.Count > 0) ConstruirArboles(arboles);
+		if (postes != null && postes.Count > 0) ConstruirPostes(postes);
+		if (postes != null && postes.Count > 1 && cablesElectricos != null && cablesElectricos.Count > 0)
+			ConstruirTendidoElectrico(postes, cablesElectricos);
+		if (semaforos != null && semaforos.Count > 0) ConstruirSemaforos(semaforos);
+		if (gasStations != null && gasStations.Count > 0) ConstruirEstacionesServicio(gasStations);
+		if (carros != null && carros.Count > 0) ConstruirCarros(carros);
+		if (tanquesTecho != null && tanquesTecho.Count > 0) ConstruirTanquesTecho(tanquesTecho);
+		if (casetasTecho != null && casetasTecho.Count > 0) ConstruirCasetasTecho(casetasTecho);
+	}
+
+	// -----------------------------------------------------------------------
+	// Daño directo por balas a Carros, Árboles y Postes
+	// -----------------------------------------------------------------------
+	public bool DanarCarroEnPunto(Vector3 punto, float dano, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		CarroEstado mejor = null;
+		float mejorSq = 3.2f * 3.2f;
+		foreach (var c in _carros)
+		{
+			if (c.Explotado) continue;
+			float dSq = (c.Pos + Vector3.Up * 0.7f).DistanceSquaredTo(punto);
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = c;
+			}
+		}
+		if (mejor == null) return false;
+
+		AplicarDanoACarro(mejor, dano, 0.85f);
+		return true;
+	}
+
+	public bool DanarArbolEnPunto(Vector3 punto, float dano, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		ArbolEstado mejor = null;
+		float mejorSq = 2.4f * 2.4f;
+		foreach (var a in _arboles)
+		{
+			if (a.Destruido) continue;
+			Vector2 p2 = new Vector2(punto.X - a.Pos.X, punto.Z - a.Pos.Z);
+			float dSq = p2.LengthSquared();
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = a;
+			}
+		}
+		if (mejor == null) return false;
+
+		mejor.Hp -= dano;
+		gestor.CrearPuffVfx(punto, Vector3.Up * 1.4f, 0.25f, 1.05f, 0.45f,
+			new Color(mejor.ColorCopa.R, mejor.ColorCopa.G, mejor.ColorCopa.B, 0.85f), false);
+
+		if (mejor.Hp <= 0.0f)
+		{
+			DestruirArbol(mejor, gestor);
+			return true;
+		}
+		return false;
+	}
+
+	public bool DanarPosteEnPunto(Vector3 punto, float dano, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		PosteEstado mejor = null;
+		float mejorSq = 2.6f * 2.6f;
+		foreach (var p in _postes)
+		{
+			if (p.Derribado) continue;
+			Vector2 p2 = new Vector2(punto.X - p.Pos.X, punto.Z - p.Pos.Z);
+			float dSq = p2.LengthSquared();
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = p;
+			}
+		}
+		if (mejor == null) return false;
+
+		mejor.Hp -= dano;
+		gestor.CrearPuffVfx(punto, Vector3.Up * 1.6f, 0.18f, 0.65f, 0.28f, new Color(1.0f, 0.85f, 0.30f, 0.90f), true);
+
+		if (mejor.Hp <= 0.0f)
+		{
+			DerribarPoste(mejor, gestor);
+			return true;
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// Verifica colisión exacta de todo el volumen orientado (OBB) de un vehículo contra postes de pie
+	/// (cubre frente, costados y trasera del autobús de 10.4 m y autos, impidiendo atravesar ningún poste).
+	/// Devuelve: 0 = sin contacto, 1 = poste derribado, 2 = contacto lento (bloqueo sólido sin atravesar).
+	/// </summary>
+	public int VerificarContactoPosteVehiculoObb(
+		Transform3D vehTf,
+		Vector3 halfExtents,
+		float velMs,
+		bool esAutobus,
+		GestorDestruccion gestor,
+		out Vector3 posPoste)
+	{
+		_gestorPendiente = gestor;
+		posPoste = Vector3.Zero;
+		if (_postes.Count == 0) return 0;
+
+		Vector3 vehPos = vehTf.Origin;
+		float radioBroad = Mathf.Sqrt(halfExtents.X * halfExtents.X + halfExtents.Z * halfExtents.Z) + 0.65f;
+		float radioBroadSq = radioBroad * radioBroad;
+		Transform3D invTf = vehTf.AffineInverse();
+		float limX = halfExtents.X + 0.28f;
+		float limZ = halfExtents.Z + 0.28f;
+		float umbralDerribo = esAutobus ? 2.2f : 3.2f;
+
+		for (int i = 0; i < _postes.Count; i++)
+		{
+			var p = _postes[i];
+			if (p.Derribado) continue;
+			float dx = p.Pos.X - vehPos.X;
+			float dz = p.Pos.Z - vehPos.Z;
+			if (dx * dx + dz * dz > radioBroadSq) continue;
+			if (Mathf.Abs(p.Pos.Y - vehPos.Y) > 4.5f) continue;
+
+			Vector3 loc = invTf * (p.Pos + Vector3.Up * 1.1f);
+			if (Mathf.Abs(loc.X) <= limX && Mathf.Abs(loc.Z) <= limZ)
+			{
+				posPoste = p.Pos + Vector3.Up * 1.1f;
+				if (velMs >= umbralDerribo)
+				{
+					DerribarPoste(p, gestor);
+					return 1;
+				}
+				return 2;
+			}
+		}
+		return 0;
+	}
+
+	public bool DanarSemaforoEnPunto(Vector3 punto, float dano, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		SemaforoEstado mejor = null;
+		float mejorSq = 5.2f * 5.2f;
+		foreach (var s in _semaforos)
+		{
+			if (s.Derribado) continue;
+			float dx = punto.X - s.Pos.X;
+			float dz = punto.Z - s.Pos.Z;
+			float dSq = dx * dx + dz * dz;
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = s;
+			}
+		}
+		if (mejor == null) return false;
+
+		mejor.Hp -= dano;
+		gestor?.CrearPuffVfx(punto, Vector3.Up * 1.8f, 0.20f, 0.72f, 0.30f, new Color(1.0f, 0.85f, 0.25f, 0.92f), true);
+		if (mejor.Hp <= 0.0f)
+		{
+			DerribarSemaforo(mejor, gestor);
+			return true;
+		}
+		return false;
+	}
+
+	public bool DanarSurtidorEnPunto(Vector3 punto, float dano, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		SurtidorEstado mejor = null;
+		float mejorSq = 2.6f * 2.6f;
+		foreach (var s in _surtidores)
+		{
+			if (s.Explotado) continue;
+			float dSq = (s.Pos + Vector3.Up * 0.95f).DistanceSquaredTo(punto);
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = s;
+			}
+		}
+		if (mejor == null) return false;
+
+		AplicarDanoASurtidor(mejor, dano, 0.42f);
+		return true;
+	}
+
+	public bool DanarTanqueTechoEnPunto(Vector3 punto, float dano, Vector3 dir, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		TanqueTechoEstado mejor = null;
+		float mejorSq = 2.4f * 2.4f;
+		foreach (var t in _tanquesTecho)
+		{
+			if (t.Retirado) continue;
+			float dSq = t.Pos.DistanceSquaredTo(punto);
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = t;
+			}
+		}
+		if (mejor == null) return false;
+
+		mejor.Hp -= dano;
+		Vector3 dirNorm = dir.LengthSquared() > 0.01f ? dir.Normalized() : Vector3.Up;
+		// Salpicadura de agua al perforar el tanque
+		gestor?.CrearPuffVfx(punto, -dirNorm * 2.0f + Vector3.Up * 0.9f, 0.22f, 0.98f, 0.40f, new Color(0.50f, 0.86f, 1.0f, 0.85f), false);
+
+		if (mejor.Hp <= 0.0f)
+		{
+			RetirarTanqueTecho(mejor);
+			gestor?.SpawnEscombrosTanqueAgua(mejor.Pos, mejor.Escala, mejor.Color, dirNorm);
+			return true;
+		}
+		return false;
+	}
+
+	public bool DanarCasetaTechoEnPunto(Vector3 punto, float dano, Vector3 dir, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		CasetaTechoEstado mejor = null;
+		float mejorSq = 4.2f * 4.2f;
+		foreach (var c in _casetasTecho)
+		{
+			if (c.Destruida) continue;
+			float dSq = c.Pos.DistanceSquaredTo(punto);
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = c;
+			}
+		}
+		if (mejor == null) return false;
+
+		mejor.Hp -= dano;
+		gestor?.CrearPuffVfx(punto, Vector3.Up * 1.4f, 0.25f, 1.0f, 0.45f, new Color(0.68f, 0.64f, 0.58f, 0.72f), false);
+
+		if (mejor.Hp <= 0.0f)
+		{
+			DestruirCasetaTecho(mejor, gestor);
+			return true;
+		}
+		return false;
+	}
+
+	public void AplicarExplosionATechos(Vector3 centro, float radio, float danoMax, float fuerzaImpulso, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		float rTanque = radio + 3.2f;
+		float rTanqueSq = rTanque * rTanque;
+		foreach (var t in _tanquesTecho)
+		{
+			if (t.Retirado) continue;
+			Vector3 delta = t.Pos - centro;
+			float dSq = delta.LengthSquared();
+			if (dSq > rTanqueSq) continue;
+
+			float dist = Mathf.Max(0.35f, Mathf.Sqrt(dSq));
+			float falloff = Mathf.Clamp(1.0f - dist / rTanque, 0.12f, 1.0f);
+			Vector3 dir = delta / dist;
+			t.Hp -= danoMax * 0.65f * falloff;
+			RetirarTanqueTecho(t);
+			if (t.Hp <= 0.0f)
+			{
+				gestor?.SpawnEscombrosTanqueAgua(t.Pos, t.Escala, t.Color, dir);
+			}
+			else
+			{
+				Vector3 vel = (dir + Vector3.Up * 0.45f).Normalized() * Mathf.Clamp(fuerzaImpulso * 0.45f * falloff, 3.0f, 11.0f);
+				gestor?.SpawnTanqueAguaCayendo(t.Pos, t.Escala, t.Color, vel);
+			}
+		}
+
+		float rCaseta = radio + 3.8f;
+		float rCasetaSq = rCaseta * rCaseta;
+		foreach (var c in _casetasTecho)
+		{
+			if (c.Destruida) continue;
+			Vector3 delta = c.Pos - centro;
+			float dSq = delta.LengthSquared();
+			if (dSq > rCasetaSq) continue;
+
+			float dist = Mathf.Max(0.4f, Mathf.Sqrt(dSq));
+			float falloff = Mathf.Clamp(1.0f - dist / rCaseta, 0.12f, 1.0f);
+			c.Hp -= danoMax * 0.55f * falloff;
+			if (c.Hp <= 0.0f)
+			{
+				DestruirCasetaTecho(c, gestor);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Al colapsar un edificio, todos los tanques de agua sobre su techo pasan a cuerpos rígidos con gravedad
+	/// y las casetas técnicas de techo se derrumban en escombros de concreto (cero objetos flotando!).
+	/// </summary>
+	public void SoltarObjetosTechoEnEdificio(Mundo.EdificioRegistro reg, GestorDestruccion gestor)
+	{
+		if (reg == null) return;
+		_gestorPendiente = gestor;
+		float pad = 1.6f;
+
+		foreach (var t in _tanquesTecho)
+		{
+			if (t.Retirado) continue;
+			if (t.Pos.X < reg.MinX - pad || t.Pos.X > reg.MaxX + pad || t.Pos.Z < reg.MinZ - pad || t.Pos.Z > reg.MaxZ + pad) continue;
+			if (t.BasePos.Y < reg.BaseY - 1.0f || t.BasePos.Y > reg.TopY + 4.5f) continue;
+
+			RetirarTanqueTecho(t);
+			Vector3 vel = new Vector3((float)GD.RandRange(-2.5, 2.5), -1.8f, (float)GD.RandRange(-2.5, 2.5));
+			gestor?.SpawnTanqueAguaCayendo(t.Pos, t.Escala, t.Color, vel);
+		}
+
+		foreach (var c in _casetasTecho)
+		{
+			if (c.Destruida) continue;
+			if (c.Pos.X < reg.MinX - pad || c.Pos.X > reg.MaxX + pad || c.Pos.Z < reg.MinZ - pad || c.Pos.Z > reg.MaxZ + pad) continue;
+			if (c.BasePos.Y < reg.BaseY - 1.0f || c.BasePos.Y > reg.TopY + 4.5f) continue;
+
+			DestruirCasetaTecho(c, gestor);
+		}
+	}
+
+	/// <summary>
+	/// Al destruirse una losa de techo individual, suelta cualquier tanque o caseta apoyada sobre ese tramo.
+	/// </summary>
+	public void SoltarObjetosTechoEnArea(Vector3 centroLosa, float radioXZ, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		float rSq = radioXZ * radioXZ;
+
+		foreach (var t in _tanquesTecho)
+		{
+			if (t.Retirado) continue;
+			float dx = t.Pos.X - centroLosa.X;
+			float dz = t.Pos.Z - centroLosa.Z;
+			if (dx * dx + dz * dz > rSq || Mathf.Abs(t.BasePos.Y - centroLosa.Y) > 3.5f) continue;
+
+			RetirarTanqueTecho(t);
+			Vector3 vel = new Vector3((float)GD.RandRange(-1.8, 1.8), -2.2f, (float)GD.RandRange(-1.8, 1.8));
+			gestor?.SpawnTanqueAguaCayendo(t.Pos, t.Escala, t.Color, vel);
+		}
+
+		foreach (var c in _casetasTecho)
+		{
+			if (c.Destruida) continue;
+			float dx = c.Pos.X - centroLosa.X;
+			float dz = c.Pos.Z - centroLosa.Z;
+			if (dx * dx + dz * dz > rSq || Mathf.Abs(c.BasePos.Y - centroLosa.Y) > 3.5f) continue;
+
+			DestruirCasetaTecho(c, gestor);
+		}
+	}
+
+	private void RetirarTanqueTecho(TanqueTechoEstado t)
+	{
+		if (t.Retirado) return;
+		t.Retirado = true;
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), t.Pos);
+		_mmTanquesTecho?.SetInstanceTransform(t.Indice, oculto);
+		if (t.ColTanque != null && IsInstanceValid(t.ColTanque))
+		{
+			t.ColTanque.Disabled = true;
+			t.ColTanque.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+	}
+
+	private void DestruirCasetaTecho(CasetaTechoEstado c, GestorDestruccion gestor)
+	{
+		if (c.Destruida) return;
+		c.Destruida = true;
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), c.Pos);
+		_mmCasetasTecho?.SetInstanceTransform(c.Indice, oculto);
+		if (c.ColCaseta != null && IsInstanceValid(c.ColCaseta))
+		{
+			c.ColCaseta.Disabled = true;
+			c.ColCaseta.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+		gestor?.CrearEscombrosConcreto(c.Pos, c.Tam, 5);
+	}
+
+	private void OcultarCasetaTechoSilenciosa(CasetaTechoEstado c)
+	{
+		if (c.Destruida) return;
+		c.Destruida = true;
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), c.Pos);
+		_mmCasetasTecho?.SetInstanceTransform(c.Indice, oculto);
+		if (c.ColCaseta != null && IsInstanceValid(c.ColCaseta))
+		{
+			c.ColCaseta.Disabled = true;
+			c.ColCaseta.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+	}
+
+	/// <summary>
+	/// Al hidratar un edificio con EdificioInterior (caseta real de azotea + parapeto perimetral),
+	/// retira casetas estáticas duplicadas y reubica cualquier tanque de agua que pudiera quedar incrustado
+	/// en las paredes de la caseta o el parapeto del techo.
+	/// </summary>
+	public void DespejarTechoParaInterior(
+		Mundo.EdificioRegistro reg,
+		float casMinX, float casMaxX, float casMinZ, float casMaxZ,
+		bool tieneCaseta)
+	{
+		if (reg == null || reg.Footprint == null || reg.Footprint.Length < 3) return;
+		var fp = reg.Footprint;
+
+		// 1. Retirar caseta decorativa estática si este edificio ya tiene su propia Caseta de Azotea funcional
+		if (tieneCaseta)
+		{
+			foreach (var c in _casetasTecho)
+			{
+				if (c.Destruida) continue;
+				bool perteneceCas = c.EdificioId >= 0
+					? c.EdificioId == reg.Id
+					: (c.Pos.X >= reg.MinX - 1.0f && c.Pos.X <= reg.MaxX + 1.0f &&
+					   c.Pos.Z >= reg.MinZ - 1.0f && c.Pos.Z <= reg.MaxZ + 1.0f &&
+					   Mathf.Abs(c.BasePos.Y - reg.TopY) <= 0.40f &&
+					   EdificioInterior.PuntoEnPoligono(new Vector2(c.BasePos.X, c.BasePos.Z), fp));
+				if (!perteneceCas) continue;
+				OcultarCasetaTechoSilenciosa(c);
+			}
+		}
+
+		// 2. Verificar cada tanque de agua que PERTENECE a esta azotea: si roza la Caseta de Azotea o el parapeto, reubicarlo limpiamente!
+		foreach (var t in _tanquesTecho)
+		{
+			if (t.Retirado) continue;
+			bool perteneceTank = t.EdificioId >= 0
+				? t.EdificioId == reg.Id
+				: (t.Pos.X >= reg.MinX - 0.5f && t.Pos.X <= reg.MaxX + 0.5f &&
+				   t.Pos.Z >= reg.MinZ - 0.5f && t.Pos.Z <= reg.MaxZ + 0.5f &&
+				   Mathf.Abs(t.BasePos.Y - reg.TopY) <= 0.40f &&
+				   EdificioInterior.PuntoEnPoligono(new Vector2(t.BasePos.X, t.BasePos.Z), fp));
+			if (!perteneceTank) continue;
+
+			// Garantizar que el tanque apoye al milímetro en la losa de este edificio (jamás flotando)
+			if (Mathf.Abs(t.BasePos.Y - reg.TopY) > 0.02f)
+			{
+				t.BasePos = new Vector3(t.BasePos.X, reg.TopY, t.BasePos.Z);
+				t.Pos = new Vector3(t.BasePos.X, reg.TopY + 0.68f * t.Escala, t.BasePos.Z);
+				_mmTanquesTecho?.SetInstanceTransform(t.Indice, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos));
+				if (t.ColTanque != null && IsInstanceValid(t.ColTanque)) t.ColTanque.Position = t.Pos;
+			}
+
+			float rTank = 0.65f * t.Escala;
+			Vector2 pt = new Vector2(t.Pos.X, t.Pos.Z);
+			bool chocaCaseta = tieneCaseta &&
+				pt.X > casMinX - rTank - 0.42f && pt.X < casMaxX + rTank + 0.42f &&
+				pt.Y > casMinZ - rTank - 0.42f && pt.Y < casMaxZ + rTank + 0.42f;
+			bool chocaBorde = !EdificioInterior.PuntoEnPoligono(pt, fp) ||
+				DistanciaMinimaAPerimetroRoof(pt, fp) < rTank + 0.48f;
+
+			if (!chocaCaseta && !chocaBorde) continue;
+
+			// Buscar un punto despejado dentro de la misma azotea (lejos de caseta, parapeto y otros tanques)
+			Vector2? nuevo = null;
+			float mejorDist = -1.0f;
+			const int pasos = 7;
+			for (int ix = 1; ix < pasos; ix++)
+			{
+				float cx = Mathf.Lerp(reg.MinX + rTank + 0.55f, reg.MaxX - rTank - 0.55f, ix / (float)pasos);
+				for (int iz = 1; iz < pasos; iz++)
+				{
+					float cz = Mathf.Lerp(reg.MinZ + rTank + 0.55f, reg.MaxZ - rTank - 0.55f, iz / (float)pasos);
+					Vector2 cand = new Vector2(cx, cz);
+					if (!EdificioInterior.PuntoEnPoligono(cand, fp)) continue;
+					float dBorde = DistanciaMinimaAPerimetroRoof(cand, fp);
+					if (dBorde < rTank + 0.55f) continue;
+					if (tieneCaseta &&
+						cand.X > casMinX - rTank - 0.52f && cand.X < casMaxX + rTank + 0.52f &&
+						cand.Y > casMinZ - rTank - 0.52f && cand.Y < casMaxZ + rTank + 0.52f)
+						continue;
+
+					bool chocaOtro = false;
+					foreach (var otro in _tanquesTecho)
+					{
+						if (otro == t || otro.Retirado) continue;
+						if (Mathf.Abs(otro.BasePos.Y - t.BasePos.Y) > 2.0f) continue;
+						if (new Vector2(otro.Pos.X - cand.X, otro.Pos.Z - cand.Y).Length() < (rTank + 0.65f * otro.Escala + 0.35f))
+						{
+							chocaOtro = true;
+							break;
+						}
+					}
+					if (chocaOtro) continue;
+
+					if (dBorde > mejorDist)
+					{
+						mejorDist = dBorde;
+						nuevo = cand;
+					}
+				}
+			}
+
+			if (nuevo.HasValue)
+			{
+				t.BasePos = new Vector3(nuevo.Value.X, reg.TopY, nuevo.Value.Y);
+				t.Pos = new Vector3(nuevo.Value.X, reg.TopY + 0.68f * t.Escala, nuevo.Value.Y);
+				_mmTanquesTecho?.SetInstanceTransform(t.Indice, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos));
+				if (t.ColTanque != null && IsInstanceValid(t.ColTanque))
+				{
+					t.ColTanque.Position = t.Pos;
+				}
+			}
+			else
+			{
+				RetirarTanqueTecho(t);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Vincula cada tanque de agua y caseta de azotea a su edificio anfitrión exacto por polígono y cota TopY,
+	/// corrigiendo su altura exacta y retirando cualquier tanque huérfano o sobre techo inclinado (0 tanques flotando).
+	/// </summary>
+	public void VincularTanquesAEdificios(Mundo mundo)
+	{
+		if (mundo == null) return;
+		_mundoRef = mundo;
+		var edificios = new List<Mundo.EdificioRegistro>(mundo.ObtenerTodosLosEdificios());
+		if (edificios.Count == 0) return;
+
+		int tanquesVinculados = 0, tanquesRetirados = 0, casetasVinculadas = 0;
+
+		foreach (var t in _tanquesTecho)
+		{
+			if (t.Retirado) continue;
+			Vector2 pt = new Vector2(t.BasePos.X, t.BasePos.Z);
+			Mundo.EdificioRegistro mejorEd = null;
+			float mejorDiffY = 0.55f;
+
+			foreach (var ed in edificios)
+			{
+				if (ed.Clase == "muro_perimetral" || ed.Footprint == null || ed.Footprint.Length < 3) continue;
+				if (pt.X < ed.MinX || pt.X > ed.MaxX || pt.Y < ed.MinZ || pt.Y > ed.MaxZ) continue;
+				if (Mundo.TieneTechoInclinado(ed)) continue;
+				float diffY = Mathf.Abs(ed.TopY - t.BasePos.Y);
+				if (diffY > mejorDiffY) continue;
+				if (!EdificioInterior.PuntoEnPoligono(pt, ed.Footprint)) continue;
+
+				mejorDiffY = diffY;
+				mejorEd = ed;
+			}
+
+			if (mejorEd != null)
+			{
+				t.EdificioId = mejorEd.Id;
+				if (Mathf.Abs(t.BasePos.Y - mejorEd.TopY) > 0.01f)
+				{
+					t.BasePos = new Vector3(t.BasePos.X, mejorEd.TopY, t.BasePos.Z);
+					t.Pos = new Vector3(t.BasePos.X, mejorEd.TopY + 0.68f * t.Escala, t.BasePos.Z);
+					_mmTanquesTecho?.SetInstanceTransform(t.Indice, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos));
+					if (t.ColTanque != null && IsInstanceValid(t.ColTanque)) t.ColTanque.Position = t.Pos;
+				}
+				tanquesVinculados++;
+			}
+			else
+			{
+				RetirarTanqueTecho(t);
+				tanquesRetirados++;
+			}
+		}
+
+		foreach (var c in _casetasTecho)
+		{
+			if (c.Destruida) continue;
+			Vector2 pt = new Vector2(c.BasePos.X, c.BasePos.Z);
+			Mundo.EdificioRegistro mejorEd = null;
+			float mejorDiffY = 0.55f;
+
+			foreach (var ed in edificios)
+			{
+				if (ed.Clase == "muro_perimetral" || ed.Footprint == null || ed.Footprint.Length < 3) continue;
+				if (pt.X < ed.MinX || pt.X > ed.MaxX || pt.Y < ed.MinZ || pt.Y > ed.MaxZ) continue;
+				if (Mundo.TieneTechoInclinado(ed)) continue;
+				float diffY = Mathf.Abs(ed.TopY - c.BasePos.Y);
+				if (diffY > mejorDiffY) continue;
+				if (!EdificioInterior.PuntoEnPoligono(pt, ed.Footprint)) continue;
+
+				mejorDiffY = diffY;
+				mejorEd = ed;
+			}
+
+			if (mejorEd != null)
+			{
+				c.EdificioId = mejorEd.Id;
+				casetasVinculadas++;
+			}
+		}
+
+		TelemetriaLive.Info("AMBIENT", $"Tanques vinculados a losas reales={tanquesVinculados} (retirados huérfanos/inclinados={tanquesRetirados}) | casetas={casetasVinculadas}");
+	}
+
+	public bool BuscarTanqueTechoCercano(Vector3 puntoRef, float radioMax, out int indiceTanque, out Vector3 basePos, out float escala, out int edificioId)
+	{
+		indiceTanque = -1;
+		basePos = Vector3.Zero;
+		escala = 1.0f;
+		edificioId = -1;
+		float mejorSq = radioMax * radioMax;
+		foreach (var t in _tanquesTecho)
+		{
+			if (t.Retirado) continue;
+			if (Mathf.Abs(t.BasePos.Y - puntoRef.Y) > 2.6f && Mathf.Abs(t.Pos.Y - puntoRef.Y) > 2.6f) continue;
+			float dSq = t.Pos.DistanceSquaredTo(puntoRef);
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				indiceTanque = t.Indice;
+				basePos = t.BasePos;
+				escala = t.Escala;
+				edificioId = t.EdificioId;
+			}
+		}
+		return indiceTanque >= 0;
+	}
+
+	public bool TanqueTechoSigueIntacto(int indiceTanque, out Vector3 basePos, out float escala, out int edificioId)
+	{
+		basePos = Vector3.Zero;
+		escala = 1.0f;
+		edificioId = -1;
+		if (indiceTanque < 0 || indiceTanque >= _tanquesTecho.Count) return false;
+		var t = _tanquesTecho[indiceTanque];
+		if (t == null || t.Retirado) return false;
+		basePos = t.BasePos;
+		escala = t.Escala;
+		edificioId = t.EdificioId;
+		return true;
+	}
+
+	private static float DistanciaMinimaAPerimetroRoof(Vector2 p, Vector2[] fp)
+	{
+		float minSq = float.MaxValue;
+		int n = fp.Length;
+		for (int i = 0; i < n; i++)
+		{
+			Vector2 a = fp[i];
+			Vector2 b = fp[(i + 1) % n];
+			Vector2 ab = b - a;
+			float lenSq = ab.LengthSquared();
+			float dSq = lenSq < 1e-6f ? p.DistanceSquaredTo(a) : p.DistanceSquaredTo(a + ab * Mathf.Clamp((p - a).Dot(ab) / lenSq, 0.0f, 1.0f));
+			if (dSq < minSq) minSq = dSq;
+		}
+		return Mathf.Sqrt(minSq);
+	}
+
+	// -----------------------------------------------------------------------
+	// Daño radial por explosiones (RPG, C4, Granadas, Carros)
+	// -----------------------------------------------------------------------
+	public void AplicarExplosionACarros(Vector3 centro, float radio, float danoMax, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		float rMax = radio + 2.4f;
+		float rSq = rMax * rMax;
+
+		foreach (var c in _carros)
+		{
+			if (c.Explotado) continue;
+			Vector3 posC = c.Pos + Vector3.Up * 0.75f;
+			float dSq = posC.DistanceSquaredTo(centro);
+			if (dSq > rSq || dSq < 0.04f) continue;
+
+			float dist = Mathf.Sqrt(dSq);
+			float falloff = Mathf.Clamp(1.0f - dist / rMax, 0.0f, 1.0f);
+			float dano = danoMax * (0.45f + 0.55f * falloff);
+			float retardoCadena = Mathf.Clamp(0.22f + dist * 0.045f, 0.22f, 0.75f);
+			AplicarDanoACarro(c, dano, retardoCadena);
+		}
+
+		foreach (var s in _surtidores)
+		{
+			if (s.Explotado) continue;
+			Vector3 posS = s.Pos + Vector3.Up * 0.95f;
+			float dSq = posS.DistanceSquaredTo(centro);
+			if (dSq > rSq || dSq < 0.04f) continue;
+
+			float dist = Mathf.Sqrt(dSq);
+			float falloff = Mathf.Clamp(1.0f - dist / rMax, 0.0f, 1.0f);
+			float dano = danoMax * (0.55f + 0.45f * falloff);
+			float retardoCadena = Mathf.Clamp(0.18f + dist * 0.038f, 0.18f, 0.58f);
+			AplicarDanoASurtidor(s, dano, retardoCadena);
+		}
+	}
+
+	/// <summary>
+	/// Cualquier explosión (C4 en surtidores/columnas, RPG, ATGM, cañón 125mm o ataque aéreo)
+	/// daña la estructura de la estación de servicio e inicia la reacción en cadena hacia sus tanques subterráneos.
+	/// </summary>
+	public void AplicarExplosionAEstaciones(Vector3 centro, float radio, float danoMax, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		foreach (var est in _estaciones)
+		{
+			if (est.CisternaDetonada) continue;
+			float radioEst = Mathf.Max(est.Largo, est.Ancho) * 0.52f + radio;
+			float dx = centro.X - est.Centro.X;
+			float dz = centro.Z - est.Centro.Z;
+			if (dx * dx + dz * dz > radioEst * radioEst) continue;
+			if (Mathf.Abs(centro.Y - (est.Centro.Y + 2.0f)) > radio + est.Alto + 3.0f) continue;
+
+			est.HpEstructura -= danoMax * 0.85f;
+			// Si impacta un explosivo pesado (C4/RPG/ATGM/125mm/surtidor) o cede la estructura, ignición inmediata de surtidores y cisterna
+			if (danoMax >= 140.0f || est.HpEstructura <= 0.0f)
+			{
+				IniciarMechaCisterna(est, 0.80f);
+				foreach (var s in est.Surtidores)
+				{
+					if (!s.Explotado)
+					{
+						s.Hp = 0.0f;
+						s.Ardiendo = true;
+						// Dejar que el secuenciador de DetonarCisternaEstacion los detone escalonados (cada 0.43s) sincronizados con el WAV
+						s.MechaExplosion = 9.9f;
+						if (!_surtidoresArdiendo.Contains(s)) _surtidoresArdiendo.Add(s);
+					}
+				}
+			}
+		}
+	}
+
+	public void AplicarExplosionAArbolesYPostes(Vector3 centro, float radio, float danoMax, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		float rMax = radio + 3.2f;
+		float rSq = rMax * rMax;
+
+		foreach (var a in _arboles)
+		{
+			if (a.Destruido) continue;
+			float dx = a.Pos.X - centro.X;
+			float dz = a.Pos.Z - centro.Z;
+			float dSqXZ = dx * dx + dz * dz;
+			if (dSqXZ > rSq || Mathf.Abs(centro.Y - (a.Pos.Y + 2.0f)) > rMax + 7.0f) continue;
+			float dist = Mathf.Sqrt(dSqXZ);
+			float falloff = Mathf.Clamp(1.0f - dist / rMax, 0.0f, 1.0f);
+			a.Hp -= danoMax * (0.45f + 0.55f * falloff);
+			if (a.Hp <= 0.0f) DestruirArbol(a, gestor);
+		}
+
+		foreach (var p in _postes)
+		{
+			if (p.Derribado) continue;
+			float dx = p.Pos.X - centro.X;
+			float dz = p.Pos.Z - centro.Z;
+			float dSqXZ = dx * dx + dz * dz;
+			if (dSqXZ > rSq || Mathf.Abs(centro.Y - (p.Pos.Y + 3.0f)) > rMax + 8.0f) continue;
+			float dist = Mathf.Sqrt(dSqXZ);
+			float falloff = Mathf.Clamp(1.0f - dist / rMax, 0.0f, 1.0f);
+			p.Hp -= danoMax * (0.45f + 0.55f * falloff);
+			if (p.Hp <= 0.0f) DerribarPoste(p, gestor);
+		}
+
+		foreach (var s in _semaforos)
+		{
+			if (s.Derribado) continue;
+			float dx = s.Pos.X - centro.X;
+			float dz = s.Pos.Z - centro.Z;
+			float dSqXZ = dx * dx + dz * dz;
+			if (dSqXZ > rSq || Mathf.Abs(centro.Y - (s.Pos.Y + 3.0f)) > rMax + 8.0f) continue;
+			float dist = Mathf.Sqrt(dSqXZ);
+			float falloff = Mathf.Clamp(1.0f - dist / rMax, 0.0f, 1.0f);
+			s.Hp -= danoMax * (0.45f + 0.55f * falloff);
+			if (s.Hp <= 0.0f) DerribarSemaforo(s, gestor);
+		}
+	}
+
+	/// <summary>
+	/// Barrido de área sólida frente/alrededor del casco del tanque para aplastar sin fallo árboles, postes y carros.
+	/// </summary>
+	public bool AplastarPorTanqueEnArea(Vector3 centroCasco, Vector3 dirMov, float radioXZ, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		bool aplastoAlgo = false;
+		Vector3 focoDelante = centroCasco + dirMov * 2.15f;
+		float rSqCasco = radioXZ * radioXZ;
+		float rSqFrente = (radioXZ + 0.55f) * (radioXZ + 0.55f);
+
+		foreach (var a in _arboles)
+		{
+			if (a.Destruido) continue;
+			float dx1 = a.Pos.X - centroCasco.X, dz1 = a.Pos.Z - centroCasco.Z;
+			float dx2 = a.Pos.X - focoDelante.X, dz2 = a.Pos.Z - focoDelante.Z;
+			if (dx1 * dx1 + dz1 * dz1 <= rSqCasco || dx2 * dx2 + dz2 * dz2 <= rSqFrente)
+			{
+				if (Mathf.Abs(a.Pos.Y - centroCasco.Y) <= 4.5f)
+				{
+					DestruirArbol(a, gestor);
+					aplastoAlgo = true;
+				}
+			}
+		}
+
+		foreach (var p in _postes)
+		{
+			if (p.Derribado) continue;
+			float dx1 = p.Pos.X - centroCasco.X, dz1 = p.Pos.Z - centroCasco.Z;
+			float dx2 = p.Pos.X - focoDelante.X, dz2 = p.Pos.Z - focoDelante.Z;
+			if (dx1 * dx1 + dz1 * dz1 <= rSqCasco || dx2 * dx2 + dz2 * dz2 <= rSqFrente)
+			{
+				if (Mathf.Abs(p.Pos.Y - centroCasco.Y) <= 4.5f)
+				{
+					DerribarPoste(p, gestor);
+					aplastoAlgo = true;
+				}
+			}
+		}
+
+		foreach (var s in _semaforos)
+		{
+			if (s.Derribado) continue;
+			float dx1 = s.Pos.X - centroCasco.X, dz1 = s.Pos.Z - centroCasco.Z;
+			float dx2 = s.Pos.X - focoDelante.X, dz2 = s.Pos.Z - focoDelante.Z;
+			if (dx1 * dx1 + dz1 * dz1 <= rSqCasco || dx2 * dx2 + dz2 * dz2 <= rSqFrente)
+			{
+				if (Mathf.Abs(s.Pos.Y - centroCasco.Y) <= 4.5f)
+				{
+					DerribarSemaforo(s, gestor);
+					aplastoAlgo = true;
+				}
+			}
+		}
+
+		foreach (var sr in _surtidores)
+		{
+			if (sr.Explotado) continue;
+			float dx1 = sr.Pos.X - centroCasco.X, dz1 = sr.Pos.Z - centroCasco.Z;
+			float dx2 = sr.Pos.X - focoDelante.X, dz2 = sr.Pos.Z - focoDelante.Z;
+			if (dx1 * dx1 + dz1 * dz1 <= (radioXZ + 0.5f) * (radioXZ + 0.5f) || dx2 * dx2 + dz2 * dz2 <= (radioXZ + 0.8f) * (radioXZ + 0.8f))
+			{
+				if (Mathf.Abs(sr.Pos.Y - centroCasco.Y) <= 4.5f)
+				{
+					AplicarDanoASurtidor(sr, 120.0f, 0.25f);
+					aplastoAlgo = true;
+				}
+			}
+		}
+
+		foreach (var c in _carros)
+		{
+			if (c.Explotado) continue;
+			float dx1 = c.Pos.X - centroCasco.X, dz1 = c.Pos.Z - centroCasco.Z;
+			float dx2 = c.Pos.X - focoDelante.X, dz2 = c.Pos.Z - focoDelante.Z;
+			if (dx1 * dx1 + dz1 * dz1 <= (radioXZ + 0.6f) * (radioXZ + 0.6f) || dx2 * dx2 + dz2 * dz2 <= (radioXZ + 0.9f) * (radioXZ + 0.9f))
+			{
+				if (Mathf.Abs(c.Pos.Y - centroCasco.Y) <= 4.5f)
+				{
+					// Al ser aplastado por un tanque de 45t, desactivar su caja sólida de inmediato para que nunca trabe las orugas
+					if (c.ColCarro != null && IsInstanceValid(c.ColCarro))
+					{
+						c.ColCarro.Disabled = true;
+						c.ColCarro.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+					}
+					AplicarDanoACarro(c, 120.0f, 0.25f);
+					aplastoAlgo = true;
+				}
+			}
+		}
+
+		return aplastoAlgo;
+	}
+
+	private void DestruirArbol(ArbolEstado a, GestorDestruccion gestor)
+	{
+		if (a.Destruido) return;
+		a.Destruido = true;
+		ArbolesDestruidos++;
+
+		// Escala 0 en el centro local del chunk (JAMÁS mover a Y=-500 o el AABB del MultiMesh crece 500m y VisibilityRangeEnd oculta toda la fila!)
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), Vector3.Zero);
+		a.MmTronco?.SetInstanceTransform(a.Indice, oculto);
+		a.MmCopa?.SetInstanceTransform(a.Indice, oculto);
+
+		if (a.ColTronco != null && IsInstanceValid(a.ColTronco))
+		{
+			a.ColTronco.Disabled = true;
+			a.ColTronco.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+		if (a.ColCopa != null && IsInstanceValid(a.ColCopa))
+		{
+			a.ColCopa.Disabled = true;
+			a.ColCopa.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+
+		gestor?.CrearEscombrosArbol(a.Pos + new Vector3(0, 2.8f * a.Escala, 0), a.ColorCopa);
+	}
+
+	private void DerribarPoste(PosteEstado p, GestorDestruccion gestor)
+	{
+		if (p.Derribado) return;
+		p.Derribado = true;
+		p.Cayendo = true;
+		p.Rebotado = false;
+		p.AnguloCaida = 0.02f;
+		p.VelocidadCaida = 0.90f;
+		PostesDerribados++;
+
+		// Eje horizontal de caída (desviación natural ±26° respecto a la orientación del poste)
+		float yawEje = p.Yaw + (float)GD.RandRange(-0.45, 0.45);
+		p.EjeCaida = (Basis.FromEuler(new Vector3(0.0f, yawEje, 0.0f)) * Vector3.Right).Normalized();
+
+		// Apagar el halo y cono de luz del alumbrado al cortarse la corriente (escala 0 en su misma posición sin deformar AABB)
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), p.Pos);
+		_mmPostesHalos?.SetInstanceTransform(p.Indice, oculto);
+		_mmPostesConos?.SetInstanceTransform(p.Indice, oculto);
+
+		if (p.ColPoste != null && IsInstanceValid(p.ColPoste))
+		{
+			p.ColPoste.Disabled = true;
+			p.ColPoste.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+
+		if (!_postesCayendo.Contains(p))
+			_postesCayendo.Add(p);
+
+		ActualizarTransformPoste(p);
+		if (p.TramosConectados != null && p.TramosConectados.Count > 0)
+		{
+			foreach (int idxTramo in p.TramosConectados)
+				RecalcularTramoCable(_tramosCable[idxTramo]);
+			_cablesSucios = true;
+			RefrescarMallaCables();
+
+			// Chispazo eléctrico azul-blanco al fracturarse la línea aérea
+			Vector3 tope = p.Pos + Vector3.Up * 6.45f;
+			gestor?.CrearPuffVfx(tope, Vector3.Up * 1.4f, 0.25f, 1.35f, 0.34f, new Color(0.58f, 0.88f, 1.0f, 0.96f), true);
+			gestor?.CrearPuffVfx(tope + Vector3.Down * 0.4f, new Vector3((float)GD.RandRange(-1.8, 1.8), 0.6f, (float)GD.RandRange(-1.8, 1.8)), 0.18f, 0.95f, 0.28f, new Color(1.0f, 0.92f, 0.55f, 0.95f), true);
+		}
+
+		gestor?.CrearEscombrosPoste(p.Pos + new Vector3(0, 2.6f, 0));
+	}
+
+	private void ActualizarTransformPoste(PosteEstado p)
+	{
+		float t = Mathf.Clamp(p.AnguloCaida / AnguloCaidaPosteMax, 0.0f, 1.0f);
+		Basis rotYaw = Basis.FromEuler(new Vector3(0.0f, p.Yaw, 0.0f));
+		Basis rotActual = p.Derribado ? (new Basis(p.EjeCaida, p.AnguloCaida) * rotYaw) : rotYaw;
+		Vector3 pivot = p.Pos + new Vector3(0.0f, 0.12f * t, 0.0f);
+
+		_mmPostesTubos?.SetInstanceTransform(p.Indice, new Transform3D(rotActual, pivot + rotActual * new Vector3(0.0f, 3.65f, 0.0f)));
+		_mmPostesBrazos?.SetInstanceTransform(p.Indice, new Transform3D(rotActual, pivot + rotActual * new Vector3(0.0f, 7.25f, -0.75f)));
+		// Cuando el poste ya cayó y reposa en el suelo, alinear y reactivar su colisionador para que sea 100% sólido (no atravesable)
+		if (p.Derribado && !p.Cayendo && p.ColPoste != null && IsInstanceValid(p.ColPoste))
+		{
+			p.ColPoste.Transform = new Transform3D(rotActual, pivot + rotActual * new Vector3(0.0f, 3.65f, 0.0f));
+			p.ColPoste.Disabled = false;
+			p.ColPoste.SetDeferred(CollisionShape3D.PropertyName.Disabled, false);
+		}
+	}
+
+	private void ActualizarPostesCayendo(float dt)
+	{
+		if (_postesCayendo.Count == 0) return;
+
+		for (int i = _postesCayendo.Count - 1; i >= 0; i--)
+		{
+			var p = _postesCayendo[i];
+			if (!p.Cayendo)
+			{
+				_postesCayendo.RemoveAt(i);
+				continue;
+			}
+
+			// Caída acelerada por gravedad rotacional (rápida y pesada como poste metálico real)
+			p.VelocidadCaida += 6.8f * dt;
+			p.AnguloCaida += p.VelocidadCaida * dt;
+
+			if (p.AnguloCaida >= AnguloCaidaPosteMax)
+			{
+				p.AnguloCaida = AnguloCaidaPosteMax;
+				if (!p.Rebotado)
+				{
+					p.Rebotado = true;
+					p.VelocidadCaida = -p.VelocidadCaida * 0.20f;
+					// Golpe contra el asfalto: polvo y último chispazo si llevaba cables
+					Vector3 posTope = ObtenerPuntoAnclajePoste(p, 6.72f, Vector3.Zero, 1.0f);
+					_gestorPendiente?.CrearPuffVfx(posTope, Vector3.Up * 1.1f, 0.35f, 1.55f, 0.48f, new Color(0.55f, 0.53f, 0.49f, 0.65f), false);
+					if (p.TramosConectados != null && p.TramosConectados.Count > 0)
+						_gestorPendiente?.CrearPuffVfx(posTope, Vector3.Up * 1.5f, 0.20f, 1.15f, 0.26f, new Color(0.62f, 0.90f, 1.0f, 0.95f), true);
+				}
+				else
+				{
+					p.VelocidadCaida = 0.0f;
+					p.Cayendo = false;
+					_postesCayendo.RemoveAt(i);
+				}
+			}
+
+			ActualizarTransformPoste(p);
+			if (p.TramosConectados != null && p.TramosConectados.Count > 0)
+			{
+				foreach (int idxTramo in p.TramosConectados)
+					RecalcularTramoCable(_tramosCable[idxTramo]);
+				_cablesSucios = true;
+			}
+		}
+
+		if (_cablesSucios)
+			RefrescarMallaCables();
+	}
+
+	private Vector3 ObtenerPuntoAnclajePoste(PosteEstado p, float hLinea, Vector3 latVec, float tCaida)
+	{
+		if (!p.Derribado)
+			return p.Pos + Vector3.Up * hLinea + latVec;
+
+		Basis rotYaw = Basis.FromEuler(new Vector3(0.0f, p.Yaw, 0.0f));
+		Basis rotActual = new Basis(p.EjeCaida, p.AnguloCaida) * rotYaw;
+		Vector3 pivot = p.Pos + new Vector3(0.0f, 0.12f * tCaida, 0.0f);
+		Vector3 pt = pivot + rotActual * new Vector3(0.0f, hLinea, 0.0f) + latVec * (1.0f - 0.35f * tCaida);
+		float minY = p.Pos.Y + 0.09f;
+		if (pt.Y < minY) pt.Y = minY;
+		return pt;
+	}
+
+	private void RecalcularTramoCable(TramoCableEstado tramo)
+	{
+		if (_cableVerts == null || tramo == null) return;
+
+		PosteEstado pAState = _postes[tramo.PosteA];
+		PosteEstado pBState = _postes[tramo.PosteB];
+		float tA = pAState.Derribado ? Mathf.Clamp(pAState.AnguloCaida / AnguloCaidaPosteMax, 0.0f, 1.0f) : 0.0f;
+		float tB = pBState.Derribado ? Mathf.Clamp(pBState.AnguloCaida / AnguloCaidaPosteMax, 0.0f, 1.0f) : 0.0f;
+		bool aCaido = pAState.Derribado;
+		bool bCaido = pBState.Derribado;
+		float fallMax = Mathf.Max(tA, tB);
+		float fallMin = Mathf.Min(tA, tB);
+
+		const float halfW = 0.026f;
+		const int vertsPorCinta = (CableSegs + 1) * 2;
+		const int vertsPorLinea = vertsPorCinta * 2;
+
+		for (int linea = 0; linea < CableLineas; linea++)
+		{
+			float hLinea = 6.72f - linea * 0.42f;
+			float latOff = (linea - 1) * 0.22f;
+			Vector3 latVec = tramo.SideDir * latOff;
+
+			Vector3 ptA = ObtenerPuntoAnclajePoste(pAState, hLinea, latVec, tA);
+			Vector3 ptB = ObtenerPuntoAnclajePoste(pBState, hLinea, latVec, tB);
+
+			// Si solo un poste cayó hacia afuera, evitar estiramiento irreal: el cable se zafa del aislador y cae en la calle
+			if (aCaido && !bCaido)
+			{
+				Vector2 dHor = new Vector2(ptA.X - ptB.X, ptA.Z - ptB.Z);
+				float maxReach = tramo.Dist + 1.25f;
+				if (dHor.Length() > maxReach)
+				{
+					dHor = dHor.Normalized() * maxReach;
+					ptA = new Vector3(ptB.X + dHor.X, Mathf.Max(pAState.Pos.Y + 0.09f, ptA.Y), ptB.Z + dHor.Y);
+				}
+			}
+			else if (!aCaido && bCaido)
+			{
+				Vector2 dHor = new Vector2(ptB.X - ptA.X, ptB.Z - ptA.Z);
+				float maxReach = tramo.Dist + 1.25f;
+				if (dHor.Length() > maxReach)
+				{
+					dHor = dHor.Normalized() * maxReach;
+					ptB = new Vector3(ptA.X + dHor.X, Mathf.Max(pBState.Pos.Y + 0.09f, ptB.Y), ptA.Z + dHor.Y);
+				}
+			}
+
+			// Catenaria normal si ambos postes están en pie; caída floja/colgante si uno o ambos cayeron
+			float sagObj = (aCaido && bCaido)
+				? Mathf.Lerp(tramo.SagNormal, 2.4f, fallMax)
+				: Mathf.Lerp(tramo.SagNormal, Mathf.Clamp(tramo.Dist * 0.115f, 1.85f, 3.60f), fallMax);
+
+			int baseH = tramo.VertBase + linea * vertsPorLinea;
+			int baseV = baseH + vertsPorCinta;
+
+			for (int s = 0; s <= CableSegs; s++)
+			{
+				float u = (float)s / CableSegs;
+				float sag = 4.0f * u * (1.0f - u) * sagObj;
+				Vector3 pt = ptA.Lerp(ptB, u) + Vector3.Down * sag;
+
+				if (aCaido || bCaido)
+				{
+					// Apoyar el cable caído sobre la calzada sin atravesar el asfalto
+					float sueloY = Mathf.Lerp(pAState.Pos.Y, pBState.Pos.Y, u) + 0.075f + linea * 0.014f;
+					if (pt.Y < sueloY)
+						pt.Y = sueloY;
+
+					// Ondulación natural de cables tendidos en el suelo cuando ambos postes del tramo caen
+					if (fallMin > 0.01f)
+					{
+						float onda = Mathf.Sin(u * Mathf.Pi * 2.0f + linea * 1.35f) * 0.24f * fallMin * (4.0f * u * (1.0f - u));
+						pt += tramo.SideDir * onda;
+					}
+				}
+
+				int vh = baseH + s * 2;
+				_cableVerts[vh] = pt - tramo.SideDir * halfW;
+				_cableVerts[vh + 1] = pt + tramo.SideDir * halfW;
+
+				int vv = baseV + s * 2;
+				_cableVerts[vv] = pt - Vector3.Up * halfW;
+				_cableVerts[vv + 1] = pt + Vector3.Up * halfW;
+			}
+		}
+	}
+
+	private void RefrescarMallaCables()
+	{
+		if (_meshCables == null || _cableVerts == null || _cableIndices == null || _cableIndices.Length < 3) return;
+		_cablesSucios = false;
+
+		var arrays = new Godot.Collections.Array();
+		arrays.Resize((int)Mesh.ArrayType.Max);
+		arrays[(int)Mesh.ArrayType.Vertex] = _cableVerts;
+		arrays[(int)Mesh.ArrayType.Index] = _cableIndices;
+
+		_meshCables.ClearSurfaces();
+		_meshCables.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+	}
+
+	private void DerribarSemaforo(SemaforoEstado s, GestorDestruccion gestor)
+	{
+		if (s.Derribado) return;
+		s.Derribado = true;
+		SemaforosDerribados++;
+
+		if (s.Nodo != null && IsInstanceValid(s.Nodo))
+		{
+			s.Nodo.Rotation = new Vector3(Mathf.DegToRad(84.0f), s.Yaw + (float)GD.RandRange(-0.4, 0.4), 0.0f);
+			s.Nodo.Position = s.Pos + new Vector3(0, 0.28f, 0);
+		}
+		if (s.LentesRojas != null) foreach (var m in s.LentesRojas) if (m != null) m.MaterialOverride = _matSemRojoOff;
+		if (s.LentesAmbar != null) foreach (var m in s.LentesAmbar) if (m != null) m.MaterialOverride = _matSemAmbarOff;
+		if (s.LentesVerdes != null) foreach (var m in s.LentesVerdes) if (m != null) m.MaterialOverride = _matSemVerdeOff;
+
+		if (s.ColPoste != null && IsInstanceValid(s.ColPoste) && s.Nodo != null && IsInstanceValid(s.Nodo))
+		{
+			// Mantener el poste del semáforo caído como objeto físico sólido sobre el suelo (no atravesable por el jugador)
+			Basis bCaido = s.Nodo.Basis;
+			s.ColPoste.Transform = new Transform3D(bCaido, s.Nodo.Position + bCaido * new Vector3(0.0f, 3.1f, 0.0f));
+			s.ColPoste.Disabled = false;
+			s.ColPoste.SetDeferred(CollisionShape3D.PropertyName.Disabled, false);
+		}
+		if (s.ColBrazo != null && IsInstanceValid(s.ColBrazo))
+		{
+			s.ColBrazo.Disabled = true;
+			s.ColBrazo.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+
+		gestor?.CrearEscombrosPoste(s.Pos + new Vector3(0, 2.8f, 0));
+	}
+
+	private void AplicarDanoASurtidor(SurtidorEstado s, float dano, float retardoSiMuere)
+	{
+		if (s.Explotado) return;
+		s.Hp -= dano;
+
+		if (!s.Ardiendo && s.Hp <= 22.0f)
+		{
+			s.Ardiendo = true;
+			s.MechaExplosion = s.Hp <= 0.0f ? retardoSiMuere : (float)GD.RandRange(0.40, 0.85);
+			if (!_surtidoresArdiendo.Contains(s)) _surtidoresArdiendo.Add(s);
+		}
+		else if (s.Ardiendo && s.Hp <= 0.0f && s.MechaExplosion > retardoSiMuere)
+		{
+			s.MechaExplosion = retardoSiMuere;
+		}
+	}
+
+	private void DetonarSurtidor(SurtidorEstado s)
+	{
+		if (s.Explotado) return;
+		s.Explotado = true;
+		s.Ardiendo = false;
+		SurtidoresExplotados++;
+
+		var matCarbon = new StandardMaterial3D { AlbedoColor = new Color(0.07f, 0.07f, 0.08f), Roughness = 0.96f };
+		if (s.CuerpoMesh != null && IsInstanceValid(s.CuerpoMesh))
+		{
+			s.CuerpoMesh.MaterialOverride = matCarbon;
+			s.CuerpoMesh.Scale = new Vector3(1.15f, 0.26f, 1.15f);
+			s.CuerpoMesh.Position = new Vector3(0, 0.28f, 0);
+		}
+		if (s.PantallaMesh != null && IsInstanceValid(s.PantallaMesh))
+		{
+			s.PantallaMesh.Visible = false;
+		}
+		if (s.IslaMesh != null && IsInstanceValid(s.IslaMesh))
+		{
+			s.IslaMesh.MaterialOverride = matCarbon;
+		}
+		if (s.ColSurtidor != null && IsInstanceValid(s.ColSurtidor))
+		{
+			s.ColSurtidor.Disabled = true;
+			s.ColSurtidor.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+
+		// Propagar ignición por las tuberías de combustible a los demás surtidores y a los tanques subterráneos
+		bool silenciarPorColosal = false;
+		if (s.Estacion != null && !s.Estacion.CisternaDetonada)
+		{
+			IniciarMechaCisterna(s.Estacion, 0.80f);
+			silenciarPorColosal = s.Estacion.AudioColosalIniciado;
+			foreach (var otro in s.Estacion.Surtidores)
+			{
+				if (otro != s && !otro.Explotado)
+				{
+					otro.Hp = 0.0f;
+					otro.Ardiendo = true;
+					otro.MechaExplosion = 9.9f;
+					if (!_surtidoresArdiendo.Contains(otro)) _surtidoresArdiendo.Add(otro);
+				}
+			}
+		}
+		else if (s.Estacion != null && s.Estacion.AudioColosalIniciado)
+		{
+			silenciarPorColosal = true;
+		}
+
+		Vector3 epicentro = s.Pos + new Vector3(0, 1.15f, 0);
+		_gestorPendiente?.CrearEscombrosExplosionCarro(epicentro);
+		_gestorPendiente?.DetonarExplosion(epicentro, radio: 15.5f, danoMax: 300.0f, fuerzaImpulso: 24.0f, GestorDestruccion.OrigenExplosion.Carro, silenciarAudio: silenciarPorColosal);
+	}
+
+	private void IniciarMechaCisterna(EstacionServicioEstado est, float retardo)
+	{
+		if (est == null || est.CisternaDetonada) return;
+		if (!est.CisternaIniciada)
+		{
+			est.CisternaIniciada = true;
+			// 0.80s para sincronizar el silbido Doppler de aproximación (0.0-0.8s) con el impacto y detonación principal (0.8s)
+			est.MechaCisterna = Mathf.Max(0.80f, retardo);
+			est.AcumFuegoPrevio = 0.0f;
+			if (!_estacionesActivas.Contains(est)) _estacionesActivas.Add(est);
+			_gestorPendiente?.MostrarAlertaCombate("⚠ ¡FUGA EN TANQUES SUBTERRÁNEOS DE GASOLINERA — DETONACIÓN COLOSAL INMINENTE!", 2.4f);
+
+			// Reproducir desde 0.0s el audio cinematográfico completo explosion_gasolinera.wav (4 capas + gritos)
+			if (!est.AudioColosalIniciado && _gestorPendiente?.Audio != null)
+			{
+				est.AudioColosalIniciado = true;
+				float factorDist = CalcularFactorDistanciaJugador(est.Centro, 0.012f);
+				_gestorPendiente.Audio.ReproducirExplosionColosal(factorDist, 0.0f);
+			}
+
+			// Llamarada presurizada inicial brotando desde las bocas de cisterna subterráneas
+			if (_gestorPendiente != null)
+			{
+				foreach (var boca in est.PosBocasCisterna)
+				{
+					_gestorPendiente.CrearPuffVfx(boca + Vector3.Up * 0.4f, Vector3.Up * 9.0f, 0.65f, 3.8f, 0.42f, new Color(1.0f, 0.62f, 0.12f, 0.96f), true);
+				}
+			}
+		}
+		else if (est.MechaCisterna > retardo && !est.AudioColosalIniciado)
+		{
+			est.MechaCisterna = retardo;
+		}
+	}
+
+	private float CalcularFactorDistanciaJugador(Vector3 pos, float decaimiento)
+	{
+		var mundo = GetParent() as Mundo;
+		var jug = mundo?.GetNodeOrNull<Jugador>("Jugador");
+		float dist = jug != null ? jug.GlobalPosition.DistanceTo(pos) : 18.0f;
+		return 1.0f / (1.0f + dist * decaimiento);
+	}
+
+	/// <summary>
+	/// Detonación catastrófica de los tanques subterráneos de combustible de la estación de servicio:
+	/// vuela el techo canopy, quiebra las 4 columnas, derriba el tótem, crea cráter en llamas y desata onda expansiva colosal de 38 m.
+	/// </summary>
+	private void DetonarCisternaEstacion(EstacionServicioEstado est)
+	{
+		if (est == null || est.CisternaDetonada) return;
+		est.CisternaDetonada = true;
+		est.CisternaIniciada = false;
+		est.FuegoResidualTimer = 240.0f; // 4 minutos reales de incendio progresivo
+		est.AcumFuegoResidual = 0.0f;
+
+		var matAceroCarbon = new StandardMaterial3D { AlbedoColor = new Color(0.08f, 0.08f, 0.09f), Roughness = 0.94f, Metallic = 0.30f };
+		var matFranjaQuemada = new StandardMaterial3D { AlbedoColor = new Color(0.34f, 0.07f, 0.06f), Roughness = 0.88f, Metallic = 0.22f };
+
+		// 1. Desactivar colisión del techo canopy y partirlo en 2 mitades que colapsan inclinadas sobre las columnas
+		if (est.ColCanopy != null && IsInstanceValid(est.ColCanopy))
+		{
+			est.ColCanopy.Disabled = true;
+			est.ColCanopy.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+		static void ChamuscarMitadCanopy(Node3D mitad, StandardMaterial3D matAcero, StandardMaterial3D matFranja)
+		{
+			if (mitad == null || !IsInstanceValid(mitad)) return;
+			foreach (Node h in mitad.GetChildren())
+			{
+				if (h is MeshInstance3D mi)
+				{
+					mi.MaterialOverride = mi.Name == "FranjaRoja" ? matFranja : matAcero;
+				}
+			}
+		}
+		ChamuscarMitadCanopy(est.CanopyMitadIzq, matAceroCarbon, matFranjaQuemada);
+		ChamuscarMitadCanopy(est.CanopyMitadDer, matAceroCarbon, matFranjaQuemada);
+
+		est.CanopyColapsando = true;
+		est.CanopyColapsoT = 0.0f;
+		float mitadL = est.Largo * 0.5f;
+		est.PosIniIzq = est.CanopyMitadIzq != null ? est.CanopyMitadIzq.Position : new Vector3(-mitadL * 0.5f, est.Alto, 0.0f);
+		est.PosIniDer = est.CanopyMitadDer != null ? est.CanopyMitadDer.Position : new Vector3(mitadL * 0.5f, est.Alto, 0.0f);
+		est.PosFinIzq = new Vector3(-mitadL * 0.5f - 0.65f, 1.55f, 0.25f);
+		est.PosFinDer = new Vector3(mitadL * 0.5f + 0.65f, 1.48f, -0.22f);
+		est.RotFinIzq = new Vector3(0.14f, 0.06f, -0.44f);
+		est.RotFinDer = new Vector3(-0.12f, -0.05f, 0.48f);
+
+		// 2. Partir y doblar hacia afuera las 4 columnas de acero (quedan muñones retorcidos y ennegrecidos)
+		for (int i = 0; i < est.Columnas.Count; i++)
+		{
+			var col = est.Columnas[i];
+			if (col.Col != null && IsInstanceValid(col.Col))
+			{
+				col.Col.Disabled = true;
+				col.Col.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+			}
+			if (col.Mesh != null && IsInstanceValid(col.Mesh))
+			{
+				float fracH = 0.20f + (i % 2) * 0.09f;
+				float angTiltX = (col.LocalPos.Z >= 0.0f ? 1.0f : -1.0f) * (0.28f + (i % 3) * 0.08f);
+				float angTiltZ = (col.LocalPos.X >= 0.0f ? -1.0f : 1.0f) * (0.26f + ((i + 1) % 3) * 0.07f);
+				col.Mesh.MaterialOverride = matAceroCarbon;
+				col.Mesh.Scale = new Vector3(1.12f, fracH, 1.12f);
+				col.Mesh.Position = new Vector3(col.LocalPos.X, est.Alto * fracH * 0.42f, col.LocalPos.Z);
+				col.Mesh.Rotation = new Vector3(angTiltX, 0.0f, angTiltZ);
+			}
+		}
+
+		// 3. Programar explosión visual en cadena de los 4 surtidores (cada 0.43s, sincronizada con la capa 3 del audio)
+		est.IndiceCadenaSurtidor = 0;
+		est.TimerSurtidoresCadena = 0.42f;
+		// 4. Programar estampida de gente corriendo nerviosa con brazos arriba exactamente 3.0 segundos después
+		est.PanicoProgramado = true;
+		est.TimerPanico = 3.0f;
+
+		// 5. Crear gran cráter calcinado con núcleo incandescente de combustible sobre la pista de la gasolinera
+		if (est.NodoRaiz != null && IsInstanceValid(est.NodoRaiz))
+		{
+			var matCrater = new StandardMaterial3D
+			{
+				AlbedoColor = new Color(0.04f, 0.04f, 0.05f, 0.94f),
+				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+				Roughness = 0.98f
+			};
+			est.NodoRaiz.AddChild(new MeshInstance3D
+			{
+				Name = "CraterCalcinadoGasolinera",
+				Mesh = new CylinderMesh { TopRadius = Mathf.Min(est.Largo * 0.42f, 9.5f), BottomRadius = Mathf.Min(est.Largo * 0.45f, 10.2f), Height = 0.08f, RadialSegments = 16, Rings = 1 },
+				Position = new Vector3(0, 0.06f, 0),
+				Scale = new Vector3(1.18f, 1.0f, 0.78f),
+				MaterialOverride = matCrater,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+			});
+
+			est.MatBrasasCrater = new StandardMaterial3D
+			{
+				AlbedoColor = new Color(1.0f, 0.36f, 0.05f, 0.92f),
+				EmissionEnabled = true,
+				Emission = new Color(1.0f, 0.40f, 0.06f),
+				EmissionEnergyMultiplier = 3.2f,
+				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+			};
+			est.NodoRaiz.AddChild(new MeshInstance3D
+			{
+				Name = "BrasasCisternaSubterranea",
+				Mesh = new CylinderMesh { TopRadius = 4.6f, BottomRadius = 5.2f, Height = 0.06f, RadialSegments = 14, Rings = 1 },
+				Position = new Vector3(0, 0.11f, 0),
+				Scale = new Vector3(1.25f, 1.0f, 0.72f),
+				MaterialOverride = est.MatBrasasCrater,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+			});
+		}
+
+		// 6. Sistema Visual Monumental Low Poly (icospheres facetadas, onda 50m por 3 zonas, escombros 0-física y fuego 4 min + humo 70m)
+		Vector3 epicentro = est.Centro + Vector3.Up * 1.8f;
+		var posSurtidores = new List<Vector3>(est.Surtidores.Count);
+		foreach (var s in est.Surtidores) posSurtidores.Add(s.Pos);
+
+		var vfx = new ExplosionGasolineraVfx();
+		AddChild(vfx);
+		vfx.Inicializar(est.Centro, est.Rot, est.Largo, est.Ancho, est.Alto, posSurtidores, (zona, radioZ) => ProcesarZonaOndaGasolinera(est, zona, radioZ));
+		est.VfxMonumental = vfx;
+
+		// 7. Detonación central en Zona 1 (24m para dañar estructura adyacente; Zonas 2 y 3 se disparan progresivamente por la onda de 50m)
+		_gestorPendiente?.DetonarExplosion(
+			epicentro,
+			radio: 24.0f,
+			danoMax: 720.0f,
+			fuerzaImpulso: 54.0f,
+			GestorDestruccion.OrigenExplosion.GasolineraColosal,
+			silenciarAudio: est.AudioColosalIniciado
+		);
+
+		TelemetriaLive.Info("GASOLINERA", $"DETONACIÓN MONUMENTAL en ({est.Centro.X:F1},{est.Centro.Y:F1},{est.Centro.Z:F1}) — Canopy en 2 mitades colapsado, onda 50m e incendio 4 min.");
+	}
+
+	private void ProcesarZonaOndaGasolinera(EstacionServicioEstado est, int zona, float radioZona)
+	{
+		if (est == null || _gestorPendiente == null) return;
+		Vector3 epicentro = est.Centro + Vector3.Up * 1.2f;
+		var mundo = GetParent() as Mundo;
+
+		if (zona == 1)
+		{
+			// Zona 1 (0 - 15 m): autos en los surtidores/vehículos urbanos cercanos reciben impacto térmico y detonan
+			mundo?.Vehiculos?.AplicarExplosionAVehiculos(epicentro, 17.5f, 260.0f, 18.0f, _gestorPendiente, GestorDestruccion.OrigenExplosion.GasolineraColosal);
+			foreach (var c in _carros)
+			{
+				if (c.Explotado) continue;
+				float d = (c.Pos - est.Centro).Length();
+				if (d <= 16.5f)
+				{
+					AplicarDanoACarro(c, 220.0f, (float)GD.RandRange(0.45, 1.25));
+				}
+			}
+		}
+		else if (zona == 2)
+		{
+			// Zona 2 (15 - 35 m): tumba semáforos de la esquina, postes, árboles, derriba el tótem e incendia autos/bus alrededor
+			mundo?.Vehiculos?.AplicarExplosionAVehiculos(epicentro, 36.5f, 210.0f, 20.0f, _gestorPendiente, GestorDestruccion.OrigenExplosion.GasolineraColosal);
+			AplicarExplosionAArbolesYPostes(epicentro, 36.0f, 380.0f, _gestorPendiente);
+			AplicarExplosionATechos(epicentro, 34.0f, 340.0f, 28.0f, _gestorPendiente);
+
+			if (!est.TotemDerribadoPorOnda)
+			{
+				est.TotemDerribadoPorOnda = true;
+				if (est.ColTotem != null && IsInstanceValid(est.ColTotem))
+				{
+					est.ColTotem.Disabled = true;
+					est.ColTotem.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+				}
+				if (est.NodoTotem != null && IsInstanceValid(est.NodoTotem))
+				{
+					var matAceroCarbon = new StandardMaterial3D { AlbedoColor = new Color(0.08f, 0.08f, 0.09f), Roughness = 0.94f, Metallic = 0.30f };
+					est.NodoTotem.Position = est.PosTotem + new Vector3(0.0f, 0.25f, 0.0f);
+					est.NodoTotem.Rotation = new Vector3(Mathf.DegToRad(84.0f), est.Yaw + 0.35f, Mathf.DegToRad(14.0f));
+					foreach (Node h in est.NodoTotem.GetChildren())
+					{
+						if (h is MeshInstance3D miT) miT.MaterialOverride = matAceroCarbon;
+					}
+				}
+			}
+
+			foreach (var c in _carros)
+			{
+				if (c.Explotado) continue;
+				float d = (c.Pos - est.Centro).Length();
+				if (d > 16.5f && d <= 36.5f)
+				{
+					AplicarDanoACarro(c, 190.0f, (float)GD.RandRange(1.15, 2.95));
+				}
+			}
+		}
+		else if (zona == 3)
+		{
+			// Zona 3 (35 - 50 m): revienta vidrios y sacude interiores de edificios vecinos en La Coromoto sin borrar cuadras enteras
+			mundo?.Interiores?.AplicarExplosionEnInteriores(epicentro, 50.0f, 95.0f, 12.0f);
+			NotificarExplosionACiviles(epicentro, 50.0f);
+		}
+	}
+
+	/// <summary>
+	/// Genera parches realistas e "inocentes" en calles, talleres, patios y esquinas de La Coromoto:
+	/// charcos de agua, manchas de grasa/aceite (especialmente cerca de Clínica del Rin, gasolinera y carros)
+	/// y parches de lodo/barro. Usa solo 3 MultiMesh (3 draw calls totales).
+	/// </summary>
+	public void ConstruirSuperficiesResbalosas(Mundo mundo)
+	{
+		_mundoRef = mundo;
+		_parchesSuperficie.Clear();
+		if (mundo == null) return;
+
+		var rng = new Random(51904);
+		var ptsCalle = mundo.ObtenerPuntosSpawnCalles();
+		var lms = mundo.ObtenerLandmarks();
+
+		var charcos = new List<ParcheSuperficie>(64);
+		var grasas = new List<ParcheSuperficie>(48);
+		var lodos = new List<ParcheSuperficie>(48);
+
+		bool MuyCercaDeOtro(Vector3 pos, float minDist)
+		{
+			float minSq = minDist * minDist;
+			foreach (var p in _parchesSuperficie)
+			{
+				float dx = p.Pos.X - pos.X;
+				float dz = p.Pos.Z - pos.Z;
+				if (dx * dx + dz * dz < minSq) return true;
+			}
+			return false;
+		}
+
+		void IntentarAgregar(Vector3 basePos, TipoSuperficiePeligro tipo, float rMin, float rMax, float minSep)
+		{
+			if (MuyCercaDeOtro(basePos, minSep)) return;
+			float y = mundo.ObtenerAlturaSuelo(basePos.X, basePos.Z) + 0.045f;
+			float rx = rMin + (float)rng.NextDouble() * (rMax - rMin);
+			float rz = rx * (0.68f + (float)rng.NextDouble() * 0.45f);
+			var ps = new ParcheSuperficie
+			{
+				Pos = new Vector3(basePos.X, y, basePos.Z),
+				RadioX = rx,
+				RadioZ = rz,
+				Yaw = (float)(rng.NextDouble() * Math.PI * 2.0),
+				Tipo = tipo
+			};
+			_parchesSuperficie.Add(ps);
+			if (tipo == TipoSuperficiePeligro.CharcoAgua) charcos.Add(ps);
+			else if (tipo == TipoSuperficiePeligro.GrasaAceite) grasas.Add(ps);
+			else lodos.Add(ps);
+		}
+
+		// 1. Manchas de aceite/grasa realistas cerca de Clínica del Rin, Bomba de Gasolina y carros estacionados
+		if (lms != null)
+		{
+			foreach (var lm in lms)
+			{
+				string nm = (lm.Nombre ?? "").ToLowerInvariant();
+				if (nm.Contains("rin") || nm.Contains("bomba"))
+				{
+					for (int k = 0; k < 4; k++)
+					{
+						var pt = mundo.BuscarPuntoCalleDespejado(lm.Posicion, 3.0f, 22.0f, 1.5f);
+						if (pt.HasValue)
+						{
+							IntentarAgregar(pt.Value + new Vector3((float)(rng.NextDouble() * 4 - 2), 0, (float)(rng.NextDouble() * 4 - 2)),
+								TipoSuperficiePeligro.GrasaAceite, 1.55f, 2.75f, 6.5f);
+						}
+					}
+				}
+				else if (nm.Contains("casa #70") || nm.Contains("fetraragua"))
+				{
+					// Un par de charcos y un parche de lodo/grasa cercanos a la zona inicial para que la calle se sienta viva
+					var ptA = mundo.BuscarPuntoCalleDespejado(lm.Posicion + new Vector3(12, 0, 8), 2.0f, 24.0f, 1.5f);
+					if (ptA.HasValue) IntentarAgregar(ptA.Value, TipoSuperficiePeligro.CharcoAgua, 2.3f, 3.5f, 8.0f);
+					var ptG = mundo.BuscarPuntoCalleDespejado(lm.Posicion + new Vector3(-16, 0, 14), 2.0f, 26.0f, 1.5f);
+					if (ptG.HasValue) IntentarAgregar(ptG.Value, TipoSuperficiePeligro.GrasaAceite, 1.6f, 2.5f, 8.0f);
+					var ptL = mundo.BuscarPuntoCalleDespejado(lm.Posicion + new Vector3(22, 0, -14), 2.0f, 28.0f, 1.5f);
+					if (ptL.HasValue) IntentarAgregar(ptL.Value, TipoSuperficiePeligro.Lodo, 2.2f, 3.4f, 8.0f);
+				}
+			}
+		}
+
+		// Manchas de aceite goteado junto a algunos carros parqueados
+		for (int i = 0; i < _carros.Count && grasas.Count < 38; i += Math.Max(1, _carros.Count / 28))
+		{
+			var c = _carros[i];
+			Vector3 off = new Vector3((float)(rng.NextDouble() * 3.0 - 1.5), 0, (float)(rng.NextDouble() * 3.0 - 1.5));
+			IntentarAgregar(c.Pos + off, TipoSuperficiePeligro.GrasaAceite, 1.35f, 2.35f, 16.0f);
+		}
+
+		// 2. Charcos de agua y parches de lodo distribuidos orgánicamente en calles y bordes de La Coromoto
+		if (ptsCalle != null && ptsCalle.Count > 0)
+		{
+			int intentos = Math.Min(ptsCalle.Count * 2, 420);
+			for (int k = 0; k < intentos && (charcos.Count < 58 || lodos.Count < 44 || grasas.Count < 42); k++)
+			{
+				Vector3 pt = ptsCalle[rng.Next(ptsCalle.Count)];
+				Vector3 jitter = new Vector3((float)(rng.NextDouble() * 5.2 - 2.6), 0, (float)(rng.NextDouble() * 5.2 - 2.6));
+				double roll = rng.NextDouble();
+				if (roll < 0.48 && charcos.Count < 58)
+				{
+					IntentarAgregar(pt + jitter, TipoSuperficiePeligro.CharcoAgua, 2.0f, 3.9f, 18.0f);
+				}
+				else if (roll < 0.82 && lodos.Count < 44)
+				{
+					IntentarAgregar(pt + jitter * 1.35f, TipoSuperficiePeligro.Lodo, 2.1f, 3.8f, 20.0f);
+				}
+				else if (grasas.Count < 42)
+				{
+					IntentarAgregar(pt + jitter * 0.8f, TipoSuperficiePeligro.GrasaAceite, 1.45f, 2.55f, 22.0f);
+				}
+			}
+		}
+
+		CrearMultiMeshParches("CharcosAgua_MM", charcos, new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.10f, 0.16f, 0.24f, 0.62f),
+			Roughness = 0.06f,
+			Metallic = 0.16f,
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+		});
+		CrearMultiMeshParches("ManchasGrasa_MM", grasas, new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.05f, 0.06f, 0.10f, 0.80f),
+			Roughness = 0.05f,
+			Metallic = 0.38f,
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+		});
+		CrearMultiMeshParches("ParchesLodo_MM", lodos, new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.24f, 0.16f, 0.09f, 0.78f),
+			Roughness = 0.42f,
+			Metallic = 0.02f,
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+		});
+
+		TelemetriaLive.Info("SUPERFICIES", $"Superficies resbalosas generadas: {charcos.Count} charcos, {grasas.Count} manchas de grasa/aceite, {lodos.Count} parches de lodo (3 draw calls).");
+	}
+
+	private void CrearMultiMeshParches(string nombre, List<ParcheSuperficie> lista, StandardMaterial3D mat)
+	{
+		if (lista == null || lista.Count == 0) return;
+		var mm = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			Mesh = new CylinderMesh { TopRadius = 1.0f, BottomRadius = 1.0f, Height = 0.032f, RadialSegments = _esMovil ? 8 : 14, Rings = 1 },
+			InstanceCount = lista.Count
+		};
+		for (int i = 0; i < lista.Count; i++)
+		{
+			var p = lista[i];
+			Basis b = Basis.FromEuler(new Vector3(0.0f, p.Yaw, 0.0f)).Scaled(new Vector3(p.RadioX, 1.0f, p.RadioZ));
+			mm.SetInstanceTransform(i, new Transform3D(b, p.Pos));
+		}
+		AddChild(new MultiMeshInstance3D
+		{
+			Name = nombre,
+			Multimesh = mm,
+			MaterialOverride = mat,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+		});
+	}
+
+	/// <summary>
+	/// Evalúa las propiedades físicas reales de agarre, resbalón y rodadura bajo <paramref name="pos"/>
+	/// combinando parches locales (aceite/grasa, charcos, lodo) y la humedad del asfalto por lluvia.
+	/// </summary>
+	public InfoSuperficie EvaluarSuperficieEn(Vector3 pos, float humedadLluvia)
+	{
+		// Verificar si está a nivel de calle/terreno exterior (pisos altos de edificios están secos por dentro)
+		float yTerreno = _mundoRef != null ? _mundoRef.ObtenerAlturaSuelo(pos.X, pos.Z) : pos.Y;
+		bool enNivelCalle = Mathf.Abs(pos.Y - yTerreno) <= 2.4f;
+
+		if (enNivelCalle && _parchesSuperficie.Count > 0)
+		{
+			for (int i = 0; i < _parchesSuperficie.Count; i++)
+			{
+				var p = _parchesSuperficie[i];
+				if (Mathf.Abs(pos.Y - p.Pos.Y) > 1.8f) continue;
+				float dx = pos.X - p.Pos.X;
+				float dz = pos.Z - p.Pos.Z;
+				float maxR = Mathf.Max(p.RadioX, p.RadioZ);
+				if (dx * dx + dz * dz > maxR * maxR) continue;
+
+				// Comprobar dentro de la elipse rotada del parche
+				float c = Mathf.Cos(-p.Yaw);
+				float s = Mathf.Sin(-p.Yaw);
+				float lx = (dx * c - dz * s) / Mathf.Max(0.2f, p.RadioX);
+				float lz = (dx * s + dz * c) / Mathf.Max(0.2f, p.RadioZ);
+				if (lx * lx + lz * lz > 1.0f) continue;
+
+				float extraLluvia = Mathf.Clamp(humedadLluvia * 0.16f, 0.0f, 0.16f);
+				return p.Tipo switch
+				{
+					TipoSuperficiePeligro.GrasaAceite => new InfoSuperficie(
+						TipoSuperficiePeligro.GrasaAceite,
+						Mathf.Max(0.18f, 0.24f - extraLluvia * 0.4f),
+						Mathf.Min(0.98f, 0.88f + extraLluvia * 0.5f),
+						0.96f,
+						"GRASA / ACEITE"),
+					TipoSuperficiePeligro.Lodo => new InfoSuperficie(
+						TipoSuperficiePeligro.Lodo,
+						Mathf.Max(0.32f, 0.44f - extraLluvia * 0.6f),
+						Mathf.Min(0.84f, 0.58f + extraLluvia),
+						0.72f - extraLluvia * 0.4f,
+						"LODO"),
+					_ => new InfoSuperficie(
+						TipoSuperficiePeligro.CharcoAgua,
+						Mathf.Max(0.40f, 0.52f - extraLluvia * 0.5f),
+						Mathf.Min(0.75f, 0.48f + extraLluvia),
+						0.92f,
+						"CHARCO DE AGUA")
+				};
+			}
+		}
+
+		if (enNivelCalle && humedadLluvia > 0.12f)
+		{
+			float agarre = Mathf.Lerp(1.0f, 0.60f, humedadLluvia);
+			float riesgo = humedadLluvia * 0.34f;
+			return new InfoSuperficie(TipoSuperficiePeligro.AsfaltoMojado, agarre, riesgo, 0.96f, "ASFALTO MOJADO");
+		}
+
+		return new InfoSuperficie(TipoSuperficiePeligro.Ninguna, 1.0f, 0.0f, 1.0f, "");
+	}
+
+	/// <summary>
+	/// Evalúa el calor térmico real (0 = frío, ~1..1.85 = dentro de llamas vivas) proveniente de
+	/// carros en llamas, surtidores ardiendo e incendios activos de estaciones de servicio.
+	/// </summary>
+	public float EvaluarCalorAmbiental(Vector3 punto, out Vector3 origenFuego, out string fuente)
+	{
+		float maxCalor = 0.0f;
+		origenFuego = Vector3.Zero;
+		fuente = "";
+
+		foreach (var c in _carrosArdiendo)
+		{
+			if (c == null || c.Explotado || !c.Ardiendo) continue;
+			Vector3 posF = c.Pos + Vector3.Up * 0.95f;
+			const float radio = 3.8f;
+			float dSq = punto.DistanceSquaredTo(posF);
+			if (dSq >= radio * radio) continue;
+			float falloff = Mathf.Pow(1.0f - Mathf.Sqrt(dSq) / radio, 1.3f);
+			float calor = falloff * 1.15f;
+			if (calor > maxCalor)
+			{
+				maxCalor = calor;
+				origenFuego = posF;
+				fuente = "vehículo en llamas";
+			}
+		}
+
+		foreach (var s in _surtidoresArdiendo)
+		{
+			if (s == null || s.Explotado || !s.Ardiendo) continue;
+			Vector3 posF = s.Pos + Vector3.Up * 1.05f;
+			const float radio = 4.2f;
+			float dSq = punto.DistanceSquaredTo(posF);
+			if (dSq >= radio * radio) continue;
+			float falloff = Mathf.Pow(1.0f - Mathf.Sqrt(dSq) / radio, 1.3f);
+			float calor = falloff * 1.35f;
+			if (calor > maxCalor)
+			{
+				maxCalor = calor;
+				origenFuego = posF;
+				fuente = "surtidor de gasolina en llamas";
+			}
+		}
+
+		foreach (var est in _estacionesActivas)
+		{
+			if (est == null || !est.CisternaDetonada || est.FuegoResidualTimer <= 0.0f) continue;
+			float fracVida = est.VfxMonumental != null && IsInstanceValid(est.VfxMonumental)
+				? Mathf.Clamp((est.VfxMonumental.TiempoIncendioRestante / 240.0f) * est.VfxMonumental.FactorExtincionManual, 0.0f, 1.0f)
+				: Mathf.Clamp(est.FuegoResidualTimer / 240.0f, 0.0f, 1.0f);
+			if (fracVida <= 0.04f) continue;
+
+			Vector3 posF = est.Centro + Vector3.Up * 1.1f;
+			float radio = Mathf.Lerp(9.5f, 17.5f, fracVida);
+			float dx = punto.X - posF.X;
+			float dz = punto.Z - posF.Z;
+			float dy = punto.Y - posF.Y;
+			if (Mathf.Abs(dy) > 9.0f) continue;
+			float dist = Mathf.Sqrt(dx * dx + dz * dz + dy * dy * 0.5f);
+			if (dist >= radio) continue;
+			float falloff = Mathf.Pow(1.0f - dist / radio, 1.25f);
+			float calor = falloff * Mathf.Lerp(0.85f, 1.85f, fracVida);
+			if (calor > maxCalor)
+			{
+				maxCalor = calor;
+				origenFuego = posF;
+				fuente = "incendio de gasolinera";
+			}
+		}
+
+		return maxCalor;
+	}
+
+	/// <summary>
+	/// Gancho público para futuros vehículos de bomberos / helicóptero cisterna.
+	/// </summary>
+	public List<ExplosionGasolineraVfx> ObtenerIncendiosGasolinerasActivos()
+	{
+		var activos = new List<ExplosionGasolineraVfx>();
+		foreach (var est in _estaciones)
+		{
+			if (est.VfxMonumental != null && IsInstanceValid(est.VfxMonumental) && est.VfxMonumental.IncendioActivo)
+			{
+				activos.Add(est.VfxMonumental);
+			}
+		}
+		return activos;
+	}
+
+	private void ActualizarEstacionesServicio(float dt)
+	{
+		if (_estacionesActivas.Count == 0 || _gestorPendiente == null) return;
+
+		for (int i = _estacionesActivas.Count - 1; i >= 0; i--)
+		{
+			var est = _estacionesActivas[i];
+			if (est.CisternaIniciada && !est.CisternaDetonada)
+			{
+				est.MechaCisterna -= dt;
+				est.AcumFuegoPrevio += dt;
+				if (est.AcumFuegoPrevio >= 0.09f)
+				{
+					est.AcumFuegoPrevio = 0.0f;
+					foreach (var boca in est.PosBocasCisterna)
+					{
+						_gestorPendiente.CrearPuffVfx(
+							boca + Vector3.Up * 0.35f,
+							new Vector3((float)GD.RandRange(-1.5, 1.5), 11.5f, (float)GD.RandRange(-1.5, 1.5)),
+							0.75f, 4.2f, 0.36f,
+							new Color(1.0f, 0.54f, 0.08f, 0.96f),
+							true
+						);
+					}
+				}
+				if (est.MechaCisterna <= 0.0f)
+				{
+					DetonarCisternaEstacion(est);
+				}
+			}
+			else if (est.CisternaDetonada)
+			{
+				est.FuegoResidualTimer -= dt;
+
+				// Colapso estructural dramático del techo canopy partido en 2 mitades (0.85s)
+				if (est.CanopyColapsando)
+				{
+					est.CanopyColapsoT = Mathf.Min(1.0f, est.CanopyColapsoT + dt / 0.85f);
+					float tc = est.CanopyColapsoT;
+					float heave = Mathf.Sin(tc * Mathf.Pi) * 1.45f;
+					float caida = tc * tc;
+					if (est.CanopyMitadIzq != null && IsInstanceValid(est.CanopyMitadIzq))
+					{
+						Vector3 pI = est.PosIniIzq.Lerp(est.PosFinIzq, caida) + Vector3.Up * heave;
+						est.CanopyMitadIzq.Position = pI;
+						est.CanopyMitadIzq.Rotation = Vector3.Zero.Lerp(est.RotFinIzq, caida);
+					}
+					if (est.CanopyMitadDer != null && IsInstanceValid(est.CanopyMitadDer))
+					{
+						Vector3 pD = est.PosIniDer.Lerp(est.PosFinDer, caida) + Vector3.Up * (heave * 0.85f);
+						est.CanopyMitadDer.Position = pD;
+						est.CanopyMitadDer.Rotation = Vector3.Zero.Lerp(est.RotFinDer, caida);
+					}
+					if (tc >= 1.0f)
+					{
+						est.CanopyColapsando = false;
+						est.VfxMonumental?.LanzarEscombrosEn(est.Centro + Vector3.Up * 1.6f, 10, 11.0f, new Color(0.18f, 0.18f, 0.19f), new Color(0.42f, 0.10f, 0.08f));
+					}
+				}
+
+				// Reacción en cadena visual de los 4 surtidores (sincronizada con la capa 3 del .wav)
+				if (est.IndiceCadenaSurtidor < est.Surtidores.Count)
+				{
+					est.TimerSurtidoresCadena -= dt;
+					if (est.TimerSurtidoresCadena <= 0.0f)
+					{
+						var sr = est.Surtidores[est.IndiceCadenaSurtidor];
+						est.IndiceCadenaSurtidor++;
+						est.TimerSurtidoresCadena = 0.43f;
+						if (sr != null)
+						{
+							Vector3 ep = sr.Pos + Vector3.Up * 1.2f;
+							if (!sr.Explotado) DetonarSurtidor(sr);
+							est.VfxMonumental?.DispararBolaFuegoEn(ep, escala: 1.05f, esCisterna: false);
+							est.VfxMonumental?.LanzarEscombrosEn(ep, 7, 16.0f, new Color(0.76f, 0.16f, 0.12f), new Color(0.16f, 0.16f, 0.18f));
+						}
+					}
+				}
+
+				// 3.0 segundos tras la explosión de la gasolinera -> gente corriendo nerviosa con brazos arriba
+				if (est.PanicoProgramado)
+				{
+					est.TimerPanico -= dt;
+					if (est.TimerPanico <= 0.0f)
+					{
+						est.PanicoProgramado = false;
+						DesatarPanicoCiviles(est.Centro);
+					}
+				}
+
+				float fracVida = est.VfxMonumental != null && IsInstanceValid(est.VfxMonumental)
+					? Mathf.Clamp((est.VfxMonumental.TiempoIncendioRestante / 240.0f) * est.VfxMonumental.FactorExtincionManual, 0.0f, 1.0f)
+					: Mathf.Clamp(est.FuegoResidualTimer / 240.0f, 0.0f, 1.0f);
+				if (est.MatBrasasCrater != null)
+				{
+					est.MatBrasasCrater.EmissionEnergyMultiplier = 3.2f * fracVida;
+					Color c = est.MatBrasasCrater.AlbedoColor;
+					c.A = 0.92f * fracVida;
+					est.MatBrasasCrater.AlbedoColor = c;
+				}
+
+				bool vfxActivo = est.VfxMonumental != null && IsInstanceValid(est.VfxMonumental) && est.VfxMonumental.IncendioActivo;
+				if (est.FuegoResidualTimer <= 0.0f && !est.PanicoProgramado && !est.CanopyColapsando && !vfxActivo)
+				{
+					_estacionesActivas.RemoveAt(i);
+				}
+			}
+		}
+	}
+
+	public IReadOnlyList<CivilPanico> ObtenerCivilesPanico() => _civilesPanico;
+
+	public void NotificarExplosionACiviles(Vector3 centro, float radio)
+	{
+		ActivarPanicoPorExplosion(centro, radio, GestorDestruccion.OrigenExplosion.Estandar);
+	}
+
+	/// <summary>
+	/// Dispara una estampida controlada de civiles corriendo en pánico y gritando ante CUALQUIER explosión
+	/// en el mapa, manteniendo un tope global ligero y reciclando lejanos para no sobrecargar recursos.
+	/// </summary>
+	public void ActivarPanicoPorExplosion(Vector3 epicentro, float radio, GestorDestruccion.OrigenExplosion origen)
+	{
+		if (radio < 2.5f) return;
+
+		var mundo = GetParent() as Mundo;
+		// Si ningún jugador ha desatado el caos aún, jamás generar estampida ni gritos espontáneos!
+		if (mundo?.Combate != null && !mundo.Combate.CaosDesatado) return;
+		var jugador = mundo?.GetNodeOrNull<Jugador>("Jugador");
+		var space = GetWorld3D()?.DirectSpaceState;
+
+		int vivosCerca = 0;
+		for (int i = _civilesPanico.Count - 1; i >= 0; i--)
+		{
+			var c = _civilesPanico[i];
+			if (c == null || !IsInstanceValid(c))
+			{
+				_civilesPanico.RemoveAt(i);
+				continue;
+			}
+			c.ReaccionarAExplosion(epicentro, radio);
+			if (!c.Muerto && c.GlobalPosition.DistanceSquaredTo(epicentro) <= 34.0f * 34.0f)
+			{
+				vivosCerca++;
+			}
+		}
+
+		bool esColosal = origen == GestorDestruccion.OrigenExplosion.GasolineraColosal;
+		int maxGlobal = _esMovil ? 10 : 18;
+		int porCrear = esColosal ? (_esMovil ? 8 : 13) : (_esMovil ? 3 : 5);
+		if (!esColosal && vivosCerca >= 5) porCrear = 1;
+		else if (!esColosal && vivosCerca >= 7) porCrear = 0;
+
+		// Reciclar civiles más lejanos al jugador / más antiguos si alcanzamos el tope global
+		Vector3 refDist = jugador != null ? jugador.GlobalPosition : epicentro;
+		while (porCrear > 0 && _civilesPanico.Count + porCrear > maxGlobal && _civilesPanico.Count > 0)
+		{
+			int idxReciclar = 0;
+			float peorScore = -1.0f;
+			for (int i = 0; i < _civilesPanico.Count; i++)
+			{
+				var c = _civilesPanico[i];
+				float dSq = c.GlobalPosition.DistanceSquaredTo(refDist);
+				float score = dSq + (c.Muerto ? 4000.0f : 0.0f) + c.TiempoVivo * 35.0f;
+				if (score > peorScore)
+				{
+					peorScore = score;
+					idxReciclar = i;
+				}
+			}
+			var viejo = _civilesPanico[idxReciclar];
+			_civilesPanico.RemoveAt(idxReciclar);
+			if (IsInstanceValid(viejo)) viejo.QueueFree();
+		}
+
+		int creados = 0;
+		if (porCrear > 0)
+		{
+			var puntosCalle = mundo?.ObtenerPuntosSpawnCalles();
+			var candidatos = new List<Vector3>(48);
+			if (puntosCalle != null)
+			{
+				float rMin = esColosal ? 12.0f : 7.5f;
+				float rMax = esColosal ? 44.0f : 28.0f;
+				foreach (var p in puntosCalle)
+				{
+					float dEst = p.DistanceTo(epicentro);
+					if (dEst >= rMin && dEst <= rMax) candidatos.Add(p);
+				}
+				if (esColosal && jugador != null && jugador.GlobalPosition.DistanceTo(epicentro) > 26.0f)
+				{
+					Vector3 posJ = jugador.GlobalPosition;
+					foreach (var p in puntosCalle)
+					{
+						float dJ = p.DistanceTo(posJ);
+						if (dJ >= 9.0f && dJ <= 36.0f) candidatos.Add(p);
+					}
+				}
+			}
+
+			for (int k = 0; k < porCrear; k++)
+			{
+				Vector3 posSpawn;
+				if (candidatos.Count > 0 && (k % 3 != 0))
+				{
+					Vector3 baseP = candidatos[(int)(GD.Randi() % (uint)candidatos.Count)];
+					posSpawn = baseP + new Vector3((float)GD.RandRange(-2.8, 2.8), 0.0f, (float)GD.RandRange(-2.8, 2.8));
+				}
+				else
+				{
+					Vector3 centroRef = (esColosal && jugador != null && k >= porCrear * 2 / 3 && jugador.GlobalPosition.DistanceTo(epicentro) > 28.0f)
+						? jugador.GlobalPosition
+						: epicentro;
+					float ang = (k / (float)Math.Max(1, porCrear)) * Mathf.Tau + (float)GD.RandRange(-0.4, 0.4);
+					float rad = (float)GD.RandRange(esColosal ? 13.0 : 8.5, esColosal ? 30.0 : 22.0);
+					posSpawn = centroRef + new Vector3(Mathf.Cos(ang) * rad, 0.0f, Mathf.Sin(ang) * rad);
+				}
+
+				float sueloY = mundo != null ? mundo.ObtenerAlturaSuelo(posSpawn.X, posSpawn.Z) : epicentro.Y;
+				if (space != null)
+				{
+					var q = PhysicsRayQueryParameters3D.Create(new Vector3(posSpawn.X, sueloY + 18.0f, posSpawn.Z), new Vector3(posSpawn.X, sueloY - 2.0f, posSpawn.Z));
+					q.CollisionMask = 1;
+					var hit = space.IntersectRay(q);
+					if (hit.Count > 0)
+					{
+						float hitY = hit["position"].AsVector3().Y;
+						if (hitY > sueloY + 2.2f && candidatos.Count > 0)
+						{
+							posSpawn = candidatos[(int)(GD.Randi() % (uint)candidatos.Count)];
+							sueloY = mundo != null ? mundo.ObtenerAlturaSuelo(posSpawn.X, posSpawn.Z) : posSpawn.Y;
+						}
+						else if (hitY <= sueloY + 2.2f)
+						{
+							sueloY = hitY;
+						}
+					}
+				}
+
+				posSpawn.Y = sueloY + 0.16f;
+				var modo = (k % 2 == 0)
+					? CivilPanico.ModoComportamientoCivil.PanicoBrazosArriba
+					: CivilPanico.ModoComportamientoCivil.GritandoHuyendo;
+				var civil = new CivilPanico();
+				AddChild(civil);
+				civil.Inicializar(posSpawn, epicentro, mundo, _esMovil, modo, esColosal ? 40.0f : 30.0f);
+				_civilesPanico.Add(civil);
+				creados++;
+			}
+		}
+
+		if ((creados > 0 || vivosCerca > 0) && _cooldownAudioPanico <= 0.0f)
+		{
+			_cooldownAudioPanico = 4.5f;
+			float factorDist = CalcularFactorDistanciaJugador(epicentro, esColosal ? 0.014f : 0.028f);
+			if (factorDist > 0.12f)
+			{
+				_gestorPendiente?.Audio?.ReproducirPanicoMultitud(factorDist, epicentro);
+			}
+			if (esColosal)
+			{
+				_gestorPendiente?.MostrarAlertaCombate("🏃 ¡PÁNICO EN LA COROMOTO! Gente corriendo desesperada en todas direcciones", 4.0f);
+			}
+		}
+	}
+
+	private void DesatarPanicoCiviles(Vector3 epicentro)
+	{
+		ActivarPanicoPorExplosion(epicentro, 45.0f, GestorDestruccion.OrigenExplosion.GasolineraColosal);
+	}
+
+	/// <summary>
+	/// Genera un civil puntual en la calle (por ej. conductor o pasajero expulsado de un vehículo o parado en parada del bus),
+	/// respetando siempre el presupuesto global de recursos.
+	/// </summary>
+	public CivilPanico SpawnearCivilPanicoEn(
+		Vector3 posSpawn,
+		Vector3 epicentroHuida,
+		CivilPanico.ModoComportamientoCivil modo,
+		float duracionSeg = 26.0f)
+	{
+		for (int i = _civilesPanico.Count - 1; i >= 0; i--)
+		{
+			if (_civilesPanico[i] == null || !IsInstanceValid(_civilesPanico[i])) _civilesPanico.RemoveAt(i);
+		}
+		int maxGlobal = (_esMovil ? 10 : 18) + 2; // pequeña reserva para pasajeros bajando
+		if (_civilesPanico.Count >= maxGlobal)
+		{
+			var primero = _civilesPanico[0];
+			_civilesPanico.RemoveAt(0);
+			if (IsInstanceValid(primero)) primero.QueueFree();
+		}
+
+		var mundo = GetParent() as Mundo;
+		var civil = new CivilPanico();
+		AddChild(civil);
+		civil.Inicializar(posSpawn, epicentroHuida, mundo, _esMovil, modo, duracionSeg);
+		_civilesPanico.Add(civil);
+
+		if (modo != CivilPanico.ModoComportamientoCivil.CaminandoCalmado && _cooldownAudioPanico <= 0.0f)
+		{
+			_cooldownAudioPanico = 4.5f;
+			float factorDist = CalcularFactorDistanciaJugador(posSpawn, 0.030f);
+			if (factorDist > 0.16f) _gestorPendiente?.Audio?.ReproducirPanicoMultitud(factorDist, posSpawn);
+		}
+		return civil;
+	}
+
+	private void AplicarDanoACarro(CarroEstado c, float dano, float retardoSiMuere)
+	{
+		if (c.Explotado) return;
+		c.Hp -= dano;
+
+		if (!c.Ardiendo && c.Hp <= 32.0f)
+		{
+			c.Ardiendo = true;
+			c.MechaExplosion = c.Hp <= 0.0f ? retardoSiMuere : (float)GD.RandRange(0.75, 1.45);
+			if (!_carrosArdiendo.Contains(c)) _carrosArdiendo.Add(c);
+			_mmCarrosCuerpos?.SetInstanceColor(c.Indice, new Color(0.24f, 0.16f, 0.12f));
+		}
+		else if (c.Ardiendo && c.Hp <= 0.0f && c.MechaExplosion > retardoSiMuere)
+		{
+			c.MechaExplosion = retardoSiMuere;
+		}
+	}
+
+	public override void _Process(double delta)
+	{
+		float dt = (float)delta;
+		if (_cooldownAudioPanico > 0.0f) _cooldownAudioPanico -= dt;
+		_acumLimpiezaCiviles += dt;
+		if (_acumLimpiezaCiviles >= 2.5f && _civilesPanico.Count > 0)
+		{
+			_acumLimpiezaCiviles = 0.0f;
+			var jug = _mundoRef?.GetNodeOrNull<Node3D>("Jugador");
+			Vector3 posJ = jug != null ? jug.GlobalPosition : Vector3.Zero;
+			for (int i = _civilesPanico.Count - 1; i >= 0; i--)
+			{
+				var c = _civilesPanico[i];
+				if (c == null || !IsInstanceValid(c)) { _civilesPanico.RemoveAt(i); continue; }
+				if (jug != null && c.GlobalPosition.DistanceSquaredTo(posJ) > 125.0f * 125.0f)
+				{
+					_civilesPanico.RemoveAt(i);
+					c.QueueFree();
+				}
+			}
+		}
+		ActualizarSemaforos(dt);
+		ActualizarPostesCayendo(dt);
+
+		if (_gestorPendiente == null) return;
+
+		for (int i = _carrosArdiendo.Count - 1; i >= 0; i--)
+		{
+			var c = _carrosArdiendo[i];
+			if (c.Explotado)
+			{
+				_carrosArdiendo.RemoveAt(i);
+				continue;
+			}
+
+			c.MechaExplosion -= dt;
+			c.AcumHumo += dt;
+
+			if (c.AcumHumo >= 0.14f)
+			{
+				c.AcumHumo = 0.0f;
+				Vector3 foco = c.Pos + new Vector3((float)GD.RandRange(-0.5, 0.5), 1.05f, (float)GD.RandRange(-0.8, 0.8));
+				_gestorPendiente.CrearPuffVfx(foco, Vector3.Up * 2.4f, 0.45f, 1.45f, 0.40f, new Color(1.0f, 0.46f, 0.08f, 0.90f), true);
+				_gestorPendiente.CrearPuffVfx(foco + Vector3.Up * 0.4f, Vector3.Up * 3.1f, 0.65f, 2.2f, 0.85f, new Color(0.14f, 0.14f, 0.15f, 0.68f), false);
+			}
+
+			if (c.MechaExplosion <= 0.0f)
+			{
+				DetonarCarro(c);
+				_carrosArdiendo.RemoveAt(i);
+			}
+		}
+
+		for (int i = _surtidoresArdiendo.Count - 1; i >= 0; i--)
+		{
+			var s = _surtidoresArdiendo[i];
+			if (s.Explotado)
+			{
+				_surtidoresArdiendo.RemoveAt(i);
+				continue;
+			}
+
+			s.MechaExplosion -= dt;
+			s.AcumHumo += dt;
+			if (s.AcumHumo >= 0.10f)
+			{
+				s.AcumHumo = 0.0f;
+				Vector3 foco = s.Pos + new Vector3((float)GD.RandRange(-0.3, 0.3), 1.25f, (float)GD.RandRange(-0.3, 0.3));
+				_gestorPendiente.CrearPuffVfx(foco, Vector3.Up * 2.8f, 0.48f, 1.65f, 0.36f, new Color(1.0f, 0.42f, 0.06f, 0.94f), true);
+			}
+
+			if (s.MechaExplosion <= 0.0f)
+			{
+				DetonarSurtidor(s);
+				_surtidoresArdiendo.RemoveAt(i);
+			}
+		}
+
+		ActualizarEstacionesServicio(dt);
+	}
+
+	private void DetonarCarro(CarroEstado c)
+	{
+		if (c.Explotado) return;
+		c.Explotado = true;
+		c.Ardiendo = false;
+		CarrosExplotados++;
+
+		// Desactivar colisión sólida del carro destruido para que no quede una caja invisible de 1.42m trabando tanques/motos
+		if (c.ColCarro != null && IsInstanceValid(c.ColCarro))
+		{
+			c.ColCarro.Disabled = true;
+			c.ColCarro.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+		}
+
+		Basis rot = Basis.FromEuler(new Vector3((float)GD.RandRange(-0.18, 0.18), c.Yaw + (float)GD.RandRange(-0.22, 0.22), (float)GD.RandRange(-0.20, 0.20)));
+		_mmCarrosCuerpos?.SetInstanceTransform(c.Indice, new Transform3D(rot.Scaled(new Vector3(1.02f, 0.68f, 0.96f)), c.Pos + new Vector3(0, 0.34f, 0)));
+		_mmCarrosCuerpos?.SetInstanceColor(c.Indice, new Color(0.09f, 0.09f, 0.10f));
+		_mmCarrosCabinas?.SetInstanceTransform(c.Indice, new Transform3D(Basis.Identity.Scaled(Vector3.Zero), c.Pos));
+
+		Vector3 epicentro = c.Pos + new Vector3(0, 1.0f, 0);
+		ExplosionGasolineraVfx vfxCercano = null;
+		foreach (var est in _estaciones)
+		{
+			if (est.VfxMonumental != null && IsInstanceValid(est.VfxMonumental) && est.Centro.DistanceTo(epicentro) <= 55.0f)
+			{
+				vfxCercano = est.VfxMonumental;
+				break;
+			}
+		}
+
+		if (vfxCercano != null)
+		{
+			vfxCercano.DispararBolaFuegoEn(epicentro, escala: 0.78f, esCisterna: false);
+			vfxCercano.LanzarEscombrosEn(epicentro, 6, 15.0f, new Color(0.18f, 0.18f, 0.20f), new Color(0.75f, 0.28f, 0.08f));
+		}
+		else
+		{
+			_gestorPendiente.CrearEscombrosExplosionCarro(epicentro);
+		}
+		_gestorPendiente.DetonarExplosion(epicentro, radio: 9.2f, danoMax: 165.0f, fuerzaImpulso: 15.0f, GestorDestruccion.OrigenExplosion.Carro);
+	}
+
+	private void ConstruirArboles(List<float[]> datos)
+	{
+		int count = datos.Count;
+		TotalArboles = count;
+		_arboles.Clear();
+
+		var chunksFrondosos = new Dictionary<Vector2I, List<(Vector3 pos, float sc, int colIdx, float yaw, Color col, int seedIdx)>>();
+		var chunksPalmeras = new Dictionary<Vector2I, List<(Vector3 pos, float sc, int colIdx, float yaw, Color col, int seedIdx)>>();
+		float ChunkArbolesSize = _esMovil ? 210.0f : 140.0f;
+
+		for (int i = 0; i < count; i++)
+		{
+			var d = datos[i];
+			Vector3 pos = new Vector3(d[0], d[1], d[2]);
+			float sc = d.Length > 3 ? d[3] : 1.0f;
+			int tipo = d.Length > 4 ? (int)d[4] : 0;
+			float yaw = (i * 1.6180339f) % Mathf.Tau;
+
+			bool esPalmera = (tipo == 4) || (tipo == 0 && sc < 1.24f && (i % 7 == 0));
+			int colIdx = esPalmera
+				? 4
+				: ((tipo >= 0 && tipo < ColoresArboles.Length && tipo != 4) ? tipo : Mathf.PosMod(tipo, 4));
+			Color cBase = ColoresArboles[colIdx];
+			float varTone = 0.88f + ((i * 29) % 24) * 0.01f;
+			Color cFinal = new Color(
+				Mathf.Min(1.0f, cBase.R * varTone),
+				Mathf.Min(1.0f, cBase.G * varTone),
+				Mathf.Min(1.0f, cBase.B * varTone)
+			);
+
+			Vector2I cKey = new Vector2I(Mathf.FloorToInt(pos.X / ChunkArbolesSize), Mathf.FloorToInt(pos.Z / ChunkArbolesSize));
+			var dict = esPalmera ? chunksPalmeras : chunksFrondosos;
+			if (!dict.TryGetValue(cKey, out var lista))
+			{
+				lista = new List<(Vector3 pos, float sc, int colIdx, float yaw, Color col, int seedIdx)>();
+				dict[cKey] = lista;
+			}
+			lista.Add((pos, sc, colIdx, yaw, cFinal, i));
+		}
+
+		// Materiales PBR compartidos: Corteza real CC0 + Follaje Tropical y Palmeras con Alpha Scissor y brisa GPU
+		var matCorteza = new StandardMaterial3D
+		{
+			AlbedoColor = Colors.White,
+			VertexColorUseAsAlbedo = true,
+			Roughness = 0.94f,
+			Metallic = 0.0f,
+			TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
+		};
+		var texCorteza = ResourceLoader.Load<Texture2D>("res://texturas_pbr/corteza_albedo.png");
+		var normCorteza = _esMovil ? null : ResourceLoader.Load<Texture2D>("res://texturas_pbr/corteza_normal.png");
+		if (texCorteza != null) matCorteza.AlbedoTexture = texCorteza;
+		if (normCorteza != null)
+		{
+			matCorteza.NormalEnabled = true;
+			matCorteza.NormalTexture = normCorteza;
+			matCorteza.NormalScale = 1.15f;
+		}
+
+		var shaderFollaje = ResourceLoader.Load<Shader>("res://shaders/follaje_maracay.gdshader");
+		Material matCopaArbol = CrearMaterialFollaje(shaderFollaje, "res://texturas_pbr/hojas_tropical_albedo.png", "res://texturas_pbr/hojas_tropical_normal.png", 0.068f, 1.50f, _esMovil);
+		Material matCopaPalma = CrearMaterialFollaje(shaderFollaje, "res://texturas_pbr/palma_hoja_albedo.png", "res://texturas_pbr/palma_hoja_normal.png", 0.125f, 1.35f, _esMovil);
+
+		// Colisión segmentada por chunk espacial (evita 1 StaticBody3D gigante con 3700 shapes en Jolt)
+		var colBodiesPorChunk = new Dictionary<Vector2I, StaticBody3D>();
+		StaticBody3D ObtenerColBodyChunk(Vector2I ck)
+		{
+			if (!colBodiesPorChunk.TryGetValue(ck, out var b))
+			{
+				b = new StaticBody3D { Name = $"ColisionArboles_{ck.X}_{ck.Y}" };
+				b.SetMeta("is_arboles_ambient", true);
+				colBodiesPorChunk[ck] = b;
+			}
+			return b;
+		}
+		var shapeTroncoArbol = new CylinderShape3D { Radius = 0.34f, Height = 3.2f };
+		SphereShape3D shapeCopaArbol = null; // Solo tronco sólido: las hojas a 4m jamás deben enganchar el techo del autobús ni derribar hileras!
+		var shapeTroncoPalma = new CylinderShape3D { Radius = 0.26f, Height = 5.2f };
+		SphereShape3D shapeCopaPalma = null;
+
+		ArrayMesh meshTroncoArbol = CrearMallaTroncoArbol(_esMovil);
+		ArrayMesh meshCopaArbol = CrearMallaCopaFrondosa(_esMovil);
+		ArrayMesh meshTroncoPalma = CrearMallaTroncoPalmera(_esMovil);
+		ArrayMesh meshCopaPalma = CrearMallaCopaPalmera(_esMovil);
+		bool esGpuIntegrada = _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
+		var sombraObj = esGpuIntegrada ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On;
+		float visArboles = _esMovil ? 135.0f : (esGpuIntegrada ? 205.0f : 0.0f);
+
+		// 1. Árboles frondosos en chunks de 140x140m (corrige culling por centro en origen y optimiza Android/FETRARAGUA)
+		foreach (var kv in chunksFrondosos)
+		{
+			var lista = kv.Value;
+			if (lista.Count == 0) continue;
+
+			float sumX = 0.0f, sumZ = 0.0f;
+			foreach (var it in lista) { sumX += it.pos.X; sumZ += it.pos.Z; }
+			Vector3 chunkOrigin = new Vector3(sumX / lista.Count, 0.0f, sumZ / lista.Count);
+
+			var mmTronco = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				Mesh = meshTroncoArbol,
+				InstanceCount = lista.Count
+			};
+			var mmCopa = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				UseColors = true,
+				Mesh = meshCopaArbol,
+				InstanceCount = lista.Count
+			};
+
+			for (int i = 0; i < lista.Count; i++)
+			{
+				var it = lista[i];
+				Basis rot = Basis.FromEuler(new Vector3(0.0f, it.yaw, 0.0f));
+				float scY = it.sc * (0.94f + ((it.seedIdx * 17) % 14) * 0.01f);
+				Transform3D xf = new Transform3D(rot.Scaled(new Vector3(it.sc, scY, it.sc)), it.pos - chunkOrigin);
+				mmTronco.SetInstanceTransform(i, xf);
+				mmCopa.SetInstanceTransform(i, xf);
+				mmCopa.SetInstanceColor(i, it.col);
+
+				var colChunk = ObtenerColBodyChunk(kv.Key);
+				var colT = new CollisionShape3D { Shape = shapeTroncoArbol, Position = it.pos + new Vector3(0, 1.55f * scY, 0), Scale = Vector3.One * it.sc };
+				colChunk.AddChild(colT);
+				CollisionShape3D colC = null;
+				if (!_esMovil && shapeCopaArbol != null)
+				{
+					colC = new CollisionShape3D { Shape = shapeCopaArbol, Position = it.pos + new Vector3(0, 4.15f * scY, 0), Scale = Vector3.One * it.sc };
+					colChunk.AddChild(colC);
+				}
+
+				_arboles.Add(new ArbolEstado
+				{
+					Indice = i,
+					EsPalmera = false,
+					MmTronco = mmTronco,
+					MmCopa = mmCopa,
+					Pos = it.pos,
+					Escala = it.sc,
+					ColorCopa = it.col,
+					Hp = 44.0f,
+					ColTronco = colT,
+					ColCopa = colC
+				});
+			}
+
+			AddChild(new MultiMeshInstance3D { Name = $"Arboles_Troncos_{kv.Key.X}_{kv.Key.Y}", Position = chunkOrigin, Multimesh = mmTronco, MaterialOverride = matCorteza, CastShadow = sombraObj, VisibilityRangeEnd = visArboles });
+			AddChild(new MultiMeshInstance3D { Name = $"Arboles_Copas_{kv.Key.X}_{kv.Key.Y}", Position = chunkOrigin, Multimesh = mmCopa, MaterialOverride = matCopaArbol, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visArboles });
+		}
+
+		// 2. Palmeras tropicales en chunks de 140x140m (Chaguaramo / Palma criolla)
+		foreach (var kv in chunksPalmeras)
+		{
+			var lista = kv.Value;
+			if (lista.Count == 0) continue;
+
+			float sumX = 0.0f, sumZ = 0.0f;
+			foreach (var it in lista) { sumX += it.pos.X; sumZ += it.pos.Z; }
+			Vector3 chunkOrigin = new Vector3(sumX / lista.Count, 0.0f, sumZ / lista.Count);
+
+			var mmTronco = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				Mesh = meshTroncoPalma,
+				InstanceCount = lista.Count
+			};
+			var mmCopa = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				UseColors = true,
+				Mesh = meshCopaPalma,
+				InstanceCount = lista.Count
+			};
+
+			for (int i = 0; i < lista.Count; i++)
+			{
+				var it = lista[i];
+				Basis rot = Basis.FromEuler(new Vector3(0.0f, it.yaw, 0.0f));
+				float scY = it.sc * (0.90f + ((it.seedIdx * 23) % 22) * 0.01f);
+				Transform3D xf = new Transform3D(rot.Scaled(new Vector3(it.sc, scY, it.sc)), it.pos - chunkOrigin);
+				mmTronco.SetInstanceTransform(i, xf);
+				mmCopa.SetInstanceTransform(i, xf);
+				mmCopa.SetInstanceColor(i, it.col);
+
+				var colChunkP = ObtenerColBodyChunk(kv.Key);
+				var colT = new CollisionShape3D { Shape = shapeTroncoPalma, Position = it.pos + new Vector3(0, 2.60f * scY, 0), Scale = Vector3.One * it.sc };
+				colChunkP.AddChild(colT);
+				CollisionShape3D colC = null;
+				if (!_esMovil && shapeCopaPalma != null)
+				{
+					colC = new CollisionShape3D { Shape = shapeCopaPalma, Position = it.pos + new Vector3(0.28f * it.sc * Mathf.Sin(it.yaw), 5.30f * scY, 0.28f * it.sc * Mathf.Cos(it.yaw)), Scale = Vector3.One * it.sc };
+					colChunkP.AddChild(colC);
+				}
+
+				_arboles.Add(new ArbolEstado
+				{
+					Indice = i,
+					EsPalmera = true,
+					MmTronco = mmTronco,
+					MmCopa = mmCopa,
+					Pos = it.pos,
+					Escala = it.sc,
+					ColorCopa = it.col,
+					Hp = 36.0f,
+					ColTronco = colT,
+					ColCopa = colC
+				});
+			}
+
+			AddChild(new MultiMeshInstance3D { Name = $"Palmeras_Troncos_{kv.Key.X}_{kv.Key.Y}", Position = chunkOrigin, Multimesh = mmTronco, MaterialOverride = matCorteza, CastShadow = sombraObj, VisibilityRangeEnd = visArboles });
+			AddChild(new MultiMeshInstance3D { Name = $"Palmeras_Hojas_{kv.Key.X}_{kv.Key.Y}", Position = chunkOrigin, Multimesh = mmCopa, MaterialOverride = matCopaPalma, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visArboles });
+		}
+
+		foreach (var cb in colBodiesPorChunk.Values)
+		{
+			AddChild(cb);
+		}
+	}
+
+	private static Material CrearMaterialFollaje(Shader shader, string rutaAlbedo, string rutaNormal, float vientoAmp, float vientoVel, bool esMovil)
+	{
+		var texAlb = ResourceLoader.Load<Texture2D>(rutaAlbedo);
+		var texNorm = esMovil ? null : ResourceLoader.Load<Texture2D>(rutaNormal);
+		if (shader != null)
+		{
+			var sm = new ShaderMaterial { Shader = shader };
+			if (texAlb != null) sm.SetShaderParameter("tex_albedo", texAlb);
+			if (texNorm != null) sm.SetShaderParameter("tex_normal", texNorm);
+			sm.SetShaderParameter("viento_amp", vientoAmp);
+			sm.SetShaderParameter("viento_vel", vientoVel);
+			sm.SetShaderParameter("modo_movil", esMovil);
+			return sm;
+		}
+		return new StandardMaterial3D
+		{
+			VertexColorUseAsAlbedo = true,
+			AlbedoTexture = texAlb,
+			Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor,
+			AlphaScissorThreshold = 0.44f,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			Roughness = 0.72f
+		};
+	}
+
+	private static void EmitirTuboRama(SurfaceTool st, Vector3[] centros, float[] radios, Color[] colores, int lados, float uvVScale)
+	{
+		if (centros.Length < 2) return;
+		var anillos = new Vector3[centros.Length][];
+		var normales = new Vector3[centros.Length][];
+		float[] vDist = new float[centros.Length];
+
+		for (int r = 0; r < centros.Length; r++)
+		{
+			vDist[r] = (r == 0) ? 0.0f : vDist[r - 1] + centros[r].DistanceTo(centros[r - 1]);
+			Vector3 tan = (r == 0)
+				? (centros[1] - centros[0]).Normalized()
+				: (r == centros.Length - 1 ? (centros[r] - centros[r - 1]).Normalized() : (centros[r + 1] - centros[r - 1]).Normalized());
+			Vector3 refUp = Mathf.Abs(tan.Y) < 0.92f ? Vector3.Up : Vector3.Right;
+			Vector3 right = refUp.Cross(tan).Normalized();
+			Vector3 fwd = tan.Cross(right).Normalized();
+
+			anillos[r] = new Vector3[lados + 1];
+			normales[r] = new Vector3[lados + 1];
+			for (int s = 0; s <= lados; s++)
+			{
+				float ang = (s / (float)lados) * Mathf.Tau;
+				Vector3 n = (right * Mathf.Cos(ang) + fwd * Mathf.Sin(ang)).Normalized();
+				normales[r][s] = n;
+				anillos[r][s] = centros[r] + n * radios[r];
+			}
+		}
+
+		for (int r = 0; r + 1 < centros.Length; r++)
+		{
+			Color c0 = colores[r];
+			Color c1 = colores[r + 1];
+			float v0 = vDist[r] * uvVScale;
+			float v1 = vDist[r + 1] * uvVScale;
+			for (int s = 0; s < lados; s++)
+			{
+				float u0 = s / (float)lados;
+				float u1 = (s + 1) / (float)lados;
+
+				Vector3 b0 = anillos[r][s], b1 = anillos[r][s + 1];
+				Vector3 t0 = anillos[r + 1][s], t1 = anillos[r + 1][s + 1];
+				Vector3 nb0 = normales[r][s], nb1 = normales[r][s + 1];
+				Vector3 nt0 = normales[r + 1][s], nt1 = normales[r + 1][s + 1];
+
+				st.SetNormal(nb0); st.SetColor(c0); st.SetUV(new Vector2(u0, v0)); st.AddVertex(b0);
+				st.SetNormal(nb1); st.SetColor(c0); st.SetUV(new Vector2(u1, v0)); st.AddVertex(b1);
+				st.SetNormal(nt1); st.SetColor(c1); st.SetUV(new Vector2(u1, v1)); st.AddVertex(t1);
+
+				st.SetNormal(nb0); st.SetColor(c0); st.SetUV(new Vector2(u0, v0)); st.AddVertex(b0);
+				st.SetNormal(nt1); st.SetColor(c1); st.SetUV(new Vector2(u1, v1)); st.AddVertex(t1);
+				st.SetNormal(nt0); st.SetColor(c1); st.SetUV(new Vector2(u0, v1)); st.AddVertex(t0);
+			}
+		}
+	}
+
+	private static ArrayMesh CrearMallaTroncoArbol(bool esMovil)
+	{
+		var st = new SurfaceTool();
+		st.Begin(Mesh.PrimitiveType.Triangles);
+
+		// Tronco principal con raíces ensanchadas y curva orgánica natural
+		Vector3[] troncoPts = esMovil
+			? new[]
+			{
+				new Vector3(0.00f, -0.15f, 0.00f),
+				new Vector3(0.05f, 1.15f, 0.03f),
+				new Vector3(0.04f, 2.35f, -0.02f),
+				new Vector3(0.00f, 3.25f, 0.00f)
+			}
+			: new[]
+			{
+				new Vector3(0.00f, -0.15f, 0.00f),
+				new Vector3(0.03f, 0.55f, 0.02f),
+				new Vector3(0.08f, 1.55f, 0.04f),
+				new Vector3(0.04f, 2.55f, -0.02f),
+				new Vector3(0.00f, 3.25f, 0.00f)
+			};
+		float[] troncoRads = esMovil
+			? new[] { 0.38f, 0.23f, 0.18f, 0.12f }
+			: new[] { 0.38f, 0.26f, 0.21f, 0.18f, 0.12f };
+		Color[] troncoCols = esMovil
+			? new[]
+			{
+				new Color(0.55f, 0.52f, 0.48f),
+				new Color(0.84f, 0.82f, 0.80f),
+				new Color(0.74f, 0.72f, 0.70f),
+				new Color(0.62f, 0.60f, 0.58f)
+			}
+			: new[]
+			{
+				new Color(0.55f, 0.52f, 0.48f),
+				new Color(0.76f, 0.74f, 0.72f),
+				new Color(0.88f, 0.86f, 0.84f),
+				new Color(0.74f, 0.72f, 0.70f),
+				new Color(0.62f, 0.60f, 0.58f)
+			};
+		EmitirTuboRama(st, troncoPts, troncoRads, troncoCols, lados: esMovil ? 5 : 7, uvVScale: 0.65f);
+
+		// Ramas principales extendiéndose hacia los lóbulos de la copa (3 en móvil -> -64% tris, 5 en PC)
+		int numRamas = esMovil ? 3 : 5;
+		for (int b = 0; b < numRamas; b++)
+		{
+			float ang = b * (Mathf.Tau / numRamas) + 0.35f;
+			Vector3 dirXZ = new Vector3(Mathf.Cos(ang), 0.0f, Mathf.Sin(ang));
+			float yStart = 2.15f + (b % 2) * 0.35f;
+			float reach = 1.38f + (b % 3) * 0.24f;
+			float yEnd = 3.85f + (b % 3) * 0.32f;
+
+			Vector3[] ramaPts = esMovil
+				? new[]
+				{
+					new Vector3(0.03f, yStart, 0.0f) + dirXZ * 0.08f,
+					dirXZ * reach + new Vector3(0.0f, yEnd, 0.0f)
+				}
+				: new[]
+				{
+					new Vector3(0.03f, yStart, 0.0f) + dirXZ * 0.08f,
+					dirXZ * (reach * 0.52f) + new Vector3(0.0f, Mathf.Lerp(yStart, yEnd, 0.56f), 0.0f),
+					dirXZ * reach + new Vector3(0.0f, yEnd, 0.0f)
+				};
+			float[] ramaRads = esMovil ? new[] { 0.135f, 0.055f } : new[] { 0.135f, 0.090f, 0.048f };
+			Color[] ramaCols = esMovil
+				? new[] { new Color(0.68f, 0.66f, 0.64f), new Color(0.54f, 0.52f, 0.50f) }
+				: new[] { new Color(0.68f, 0.66f, 0.64f), new Color(0.64f, 0.62f, 0.60f), new Color(0.54f, 0.52f, 0.50f) };
+			EmitirTuboRama(st, ramaPts, ramaRads, ramaCols, lados: esMovil ? 4 : 5, uvVScale: 0.80f);
+		}
+
+		if (!esMovil) st.GenerateTangents();
+		return st.Commit();
+	}
+
+	private static void EmitirTarjetaHojaPlana(
+		SurfaceTool st, Vector3 centro, Basis rot, float ancho, float alto,
+		Vector3 centroCopa, float aoBase, float pesoViento)
+	{
+		// Quad ligero de 2 triángulos con normales esféricas suaves (ideal para Mali-G52: -50% tris por tarjeta)
+		float hw = ancho * 0.5f;
+		float hh = alto * 0.5f;
+		Vector3[] lp =
+		{
+			new Vector3(-hw, -hh, 0.0f),
+			new Vector3(hw, -hh, 0.0f),
+			new Vector3(-hw, hh, 0.0f),
+			new Vector3(hw, hh, 0.0f)
+		};
+		Vector2[] uvs = { new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 0), new Vector2(1, 0) };
+		Vector3[] wp = new Vector3[4];
+		Vector3[] wn = new Vector3[4];
+		Color[] wc = new Color[4];
+		Vector2 uv2 = new Vector2(pesoViento, 0.0f);
+		for (int i = 0; i < 4; i++)
+		{
+			wp[i] = centro + rot * lp[i];
+			Vector3 dirOut = wp[i] - centroCopa + new Vector3(0.0f, 0.85f, 0.0f);
+			wn[i] = dirOut.LengthSquared() > 1e-4f ? dirOut.Normalized() : Vector3.Up;
+			float aoH = Mathf.Clamp(aoBase + (wp[i].Y - centroCopa.Y) * 0.08f, 0.40f, 1.16f);
+			wc[i] = new Color(aoH, aoH, aoH, 1.0f);
+		}
+		int[] idx = { 0, 2, 3, 0, 3, 1 };
+		for (int k = 0; k < 6; k++)
+		{
+			int vi = idx[k];
+			st.SetNormal(wn[vi]);
+			st.SetColor(wc[vi]);
+			st.SetUV(uvs[vi]);
+			st.SetUV2(uv2);
+			st.AddVertex(wp[vi]);
+		}
+	}
+
+	private static void EmitirTarjetaHojaCurva(
+		SurfaceTool st, Vector3 centro, Basis rot, float ancho, float alto, float curvatura,
+		Vector3 centroCopa, float aoBase, float pesoViento)
+	{
+		// Tarjeta doblada suavemente en 2x1 (4 triángulos) con normales esféricas hacia afuera de la copa (0 efecto cartón!)
+		float hw = ancho * 0.5f;
+		float hh = alto * 0.5f;
+		Vector3[] lp =
+		{
+			new Vector3(-hw, -hh, -curvatura),
+			new Vector3(0.0f, -hh, curvatura * 0.45f),
+			new Vector3(hw, -hh, -curvatura),
+			new Vector3(-hw, hh, -curvatura * 0.6f),
+			new Vector3(0.0f, hh, curvatura * 0.65f),
+			new Vector3(hw, hh, -curvatura * 0.6f)
+		};
+		Vector2[] uvs =
+		{
+			new Vector2(0.0f, 1.0f), new Vector2(0.5f, 1.0f), new Vector2(1.0f, 1.0f),
+			new Vector2(0.0f, 0.0f), new Vector2(0.5f, 0.0f), new Vector2(1.0f, 0.0f)
+		};
+
+		Vector3[] wp = new Vector3[6];
+		Vector3[] wn = new Vector3[6];
+		Color[] wc = new Color[6];
+		Vector2[] uv2s = new Vector2[6];
+		for (int i = 0; i < 6; i++)
+		{
+			wp[i] = centro + rot * lp[i];
+			Vector3 dirOut = wp[i] - centroCopa + new Vector3(0.0f, 0.85f, 0.0f);
+			wn[i] = dirOut.LengthSquared() > 1e-4f ? dirOut.Normalized() : Vector3.Up;
+			float aoH = Mathf.Clamp(aoBase + (wp[i].Y - centroCopa.Y) * 0.08f, 0.38f, 1.16f);
+			wc[i] = new Color(aoH, aoH, aoH, 1.0f);
+			float edgeW = (i == 1 || i == 4) ? pesoViento * 0.65f : pesoViento;
+			uv2s[i] = new Vector2(edgeW, 0.0f);
+		}
+
+		int[] idx = { 0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2 };
+		for (int k = 0; k < idx.Length; k++)
+		{
+			int vi = idx[k];
+			st.SetNormal(wn[vi]);
+			st.SetColor(wc[vi]);
+			st.SetUV(uvs[vi]);
+			st.SetUV2(uv2s[vi]);
+			st.AddVertex(wp[vi]);
+		}
+	}
+
+	private static ArrayMesh CrearMallaCopaFrondosa(bool esMovil)
+	{
+		var st = new SurfaceTool();
+		st.Begin(Mesh.PrimitiveType.Triangles);
+
+		var rng = new Random(202638);
+		Vector3 centroCopa = new Vector3(0.0f, 4.15f, 0.0f);
+
+		if (esMovil)
+		{
+			// Copa frondosa optimizada para Android (14 tarjetas amplias = 28 tris/árbol en vez de 152 tris, -63% overdraw alfa!)
+			for (int i = 0; i < 4; i++)
+			{
+				float ang = i * (Mathf.Tau / 4.0f) + 0.35f;
+				float r = 0.65f + (float)rng.NextDouble() * 0.50f;
+				float y = 3.55f + (float)rng.NextDouble() * 0.95f;
+				Vector3 c = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+				Basis rot = Basis.FromEuler(new Vector3(Mathf.DegToRad(-28.0f + (float)rng.NextDouble() * 56.0f), ang + 0.8f, 0.0f));
+				float tam = 2.65f + (float)rng.NextDouble() * 0.45f;
+				EmitirTarjetaHojaPlana(st, c, rot, tam, tam, centroCopa, 0.60f, 0.40f);
+			}
+			for (int i = 0; i < 6; i++)
+			{
+				float ang = i * (Mathf.Tau / 6.0f) + (float)(rng.NextDouble() * 0.25);
+				float r = 1.55f + (float)rng.NextDouble() * 0.55f;
+				float y = 3.40f + (i % 2) * 0.65f;
+				Vector3 c = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+				Basis rot = Basis.FromEuler(new Vector3(Mathf.DegToRad(-46.0f + (float)rng.NextDouble() * 34.0f), ang + Mathf.Pi * 0.5f, 0.0f));
+				float tam = 2.55f + (float)rng.NextDouble() * 0.48f;
+				EmitirTarjetaHojaPlana(st, c, rot, tam, tam * 0.94f, centroCopa, 0.82f, 0.85f);
+			}
+			for (int i = 0; i < 4; i++)
+			{
+				float ang = i * (Mathf.Tau / 4.0f) + 0.78f;
+				float r = (i == 0) ? 0.15f : (1.05f + (float)rng.NextDouble() * 0.75f);
+				float y = 5.35f - r * 0.28f;
+				Vector3 c = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+				Basis rot = Basis.FromEuler(new Vector3(Mathf.DegToRad(-78.0f + (float)rng.NextDouble() * 18.0f), ang + 0.5f, 0.0f));
+				float tam = 2.55f + (float)rng.NextDouble() * 0.55f;
+				EmitirTarjetaHojaPlana(st, c, rot, tam, tam, centroCopa, 0.98f, 1.0f);
+			}
+			return st.Commit();
+		}
+
+		// Capa 1: Núcleo interno sombreado (8 tarjetas densas que dan volumen profundo y 0 huecos vacíos)
+		for (int i = 0; i < 8; i++)
+		{
+			float ang = i * (Mathf.Tau / 8.0f) + (float)(rng.NextDouble() * 0.45);
+			float r = 0.55f + (float)rng.NextDouble() * 0.65f;
+			float y = 3.45f + (float)rng.NextDouble() * 1.15f;
+			Vector3 c = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+			Basis rot = Basis.FromEuler(new Vector3(
+				Mathf.DegToRad(-40.0f + (float)rng.NextDouble() * 80.0f),
+				ang + (float)(rng.NextDouble() * 1.4),
+				Mathf.DegToRad(-30.0f + (float)rng.NextDouble() * 60.0f)
+			));
+			float tam = 2.05f + (float)rng.NextDouble() * 0.55f;
+			EmitirTarjetaHojaCurva(st, c, rot, tam, tam, 0.24f, centroCopa, 0.52f + (float)rng.NextDouble() * 0.14f, 0.35f);
+		}
+
+		// Capa 2: 16 tarjetas perimetrales en 6 lóbulos frondosos (silueta orgánica de mango/samán a nivel de calle y dron)
+		for (int i = 0; i < 16; i++)
+		{
+			float ang = i * (Mathf.Tau / 16.0f) + (float)(rng.NextDouble() * 0.22 - 0.11);
+			float lobulo = 1.0f + 0.16f * Mathf.Sin(ang * 5.0f);
+			float r = (1.55f + (float)rng.NextDouble() * 0.68f) * lobulo;
+			float y = 3.20f + (i % 3) * 0.52f + (float)rng.NextDouble() * 0.45f;
+			Vector3 c = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+			// Inclinar mirando hacia afuera y algo hacia el cielo para lucir lleno desde arriba y desde la acera
+			Basis rot = Basis.FromEuler(new Vector3(
+				Mathf.DegToRad(-58.0f + (float)rng.NextDouble() * 44.0f),
+				ang + Mathf.Pi * 0.5f + (float)(rng.NextDouble() * 0.6 - 0.3),
+				Mathf.DegToRad(-24.0f + (float)rng.NextDouble() * 48.0f)
+			));
+			float tam = 1.95f + (float)rng.NextDouble() * 0.58f;
+			EmitirTarjetaHojaCurva(st, c, rot, tam, tam * 0.94f, 0.28f, centroCopa, 0.78f + (float)rng.NextDouble() * 0.18f, 0.85f);
+		}
+
+		// Capa 3: 14 tarjetas de domo superior soleado (vista aérea/dron súper frondosa con relieve natural)
+		for (int i = 0; i < 14; i++)
+		{
+			float ang = i * 2.39996f; // Ángulo áureo para distribución uniforme sin líneas
+			float r = (i < 3) ? (0.18f + i * 0.28f) : (0.95f + (float)rng.NextDouble() * 1.15f);
+			float y = 5.45f - r * 0.34f + (float)rng.NextDouble() * 0.42f;
+			Vector3 c = new Vector3(Mathf.Cos(ang) * r, y, Mathf.Sin(ang) * r);
+			Basis rot = Basis.FromEuler(new Vector3(
+				Mathf.DegToRad(-82.0f + (float)rng.NextDouble() * 26.0f), // Casi horizontales mirando +Y
+				ang + (float)(rng.NextDouble() * 1.2),
+				Mathf.DegToRad(-20.0f + (float)rng.NextDouble() * 40.0f)
+			));
+			float tam = 1.85f + (float)rng.NextDouble() * 0.65f;
+			EmitirTarjetaHojaCurva(st, c, rot, tam, tam, 0.22f, centroCopa, 0.94f + (float)rng.NextDouble() * 0.18f, 1.0f);
+		}
+
+		st.GenerateTangents();
+		return st.Commit();
+	}
+
+	private static ArrayMesh CrearMallaTroncoPalmera(bool esMovil)
+	{
+		var st = new SurfaceTool();
+		st.Begin(Mesh.PrimitiveType.Triangles);
+
+		// Tronco alto esbelto y suavemente arqueado (típico chaguaramo / cocotero de patio en Maracay)
+		int segs = esMovil ? 5 : 8;
+		var pts = new Vector3[segs + 1];
+		var rads = new float[segs + 1];
+		var cols = new Color[segs + 1];
+		for (int i = 0; i <= segs; i++)
+		{
+			float t = i / (float)segs;
+			float y = -0.15f + t * 5.45f;
+			float bend = Mathf.Sin(t * Mathf.Pi * 0.72f) * 0.38f;
+			pts[i] = new Vector3(bend * 0.45f, y, bend);
+			rads[i] = Mathf.Lerp(0.25f, 0.115f, Mathf.Pow(t, 0.65f));
+			// Base ensanchada y cogollo superior verdoso-marrón
+			if (i == 0) rads[i] = 0.29f;
+			if (i == segs) rads[i] = 0.15f;
+			float sh = (i == 0) ? 0.55f : (i >= segs - 1 ? 0.72f : 0.88f);
+			cols[i] = (i == segs) ? new Color(0.36f, 0.48f, 0.24f) : new Color(sh, sh * 0.96f, sh * 0.90f);
+		}
+		EmitirTuboRama(st, pts, rads, cols, lados: esMovil ? 5 : 7, uvVScale: 1.05f);
+		if (!esMovil) st.GenerateTangents();
+		return st.Commit();
+	}
+
+	private static ArrayMesh CrearMallaCopaPalmera(bool esMovil)
+	{
+		var st = new SurfaceTool();
+		st.Begin(Mesh.PrimitiveType.Triangles);
+
+		// Base del cogollo coincide con el tope del tronco curvo en t=1.0
+		float bendTop = Mathf.Sin(Mathf.Pi * 0.72f) * 0.38f;
+		Vector3 origen = new Vector3(bendTop * 0.45f, 5.22f, bendTop);
+
+		// En móvil: 9 frondas planas curvas × 3 segs = 54 tris (vs 240 tris en PC -> -78% tris!)
+		var tiers = esMovil
+			? new (int count, float len, float width, float startPitchDeg, float droopDeg, float ao, float phase)[]
+			{
+				(4, 2.65f, 1.38f, 18.0f, 60.0f, 0.80f, 0.10f),
+				(3, 2.75f, 1.40f, 40.0f, 54.0f, 0.98f, 0.62f),
+				(2, 2.10f, 1.15f, 62.0f, 42.0f, 1.12f, 1.10f),
+			}
+			: new (int count, float len, float width, float startPitchDeg, float droopDeg, float ao, float phase)[]
+			{
+				(5, 2.55f, 1.24f, 16.0f, 62.0f, 0.76f, 0.10f),
+				(6, 2.75f, 1.32f, 36.0f, 58.0f, 0.96f, 0.55f),
+				(4, 2.05f, 1.08f, 60.0f, 44.0f, 1.12f, 0.95f),
+			};
+
+		int segs = esMovil ? 3 : 4;
+		foreach (var tier in tiers)
+		{
+			for (int f = 0; f < tier.count; f++)
+			{
+				float yaw = tier.phase + f * (Mathf.Tau / tier.count) + ((f % 2 == 0) ? 0.11f : -0.09f);
+				Vector3 dirXZ = new Vector3(Mathf.Cos(yaw), 0.0f, Mathf.Sin(yaw));
+				Vector3 side = new Vector3(-dirXZ.Z, 0.0f, dirXZ.X);
+
+				Vector3[] cPts = new Vector3[segs + 1];
+				Vector3[] lPts = new Vector3[segs + 1];
+				Vector3[] rPts = new Vector3[segs + 1];
+				Vector3[] norms = new Vector3[segs + 1];
+
+				Vector3 cur = origen;
+				float segLen = tier.len / segs;
+				for (int s = 0; s <= segs; s++)
+				{
+					float t = s / (float)segs;
+					float pitchRad = Mathf.DegToRad(tier.startPitchDeg - tier.droopDeg * (t * t));
+					if (s > 0)
+					{
+						float midT = (s - 0.5f) / segs;
+						float midPitch = Mathf.DegToRad(tier.startPitchDeg - tier.droopDeg * (midT * midT));
+						cur += (dirXZ * Mathf.Cos(midPitch) + Vector3.Up * Mathf.Sin(midPitch)) * segLen;
+					}
+					float w = tier.width * 0.5f * (0.45f + 0.55f * Mathf.Sin(t * Mathf.Pi * 0.85f + 0.15f));
+					float vFoldDrop = esMovil ? 0.0f : (w * 0.24f);
+					Vector3 nUp = (-dirXZ * Mathf.Sin(pitchRad) + Vector3.Up * Mathf.Cos(pitchRad)).Normalized();
+
+					cPts[s] = cur;
+					lPts[s] = cur - side * w - nUp * vFoldDrop;
+					rPts[s] = cur + side * w - nUp * vFoldDrop;
+					norms[s] = (nUp + Vector3.Up * 0.35f).Normalized();
+				}
+
+				for (int s = 0; s < segs; s++)
+				{
+					float t0 = s / (float)segs;
+					float t1 = (s + 1) / (float)segs;
+					float v0 = 1.0f - t0;
+					float v1 = 1.0f - t1;
+					float ao0 = Mathf.Clamp(tier.ao * (0.72f + 0.32f * t0), 0.45f, 1.15f);
+					float ao1 = Mathf.Clamp(tier.ao * (0.72f + 0.32f * t1), 0.45f, 1.15f);
+					Color col0 = new Color(ao0, ao0, ao0, 1.0f);
+					Color col1 = new Color(ao1, ao1, ao1, 1.0f);
+					Vector2 wv0 = new Vector2(t0 * t0 * 1.1f, 0.0f);
+					Vector2 wv1 = new Vector2(t1 * t1 * 1.1f, 0.0f);
+
+					if (esMovil)
+					{
+						// Cinta plana directa izq -> der (2 tris por segmento en vez de 4)
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(0.0f, v0)); st.SetUV2(wv0); st.AddVertex(lPts[s]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(0.0f, v1)); st.SetUV2(wv1); st.AddVertex(lPts[s + 1]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(1.0f, v1)); st.SetUV2(wv1); st.AddVertex(rPts[s + 1]);
+
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(0.0f, v0)); st.SetUV2(wv0); st.AddVertex(lPts[s]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(1.0f, v1)); st.SetUV2(wv1); st.AddVertex(rPts[s + 1]);
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(1.0f, v0)); st.SetUV2(wv0); st.AddVertex(rPts[s]);
+					}
+					else
+					{
+						// Mitad izquierda (centro -> izq)
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(0.5f, v0)); st.SetUV2(wv0); st.AddVertex(cPts[s]);
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(0.0f, v0)); st.SetUV2(wv0); st.AddVertex(lPts[s]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(0.0f, v1)); st.SetUV2(wv1); st.AddVertex(lPts[s + 1]);
+
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(0.5f, v0)); st.SetUV2(wv0); st.AddVertex(cPts[s]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(0.0f, v1)); st.SetUV2(wv1); st.AddVertex(lPts[s + 1]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(0.5f, v1)); st.SetUV2(wv1); st.AddVertex(cPts[s + 1]);
+
+						// Mitad derecha (centro -> der)
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(0.5f, v0)); st.SetUV2(wv0); st.AddVertex(cPts[s]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(0.5f, v1)); st.SetUV2(wv1); st.AddVertex(cPts[s + 1]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(1.0f, v1)); st.SetUV2(wv1); st.AddVertex(rPts[s + 1]);
+
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(0.5f, v0)); st.SetUV2(wv0); st.AddVertex(cPts[s]);
+						st.SetNormal(norms[s + 1]); st.SetColor(col1); st.SetUV(new Vector2(1.0f, v1)); st.SetUV2(wv1); st.AddVertex(rPts[s + 1]);
+						st.SetNormal(norms[s]); st.SetColor(col0); st.SetUV(new Vector2(1.0f, v0)); st.SetUV2(wv0); st.AddVertex(rPts[s]);
+					}
+				}
+			}
+		}
+
+		if (!esMovil) st.GenerateTangents();
+		return st.Commit();
+	}
+
+	private void ConstruirPostes(List<float[]> datos)
+	{
+		int count = datos.Count;
+		TotalPostes = count;
+		_postes.Clear();
+
+		_mmPostesTubos = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			Mesh = new CylinderMesh { TopRadius = 0.065f, BottomRadius = 0.11f, Height = 7.4f, RadialSegments = 6, Rings = 1 },
+			InstanceCount = count
+		};
+		var matAcero = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.58f, 0.60f), Roughness = 0.55f, Metallic = 0.45f };
+
+		_mmPostesBrazos = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			Mesh = new BoxMesh { Size = new Vector3(0.22f, 0.12f, 1.65f) },
+			InstanceCount = count
+		};
+		_matLampPoste = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.84f, 0.86f, 0.88f),
+			Roughness = 0.42f,
+			Metallic = 0.35f,
+			EmissionEnabled = false,
+			Emission = new Color(1.0f, 0.86f, 0.50f),
+			EmissionEnergyMultiplier = 4.6f
+		};
+
+		// Halos cálidos suaves en el suelo bajo cada poste (shader radial rápido sin pow() en móvil)
+		float haloSz = _esMovil ? 9.2f : 12.0f;
+		_mmPostesHalos = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			Mesh = new PlaneMesh { Size = new Vector2(haloSz, haloSz), SubdivideWidth = 1, SubdivideDepth = 1 },
+			InstanceCount = count
+		};
+		var shHalo = new Shader
+		{
+			Code = @"shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+void fragment() {
+	vec2 p = UV * 2.0 - vec2(1.0);
+	float d2 = dot(p, p);
+	if (d2 >= 1.0) discard;
+	float t = 1.0 - sqrt(d2);
+	float g = t * t * t;
+	ALBEDO = vec3(1.0, 0.82, 0.44) * g * 0.62;
+	ALPHA = g * 0.62;
+}"
+		};
+		var matHalo = new ShaderMaterial { Shader = shHalo };
+
+		// Conos volumétricos suaves desde cada bombillo hacia el asfalto (1 draw call, 0 pases de luz en móvil)
+		_mmPostesConos = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			Mesh = new CylinderMesh
+			{
+				TopRadius = 0.32f,
+				BottomRadius = 3.90f,
+				Height = 6.90f,
+				RadialSegments = 8,
+				Rings = 1,
+				CapTop = false,
+				CapBottom = false
+			},
+			InstanceCount = count
+		};
+		var shCono = new Shader
+		{
+			Code = @"shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+varying float v_y;
+void vertex() {
+	v_y = VERTEX.y;
+}
+void fragment() {
+	float t = clamp((v_y / 3.45) * 0.5 + 0.5, 0.0, 1.0);
+	float borde = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 1.45);
+	float foco = pow(t, 3.0) * 0.55;
+	float haz = smoothstep(0.0, 0.28, t) * (0.10 + 0.16 * t);
+	float alpha = (foco + haz) * borde;
+	ALBEDO = vec3(1.0, 0.84, 0.48) * alpha;
+	ALPHA = alpha;
+}"
+		};
+		var matCono = new ShaderMaterial { Shader = shCono };
+
+		var colPostes = new StaticBody3D { Name = "ColisionPostes" };
+		colPostes.SetMeta("is_postes_ambient", true);
+		var shapePoste = new CylinderShape3D { Radius = 0.34f, Height = 7.4f };
+
+		for (int i = 0; i < count; i++)
+		{
+			var d = datos[i];
+			Vector3 pos = new Vector3(d[0], d[1], d[2]);
+			float yaw = d.Length > 3 ? d[3] : 0.0f;
+			Basis rot = Basis.FromEuler(new Vector3(0, yaw, 0));
+
+			_mmPostesTubos.SetInstanceTransform(i, new Transform3D(rot, pos + new Vector3(0, 3.65f, 0)));
+			Vector3 offsetBrazo = rot * new Vector3(0, 7.25f, -0.75f);
+			_mmPostesBrazos.SetInstanceTransform(i, new Transform3D(rot, pos + offsetBrazo));
+			Vector3 offsetHalo = rot * new Vector3(0, 0.36f, -1.55f);
+			_mmPostesHalos.SetInstanceTransform(i, new Transform3D(Basis.Identity, pos + offsetHalo));
+			Vector3 offsetCono = rot * new Vector3(0, 3.74f, -1.35f);
+			_mmPostesConos.SetInstanceTransform(i, new Transform3D(Basis.Identity, pos + offsetCono));
+
+			var colP = new CollisionShape3D
+			{
+				Shape = shapePoste,
+				Position = pos + new Vector3(0, 3.65f, 0)
+			};
+			colPostes.AddChild(colP);
+
+			_postes.Add(new PosteEstado
+			{
+				Indice = i,
+				Pos = pos,
+				Yaw = yaw,
+				Hp = 48.0f,
+				ColPoste = colP
+			});
+		}
+
+		AddChild(new MultiMeshInstance3D { Name = "Postes_Tubos", Multimesh = _mmPostesTubos, MaterialOverride = matAcero, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 0.0f });
+		AddChild(new MultiMeshInstance3D { Name = "Postes_Luminarias", Multimesh = _mmPostesBrazos, MaterialOverride = _matLampPoste, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 0.0f });
+		_nodoPostesHalos = new MultiMeshInstance3D
+		{
+			Name = "Postes_HalosLuz",
+			Multimesh = _mmPostesHalos,
+			MaterialOverride = matHalo,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			VisibilityRangeEnd = 0.0f,
+			Visible = false
+		};
+		AddChild(_nodoPostesHalos);
+		_nodoPostesConos = new MultiMeshInstance3D
+		{
+			Name = "Postes_ConosLuz",
+			Multimesh = _mmPostesConos,
+			MaterialOverride = matCono,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			VisibilityRangeEnd = 0.0f,
+			Visible = false
+		};
+		AddChild(_nodoPostesConos);
+		AddChild(colPostes);
+
+		// Pool dinámico de OmniLight3D reales en PC (4 postes más cercanos);
+		// en Android GLES3 usamos 0 OmniLight de poste (conos + halos + luminarias emisivas = 100% alumbrado a 28+ FPS)
+		bool esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		int numLuces = esMovil ? 0 : 4;
+		_poolLucesPostes = new OmniLight3D[numLuces];
+		for (int k = 0; k < _poolLucesPostes.Length; k++)
+		{
+			var luz = new OmniLight3D
+			{
+				Name = $"LuzPosteDinamica_{k}",
+				LightColor = new Color(1.0f, 0.83f, 0.48f),
+				LightEnergy = 2.6f,
+				OmniRange = 19.0f,
+				OmniAttenuation = 1.4f,
+				ShadowEnabled = false,
+				Visible = false
+			};
+			AddChild(luz);
+			_poolLucesPostes[k] = luz;
+		}
+	}
+
+	/// <summary>
+	/// Enciende o apaga automáticamente todos los postes de alumbrado público según el horario/clima de Maracay.
+	/// </summary>
+	public void ActualizarLucesPostes(bool encendidas, float factorOscuridad, Camera3D cam)
+	{
+		if (_lucesPostesEncendidas != encendidas)
+		{
+			_lucesPostesEncendidas = encendidas;
+			if (_matLampPoste != null) _matLampPoste.EmissionEnabled = encendidas;
+			foreach (var mCan in _matsCanopyLuz)
+			{
+				if (mCan != null)
+				{
+					mCan.EmissionEnabled = encendidas;
+					mCan.AlbedoColor = encendidas ? new Color(1.0f, 0.97f, 0.88f) : new Color(0.76f, 0.78f, 0.80f);
+				}
+			}
+			if (_nodoPostesHalos != null) _nodoPostesHalos.Visible = encendidas;
+			// En móvil omitir los 314 conos volumétricos aditivos (ahorra fuerte overdraw nocturno en Mali-G52; los bulbos emisivos + halos en suelo mantienen el alumbrado cálido)
+			if (_nodoPostesConos != null) _nodoPostesConos.Visible = encendidas && !_esMovil;
+			if (!encendidas && _poolLucesPostes != null)
+			{
+				foreach (var l in _poolLucesPostes) if (l != null) l.Visible = false;
+			}
+		}
+
+		if (!encendidas || _poolLucesPostes == null || _poolLucesPostes.Length == 0 || cam == null || _postes.Count == 0) return;
+
+		_acumPoolLuces += (float)GetProcessDeltaTime();
+		if (_acumPoolLuces < 0.35f) return;
+		_acumPoolLuces = 0.0f;
+
+		int n = _poolLucesPostes.Length;
+		Vector3 camPos = cam.GlobalPosition;
+		Span<int> mejores = stackalloc int[n];
+		Span<float> mejoresDistSq = stackalloc float[n];
+		for (int k = 0; k < n; k++) { mejores[k] = -1; mejoresDistSq[k] = 55.0f * 55.0f; }
+
+		for (int i = 0; i < _postes.Count; i++)
+		{
+			var p = _postes[i];
+			if (p.Derribado) continue;
+			float dSq = p.Pos.DistanceSquaredTo(camPos);
+			if (dSq >= mejoresDistSq[n - 1]) continue;
+
+			int ins = n - 1;
+			while (ins > 0 && dSq < mejoresDistSq[ins - 1])
+			{
+				mejoresDistSq[ins] = mejoresDistSq[ins - 1];
+				mejores[ins] = mejores[ins - 1];
+				ins--;
+			}
+			mejoresDistSq[ins] = dSq;
+			mejores[ins] = i;
+		}
+
+		float energia = Mathf.Lerp(1.6f, 2.8f, Mathf.Clamp(factorOscuridad, 0.0f, 1.0f));
+		for (int k = 0; k < n; k++)
+		{
+			var luz = _poolLucesPostes[k];
+			if (mejores[k] >= 0)
+			{
+				var p = _postes[mejores[k]];
+				Basis rot = Basis.FromEuler(new Vector3(0, p.Yaw, 0));
+				luz.GlobalPosition = p.Pos + rot * new Vector3(0.0f, 6.75f, -1.45f);
+				luz.LightEnergy = energia;
+				luz.Visible = true;
+			}
+			else
+			{
+				luz.Visible = false;
+			}
+		}
+	}
+
+	private void ConstruirCarros(List<float[]> datos)
+	{
+		var mundo = GetParent() as Mundo;
+		_puntosCarrosIniciales.Clear();
+		_carros.Clear();
+
+		foreach (var d in datos)
+		{
+			if (d == null || d.Length < 3) continue;
+			Vector3 pos = new Vector3(d[0], d[1], d[2]);
+			float yaw = d.Length > 3 ? d[3] : 0.0f;
+			int colIdx = d.Length > 4 ? (int)d[4] : _puntosCarrosIniciales.Count;
+			_puntosCarrosIniciales.Add((pos, yaw, colIdx, false));
+		}
+
+		// Inyectar autos recargando en paralelo a los surtidores + pista despejada de la gasolinera
+		Vector2 bayBus = new Vector2(AutobusSectorZero.PosicionEstacionamientoNocturno.X, AutobusSectorZero.PosicionEstacionamientoNocturno.Z);
+		foreach (var est in _estaciones)
+		{
+			var candidatos = new List<(Vector3 pos, float yaw, int colIdx)>();
+			float yawParalelo = est.Yaw + Mathf.Pi * 0.5f;
+			for (int si = 0; si < est.Surtidores.Count; si++)
+			{
+				var sr = est.Surtidores[si];
+				float sideSign = (si % 2 == 0) ? 1.0f : -1.0f;
+				Vector3 posPumpCar = sr.Pos + est.Rot * new Vector3(0.0f, 0.0f, sideSign * 2.45f);
+				float yawCar = sideSign > 0.0f ? yawParalelo : yawParalelo + Mathf.Pi;
+				candidatos.Add((posPumpCar, yawCar, (si * 2) % ColoresCarros.Length));
+			}
+
+			(float lx, float lz, float yawAbs, int col)[] periferia =
+			{
+				(-est.Largo * 0.58f, -est.Ancho * 0.30f, yawParalelo, 1),
+				( est.Largo * 0.58f,  est.Ancho * 0.30f, yawParalelo + Mathf.Pi, 2),
+			};
+			foreach (var pf in periferia)
+			{
+				Vector3 pW = est.Centro + est.Rot * new Vector3(pf.lx, 0.0f, pf.lz);
+				candidatos.Add((pW, pf.yawAbs, pf.col));
+			}
+
+			foreach (var cand in candidatos)
+			{
+				float sy = mundo != null ? mundo.ObtenerAlturaSuelo(cand.pos.X, cand.pos.Z) : est.Centro.Y;
+				Vector3 p = new Vector3(cand.pos.X, sy, cand.pos.Z);
+				Vector2 p2 = new Vector2(p.X, p.Z);
+				if (p2.DistanceTo(bayBus) < 12.5f) continue;
+
+				bool libre = true;
+				foreach (var ex in _puntosCarrosIniciales)
+				{
+					float dx = ex.Pos.X - p.X, dz = ex.Pos.Z - p.Z;
+					if (dx * dx + dz * dz < 4.5f * 4.5f) { libre = false; break; }
+				}
+				if (libre && mundo != null)
+				{
+					libre = mundo.ObbDentroDeCalzadaLibre(p2, cand.yaw, 1.05f, 2.55f, 0.10f, permitirEnPatioGasolinera: true);
+				}
+				if (libre)
+				{
+					_puntosCarrosIniciales.Add((p, cand.yaw, cand.colIdx, true));
+				}
+			}
+		}
+
+		TotalCarros = _puntosCarrosIniciales.Count;
+	}
+
+	private static bool CirculoIntersectaObb2D(Vector2 centroObb, Vector2 right, Vector2 back, float halfW, float halfL, Vector2 pCirc, float radio)
+	{
+		Vector2 d = pCirc - centroObb;
+		float lx = d.Dot(right);
+		float lz = d.Dot(back);
+		float cx = Mathf.Clamp(lx, -halfW, halfW);
+		float cz = Mathf.Clamp(lz, -halfL, halfL);
+		float dx = lx - cx;
+		float dz = lz - cz;
+		return dx * dx + dz * dz <= radio * radio;
+	}
+
+	private static bool ObbsIntersectan2D(
+		Vector2 cA, Vector2 rA, Vector2 bA, float hwA, float hlA,
+		Vector2 cB, Vector2 rB, Vector2 bB, float hwB, float hlB)
+	{
+		Vector2 diff = cB - cA;
+		Span<Vector2> axes = stackalloc Vector2[4];
+		axes[0] = rA;
+		axes[1] = bA;
+		axes[2] = rB;
+		axes[3] = bB;
+		for (int i = 0; i < 4; i++)
+		{
+			Vector2 ax = axes[i];
+			float dist = Mathf.Abs(diff.Dot(ax));
+			float projA = hwA * Mathf.Abs(rA.Dot(ax)) + hlA * Mathf.Abs(bA.Dot(ax));
+			float projB = hwB * Mathf.Abs(rB.Dot(ax)) + hlB * Mathf.Abs(bB.Dot(ax));
+			if (dist > projA + projB) return false;
+		}
+		return true;
+	}
+
+	public bool ObbIntersectaObstaculoUrbano(Vector2 centro, float yaw, float halfW, float halfL, float margen = 0.24f)
+	{
+		Vector2 right = new Vector2(Mathf.Cos(yaw), -Mathf.Sin(yaw));
+		Vector2 back = new Vector2(Mathf.Sin(yaw), Mathf.Cos(yaw));
+
+		for (int i = 0; i < _surtidores.Count; i++)
+		{
+			var s = _surtidores[i];
+			if (s.Explotado) continue;
+			Vector2 s2 = new Vector2(s.Pos.X, s.Pos.Z);
+			if (s2.DistanceSquaredTo(centro) > 36.0f) continue;
+			Vector2 sr = new Vector2(Mathf.Cos(s.Yaw), -Mathf.Sin(s.Yaw));
+			Vector2 sb = new Vector2(Mathf.Sin(s.Yaw), Mathf.Cos(s.Yaw));
+			if (ObbsIntersectan2D(centro, right, back, halfW, halfL, s2, sr, sb, 1.22f + margen, 0.69f + margen))
+				return true;
+		}
+
+		for (int i = 0; i < _estaciones.Count; i++)
+		{
+			var est = _estaciones[i];
+			Vector2 e2 = new Vector2(est.Centro.X, est.Centro.Z);
+			if (e2.DistanceSquaredTo(centro) > 625.0f) continue;
+			for (int c = 0; c < est.Columnas.Count; c++)
+			{
+				Vector3 cw = est.Centro + est.Rot * est.Columnas[c].LocalPos;
+				if (CirculoIntersectaObb2D(centro, right, back, halfW, halfL, new Vector2(cw.X, cw.Z), 0.34f + margen))
+					return true;
+			}
+			if (est.NodoTotem != null)
+			{
+				if (CirculoIntersectaObb2D(centro, right, back, halfW, halfL, new Vector2(est.PosTotem.X, est.PosTotem.Z), 0.90f + margen))
+					return true;
+			}
+		}
+
+		for (int i = 0; i < _postes.Count; i++)
+		{
+			var p = _postes[i];
+			if (p.Derribado) continue;
+			Vector2 p2 = new Vector2(p.Pos.X, p.Pos.Z);
+			if (p2.DistanceSquaredTo(centro) > 25.0f) continue;
+			if (CirculoIntersectaObb2D(centro, right, back, halfW, halfL, p2, 0.28f + margen))
+				return true;
+		}
+
+		for (int i = 0; i < _arboles.Count; i++)
+		{
+			var a = _arboles[i];
+			if (a.Destruido) continue;
+			Vector2 a2 = new Vector2(a.Pos.X, a.Pos.Z);
+			if (a2.DistanceSquaredTo(centro) > 36.0f) continue;
+			if (CirculoIntersectaObb2D(centro, right, back, halfW, halfL, a2, 0.48f + margen))
+				return true;
+		}
+
+		for (int i = 0; i < _semaforos.Count; i++)
+		{
+			var sm = _semaforos[i];
+			if (sm.Derribado) continue;
+			Vector2 s2 = new Vector2(sm.Pos.X, sm.Pos.Z);
+			if (s2.DistanceSquaredTo(centro) > 25.0f) continue;
+			if (CirculoIntersectaObb2D(centro, right, back, halfW, halfL, s2, 0.32f + margen))
+				return true;
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// Tanques de agua venezolanos (azules y negros) sobre techos y platabandas — 1 draw call visual + colisión destructible + gravedad al colapsar.
+	/// </summary>
+	private void ConstruirTanquesTecho(List<float[]> datos)
+	{
+		int count = datos.Count;
+		_tanquesTecho.Clear();
+		_mmTanquesTecho = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			UseColors = true,
+			Mesh = new CylinderMesh { TopRadius = 0.56f, BottomRadius = 0.62f, Height = 1.38f, RadialSegments = _esMovil ? 6 : 8, Rings = 1 },
+			InstanceCount = count
+		};
+		var mat = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.45f, Metallic = 0.08f };
+		Color azul = new Color(0.11f, 0.46f, 0.84f);
+		Color negro = new Color(0.14f, 0.15f, 0.17f);
+
+		var colBody = new StaticBody3D { Name = "ColisionTanquesTecho" };
+		colBody.SetMeta("is_tanques_techo_ambient", true);
+
+		for (int i = 0; i < count; i++)
+		{
+			var d = datos[i];
+			float sc = d.Length > 3 ? d[3] : 1.0f;
+			int colTipo = d.Length > 4 ? (int)d[4] : 0;
+			Color col = colTipo == 0 ? azul : negro;
+			Vector3 basePos = new Vector3(d[0], d[1], d[2]);
+			Vector3 pos = new Vector3(d[0], d[1] + 0.68f * sc, d[2]);
+			_mmTanquesTecho.SetInstanceTransform(i, new Transform3D(Basis.Identity.Scaled(Vector3.One * sc), pos));
+			_mmTanquesTecho.SetInstanceColor(i, col);
+
+			var colShape = new CollisionShape3D
+			{
+				Shape = new CylinderShape3D { Radius = 0.62f * sc, Height = 1.38f * sc },
+				Position = pos
+			};
+			colBody.AddChild(colShape);
+
+			_tanquesTecho.Add(new TanqueTechoEstado
+			{
+				Indice = i,
+				BasePos = basePos,
+				Pos = pos,
+				Escala = sc,
+				Color = col,
+				Hp = 28.0f,
+				ColTanque = colShape
+			});
+		}
+		AddChild(new MultiMeshInstance3D { Name = "Techos_TanquesAgua", Multimesh = _mmTanquesTecho, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 0.0f });
+		AddChild(colBody);
+	}
+
+	/// <summary>
+	/// Casetas técnicas y cuartos de ascensor sobre azoteas de edificios de 3+ pisos — 1 draw call visual + colisión destructible + colapso.
+	/// </summary>
+	private void ConstruirCasetasTecho(List<float[]> datos)
+	{
+		int count = datos.Count;
+		_casetasTecho.Clear();
+		_mmCasetasTecho = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			Mesh = new BoxMesh { Size = Vector3.One },
+			InstanceCount = count
+		};
+		var mat = new StandardMaterial3D { AlbedoColor = new Color(0.76f, 0.75f, 0.72f), Roughness = 0.90f };
+
+		var colBody = new StaticBody3D { Name = "ColisionCasetasTecho" };
+		colBody.SetMeta("is_casetas_techo_ambient", true);
+
+		for (int i = 0; i < count; i++)
+		{
+			var d = datos[i];
+			float sx = d.Length > 3 ? d[3] : 3.2f;
+			float sy = d.Length > 4 ? d[4] : 2.0f;
+			float sz = d.Length > 5 ? d[5] : 2.6f;
+			float yaw = d.Length > 6 ? d[6] : 0.0f;
+			Vector3 basePos = new Vector3(d[0], d[1], d[2]);
+			Vector3 pos = new Vector3(d[0], d[1] + sy * 0.5f, d[2]);
+			Basis rot = Basis.FromEuler(new Vector3(0, yaw, 0));
+			Basis b = rot.Scaled(new Vector3(sx, sy, sz));
+			_mmCasetasTecho.SetInstanceTransform(i, new Transform3D(b, pos));
+
+			var colShape = new CollisionShape3D
+			{
+				Shape = new BoxShape3D { Size = new Vector3(sx, sy, sz) },
+				Transform = new Transform3D(rot, pos)
+			};
+			colBody.AddChild(colShape);
+
+			_casetasTecho.Add(new CasetaTechoEstado
+			{
+				Indice = i,
+				BasePos = basePos,
+				Pos = pos,
+				Tam = new Vector3(sx, sy, sz),
+				Yaw = yaw,
+				Hp = 55.0f,
+				ColCaseta = colShape
+			});
+		}
+		AddChild(new MultiMeshInstance3D { Name = "Techos_CasetasAscensor", Multimesh = _mmCasetasTecho, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 0.0f });
+		AddChild(colBody);
+	}
+
+	/// <summary>
+	/// Tendido eléctrico aéreo conectado poste-a-poste (3 líneas en catenaria con doble cinta cruzada
+	/// combinadas en 1 solo ArrayMesh dinámico = 1 draw call). Al derribarse un poste, únicamente caen o bajan
+	/// los tramos conectados a ese poste sin afectar el resto de la cuadra.
+	/// </summary>
+	private void ConstruirTendidoElectrico(List<float[]> postes, List<int[]> cables)
+	{
+		_tramosCable.Clear();
+		foreach (var p in _postes)
+			p.TramosConectados = null;
+
+		const int vertsPorCinta = (CableSegs + 1) * 2;
+		const int vertsPorLinea = vertsPorCinta * 2;
+		const int vertsPorTramo = CableLineas * vertsPorLinea;
+		const int indicesPorCinta = CableSegs * 6;
+		const int indicesPorTramo = CableLineas * 2 * indicesPorCinta;
+
+		// 1. Filtrar tramos válidos y registrar adyacencia poste -> tramos
+		foreach (var edge in cables)
+		{
+			if (edge == null || edge.Length < 2) continue;
+			int ia = edge[0];
+			int ib = edge[1];
+			if (ia < 0 || ib < 0 || ia >= _postes.Count || ib >= _postes.Count || ia == ib) continue;
+
+			Vector3 aBase = _postes[ia].Pos;
+			Vector3 bBase = _postes[ib].Pos;
+			Vector2 dXZ = new Vector2(bBase.X - aBase.X, bBase.Z - aBase.Z);
+			float dist = dXZ.Length();
+			if (dist < 6.0f || dist > 56.0f) continue;
+
+			Vector2 perpXZ = new Vector2(-dXZ.Y, dXZ.X) / dist;
+			Vector3 sideDir = new Vector3(perpXZ.X, 0.0f, perpXZ.Y);
+			float sagNormal = Mathf.Clamp(dist * 0.015f, 0.30f, 0.65f);
+
+			int tramoIdx = _tramosCable.Count;
+			var tramo = new TramoCableEstado
+			{
+				PosteA = ia,
+				PosteB = ib,
+				SideDir = sideDir,
+				Dist = dist,
+				SagNormal = sagNormal,
+				VertBase = tramoIdx * vertsPorTramo
+			};
+			_tramosCable.Add(tramo);
+
+			_postes[ia].TramosConectados ??= new List<int>(3);
+			_postes[ia].TramosConectados.Add(tramoIdx);
+			_postes[ib].TramosConectados ??= new List<int>(3);
+			_postes[ib].TramosConectados.Add(tramoIdx);
+		}
+
+		TotalCablesElectricos = _tramosCable.Count;
+		if (_tramosCable.Count == 0) return;
+
+		// 2. Reservar buffers de vértices e índices de tamaño fijo (1 solo ArrayMesh)
+		_cableVerts = new Vector3[_tramosCable.Count * vertsPorTramo];
+		_cableIndices = new int[_tramosCable.Count * indicesPorTramo];
+
+		int idxCursor = 0;
+		for (int ti = 0; ti < _tramosCable.Count; ti++)
+		{
+			var tramo = _tramosCable[ti];
+			RecalcularTramoCable(tramo);
+
+			for (int linea = 0; linea < CableLineas; linea++)
+			{
+				int baseH = tramo.VertBase + linea * vertsPorLinea;
+				int baseV = baseH + vertsPorCinta;
+
+				for (int cinta = 0; cinta < 2; cinta++)
+				{
+					int vBase = cinta == 0 ? baseH : baseV;
+					for (int s = 0; s < CableSegs; s++)
+					{
+						int v0 = vBase + s * 2;
+						int v1 = v0 + 1;
+						int v2 = v0 + 2;
+						int v3 = v0 + 3;
+						_cableIndices[idxCursor++] = v0;
+						_cableIndices[idxCursor++] = v2;
+						_cableIndices[idxCursor++] = v3;
+						_cableIndices[idxCursor++] = v0;
+						_cableIndices[idxCursor++] = v3;
+						_cableIndices[idxCursor++] = v1;
+					}
+				}
+			}
+		}
+
+		_meshCables = new ArrayMesh();
+		RefrescarMallaCables();
+
+		var matCable = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.08f, 0.09f, 0.11f),
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled
+		};
+
+		_nodoCables = new MeshInstance3D
+		{
+			Name = "TendidoElectrico_1DrawCall",
+			Mesh = _meshCables,
+			MaterialOverride = matCable,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+		};
+		AddChild(_nodoCables);
+	}
+
+	/// <summary>
+	/// Semáforos reales y destructibles en cruces #15 (Calle Aragua / Av. Ramón Narváez / Av. David Concepción)
+	/// y #29 (Av. Bolívar / Av. Ramón Narváez, esquina Bomba de Gasolina), sincronizados con reloj real VET.
+	/// </summary>
+	private void ConstruirSemaforos(List<float[]> datos)
+	{
+		TotalSemaforos = datos.Count;
+		_semaforos.Clear();
+
+		_matSemRojoOn = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.14f, 0.10f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+		_matSemRojoOff = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.05f, 0.05f), Roughness = 0.6f };
+		_matSemAmbarOn = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.78f, 0.10f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+		_matSemAmbarOff = new StandardMaterial3D { AlbedoColor = new Color(0.26f, 0.18f, 0.04f), Roughness = 0.6f };
+		_matSemVerdeOn = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.96f, 0.36f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+		_matSemVerdeOff = new StandardMaterial3D { AlbedoColor = new Color(0.04f, 0.22f, 0.08f), Roughness = 0.6f };
+
+		var matPoste = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.27f, 0.30f), Metallic = 0.55f, Roughness = 0.45f };
+		var matCaja = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.72f, 0.10f), Roughness = 0.42f };
+		var matFondo = new StandardMaterial3D { AlbedoColor = new Color(0.08f, 0.09f, 0.10f), Roughness = 0.7f };
+
+		var meshPoste = new CylinderMesh { TopRadius = 0.10f, BottomRadius = 0.14f, Height = 6.2f, RadialSegments = 8, Rings = 1 };
+		var meshBrazo = new BoxMesh { Size = new Vector3(4.0f, 0.16f, 0.16f) };
+		var meshCajaMain = new BoxMesh { Size = new Vector3(0.46f, 1.18f, 0.34f) };
+		var meshFondo = new BoxMesh { Size = new Vector3(0.38f, 1.06f, 0.08f) };
+		var meshLente = new CylinderMesh { TopRadius = 0.125f, BottomRadius = 0.125f, Height = 0.08f, RadialSegments = 10, Rings = 1 };
+
+		var colBody = new StaticBody3D { Name = "ColisionSemaforos" };
+		colBody.SetMeta("is_semaforos_ambient", true);
+		var shapePoste = new CylinderShape3D { Radius = 0.22f, Height = 6.2f };
+		var shapeBrazo = new BoxShape3D { Size = new Vector3(4.0f, 0.36f, 0.36f) };
+
+		float visSem = _esMovil ? 115.0f : 0.0f;
+		for (int i = 0; i < datos.Count; i++)
+		{
+			var d = datos[i];
+			Vector3 pos = new Vector3(d[0], d[1], d[2]);
+			float yaw = d.Length > 3 ? d[3] : 0.0f;
+			int fase = d.Length > 4 ? (int)d[4] : 0;
+			int cruceId = d.Length > 5 ? (int)d[5] : 15;
+			Basis rot = Basis.FromEuler(new Vector3(0, yaw, 0));
+
+			var nodo = new Node3D
+			{
+				Name = $"Semaforo_Cruce{cruceId}_{i}",
+				Position = pos,
+				Rotation = new Vector3(0, yaw, 0)
+			};
+
+			nodo.AddChild(new MeshInstance3D { Mesh = meshPoste, Position = new Vector3(0, 3.1f, 0), MaterialOverride = matPoste, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visSem });
+			nodo.AddChild(new MeshInstance3D { Mesh = meshBrazo, Position = new Vector3(-1.9f, 5.75f, 0), MaterialOverride = matPoste, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visSem });
+
+			// Dos cabezales de semáforo: principal sobre la vía (brazo -3.1m) y auxiliar en el poste (3.65m altura)
+			var lentesR = new MeshInstance3D[2];
+			var lentesA = new MeshInstance3D[2];
+			var lentesV = new MeshInstance3D[2];
+			Vector3[] cabezalPos = { new Vector3(-3.15f, 5.55f, 0.10f), new Vector3(-0.35f, 3.65f, 0.16f) };
+
+			for (int cIdx = 0; cIdx < 2; cIdx++)
+			{
+				var cab = new Node3D { Position = cabezalPos[cIdx] };
+				cab.AddChild(new MeshInstance3D { Mesh = meshCajaMain, MaterialOverride = matCaja, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visSem });
+				cab.AddChild(new MeshInstance3D { Mesh = meshFondo, Position = new Vector3(0, 0, 0.15f), MaterialOverride = matFondo, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visSem });
+
+				lentesR[cIdx] = new MeshInstance3D
+				{
+					Mesh = meshLente,
+					Position = new Vector3(0, 0.34f, 0.18f),
+					Rotation = new Vector3(Mathf.DegToRad(90.0f), 0, 0),
+					MaterialOverride = _matSemRojoOff,
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+					VisibilityRangeEnd = visSem
+				};
+				lentesA[cIdx] = new MeshInstance3D
+				{
+					Mesh = meshLente,
+					Position = new Vector3(0, 0.0f, 0.18f),
+					Rotation = new Vector3(Mathf.DegToRad(90.0f), 0, 0),
+					MaterialOverride = _matSemAmbarOff,
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+					VisibilityRangeEnd = visSem
+				};
+				lentesV[cIdx] = new MeshInstance3D
+				{
+					Mesh = meshLente,
+					Position = new Vector3(0, -0.34f, 0.18f),
+					Rotation = new Vector3(Mathf.DegToRad(90.0f), 0, 0),
+					MaterialOverride = _matSemVerdeOff,
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+					VisibilityRangeEnd = visSem
+				};
+				cab.AddChild(lentesR[cIdx]);
+				cab.AddChild(lentesA[cIdx]);
+				cab.AddChild(lentesV[cIdx]);
+				nodo.AddChild(cab);
+			}
+
+			AddChild(nodo);
+
+			var colP = new CollisionShape3D { Shape = shapePoste, Position = pos + new Vector3(0, 3.1f, 0) };
+			var colB = new CollisionShape3D { Shape = shapeBrazo, Transform = new Transform3D(rot, pos + rot * new Vector3(-1.9f, 5.75f, 0)) };
+			colBody.AddChild(colP);
+			colBody.AddChild(colB);
+
+			_semaforos.Add(new SemaforoEstado
+			{
+				Indice = i,
+				Pos = pos,
+				Yaw = yaw,
+				Fase = fase,
+				CruceId = cruceId,
+				Hp = 52.0f,
+				Nodo = nodo,
+				LentesRojas = lentesR,
+				LentesAmbar = lentesA,
+				LentesVerdes = lentesV,
+				ColPoste = colP,
+				ColBrazo = colB
+			});
+		}
+
+		AddChild(colBody);
+		ActualizarSemaforos(1.0f);
+	}
+
+	private void ActualizarSemaforos(float dt)
+	{
+		if (_semaforos.Count == 0) return;
+		_acumSemaforos += dt;
+		if (_acumSemaforos < 0.25f) return;
+		_acumSemaforos = 0.0f;
+
+		// Ciclo determinístico sincronizado al reloj real VET de Maracay (UTC-4)
+		double vetSeg = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0) - 14400.0;
+		double segDia = vetSeg - Math.Floor(vetSeg / 86400.0) * 86400.0;
+		int horaVet = (int)(segDia / 3600.0);
+		bool modoNocturnoIntermitente = horaVet >= 0 && horaVet < 5;
+
+		int estadoFase0;
+		int estadoFase1;
+		if (modoNocturnoIntermitente)
+		{
+			bool blinkOn = ((int)segDia % 2) == 0;
+			estadoFase0 = blinkOn ? 1 : -2;
+			estadoFase1 = blinkOn ? 1 : -2;
+		}
+		else
+		{
+			double tCiclo = vetSeg - Math.Floor(vetSeg / 64.0) * 64.0;
+			// Fase 0: 0..27 Verde, 27..31 Ámbar, 31..64 Rojo
+			if (tCiclo < 27.0) estadoFase0 = 0;
+			else if (tCiclo < 31.0) estadoFase0 = 1;
+			else estadoFase0 = 2;
+
+			// Fase 1: 0..32 Rojo, 32..59 Verde, 59..63 Ámbar, 63..64 Rojo
+			if (tCiclo < 32.0) estadoFase1 = 2;
+			else if (tCiclo < 59.0) estadoFase1 = 0;
+			else if (tCiclo < 63.0) estadoFase1 = 1;
+			else estadoFase1 = 2;
+		}
+
+		foreach (var s in _semaforos)
+		{
+			if (s.Derribado) continue;
+			int nuevoEstado = (s.Fase == 0) ? estadoFase0 : estadoFase1;
+			if (s.EstadoActual == nuevoEstado) continue;
+			s.EstadoActual = nuevoEstado;
+
+			var mR = nuevoEstado == 2 ? _matSemRojoOn : _matSemRojoOff;
+			var mA = nuevoEstado == 1 ? _matSemAmbarOn : _matSemAmbarOff;
+			var mV = nuevoEstado == 0 ? _matSemVerdeOn : _matSemVerdeOff;
+			for (int k = 0; k < 2; k++)
+			{
+				if (s.LentesRojas != null && s.LentesRojas[k] != null) s.LentesRojas[k].MaterialOverride = mR;
+				if (s.LentesAmbar != null && s.LentesAmbar[k] != null) s.LentesAmbar[k].MaterialOverride = mA;
+				if (s.LentesVerdes != null && s.LentesVerdes[k] != null) s.LentesVerdes[k].MaterialOverride = mV;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Estación de Servicio / Bomba de Gasolina abierta en cruce #29 (Av. Bolívar x Av. Ramón Narváez):
+	/// techo metálico con columnas reales, letrero luminoso y 4 surtidores de combustible explosivos.
+	/// </summary>
+	private void ConstruirEstacionesServicio(List<Mundo.GasStationDto> estaciones)
+	{
+		_surtidores.Clear();
+		_estaciones.Clear();
+		_estacionesActivas.Clear();
+		_matsCanopyLuz.Clear();
+
+		var matTecho = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.92f, 0.90f), Roughness = 0.45f, Metallic = 0.20f };
+		var matFranjaRoja = new StandardMaterial3D { AlbedoColor = new Color(0.84f, 0.14f, 0.14f), Roughness = 0.38f };
+		var matColumna = new StandardMaterial3D { AlbedoColor = new Color(0.86f, 0.87f, 0.89f), Roughness = 0.48f, Metallic = 0.35f };
+		var matIsla = new StandardMaterial3D { AlbedoColor = new Color(0.46f, 0.47f, 0.48f), Roughness = 0.88f };
+		var matSurtidor = new StandardMaterial3D { AlbedoColor = new Color(0.86f, 0.16f, 0.15f), Roughness = 0.35f, Metallic = 0.25f };
+		var matPantalla = new StandardMaterial3D { AlbedoColor = new Color(0.10f, 0.13f, 0.16f), Roughness = 0.25f };
+		var matTapaCisterna = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.26f, 0.28f), Roughness = 0.58f, Metallic = 0.62f };
+		var matBordeAlerta = new StandardMaterial3D { AlbedoColor = new Color(0.95f, 0.72f, 0.10f), Roughness = 0.52f };
+		var matPanelLuz = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.76f, 0.78f, 0.80f),
+			EmissionEnabled = false,
+			Emission = new Color(1.0f, 0.96f, 0.84f),
+			EmissionEnergyMultiplier = 2.4f
+		};
+		_matsCanopyLuz.Add(matPanelLuz);
+
+		var colEstructuras = new StaticBody3D { Name = "ColisionEstacionServicio" };
+		colEstructuras.SetMeta("is_estructura_gasolinera", true);
+		var colSurtidores = new StaticBody3D { Name = "ColisionSurtidoresGasolina" };
+		colSurtidores.SetMeta("is_surtidor_gasolina", true);
+
+		int surfIdx = 0;
+		foreach (var gs in estaciones)
+		{
+			if (gs?.Pos == null || gs.Pos.Length < 3) continue;
+			Vector3 pos = new Vector3(gs.Pos[0], gs.Pos[1], gs.Pos[2]);
+			float yaw = gs.Yaw;
+			float largo = gs.Length > 8.0f ? gs.Length : 24.0f;
+			float ancho = gs.Width > 3.0f ? gs.Width : 8.6f;
+			float alto = gs.Height > 3.0f ? gs.Height : 5.4f;
+			Basis rot = Basis.FromEuler(new Vector3(0, yaw, 0));
+
+			var nodoGs = new Node3D
+			{
+				Name = "EstacionServicio_Coromoto29",
+				Position = pos,
+				Rotation = new Vector3(0, yaw, 0)
+			};
+
+			var estEstado = new EstacionServicioEstado
+			{
+				Centro = pos,
+				Yaw = yaw,
+				Rot = rot,
+				Largo = largo,
+				Ancho = ancho,
+				Alto = alto,
+				NodoRaiz = nodoGs
+			};
+
+			// Techo canopy dividido en 2 mitades pre-fracturadas (idéntico visualmente, pero se parte y colapsa en V al explotar)
+			float mitadL = largo * 0.5f;
+			var meshTechoMitad = new BoxMesh { Size = new Vector3(mitadL, 0.65f, ancho) };
+			var meshFranjaMitad = new BoxMesh { Size = new Vector3(mitadL + 0.08f, 0.38f, ancho + 0.16f) };
+			var meshLuzMitad = new BoxMesh { Size = new Vector3(mitadL - 0.7f, 0.06f, ancho - 1.4f) };
+
+			float visGs = _esMovil ? 155.0f : 0.0f;
+			Node3D CrearMitadCanopy(string nombre, float offsetX)
+			{
+				var nMitad = new Node3D { Name = nombre, Position = new Vector3(offsetX, alto, 0.0f) };
+				nMitad.AddChild(new MeshInstance3D { Name = "LosaTecho", Mesh = meshTechoMitad, Position = Vector3.Zero, MaterialOverride = matTecho, VisibilityRangeEnd = visGs });
+				nMitad.AddChild(new MeshInstance3D { Name = "FranjaRoja", Mesh = meshFranjaMitad, Position = new Vector3(0.0f, -0.38f, 0.0f), MaterialOverride = matFranjaRoja, VisibilityRangeEnd = visGs });
+				nMitad.AddChild(new MeshInstance3D { Name = "PanelLuz", Mesh = meshLuzMitad, Position = new Vector3(0.0f, -0.56f, 0.0f), MaterialOverride = matPanelLuz, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visGs });
+				nodoGs.AddChild(nMitad);
+				return nMitad;
+			}
+
+			estEstado.CanopyMitadIzq = CrearMitadCanopy("CanopyMitadIzq", -mitadL * 0.5f);
+			estEstado.CanopyMitadDer = CrearMitadCanopy("CanopyMitadDer", mitadL * 0.5f);
+
+			// Colisión de techo canopy (se desactiva al volar la estructura)
+			var colCanopy = new CollisionShape3D
+			{
+				Shape = new BoxShape3D { Size = new Vector3(largo, 0.95f, ancho) },
+				Transform = new Transform3D(rot, pos + rot * new Vector3(0, alto - 0.1f, 0))
+			};
+			colEstructuras.AddChild(colCanopy);
+			estEstado.ColCanopy = colCanopy;
+
+			// 2 bocas de registro de los tanques subterráneos de combustible en la pista (referencia visual realista)
+			var meshTapa = new CylinderMesh { TopRadius = 0.58f, BottomRadius = 0.62f, Height = 0.06f, RadialSegments = 10, Rings = 1 };
+			var meshAro = new CylinderMesh { TopRadius = 0.72f, BottomRadius = 0.74f, Height = 0.03f, RadialSegments = 10, Rings = 1 };
+			foreach (float lx in new[] { -largo * 0.16f, largo * 0.16f })
+			{
+				Vector3 localBoca = new Vector3(lx, 0.04f, ancho * 0.24f);
+				nodoGs.AddChild(new MeshInstance3D { Mesh = meshAro, Position = localBoca, MaterialOverride = matBordeAlerta, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visGs });
+				nodoGs.AddChild(new MeshInstance3D { Mesh = meshTapa, Position = localBoca + Vector3.Up * 0.02f, MaterialOverride = matTapaCisterna, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visGs });
+				estEstado.PosBocasCisterna.Add(pos + rot * localBoca);
+			}
+
+			// 4 columnas metálicas espaciadas (paso vehicular 100% abierto por debajo; se quiebran al detonar)
+			float colH = alto - 0.4f;
+			var meshCol = new CylinderMesh { TopRadius = 0.24f, BottomRadius = 0.28f, Height = colH, RadialSegments = 10, Rings = 1 };
+			var shapeCol = new CylinderShape3D { Radius = 0.30f, Height = colH };
+			foreach (float cxOff in new[] { -largo * 0.32f, largo * 0.32f })
+			{
+				foreach (float czOff in new[] { -ancho * 0.36f, ancho * 0.36f })
+				{
+					Vector3 localP = new Vector3(cxOff, colH * 0.5f, czOff);
+					var mCol = new MeshInstance3D { Mesh = meshCol, Position = localP, MaterialOverride = matColumna, VisibilityRangeEnd = visGs };
+					nodoGs.AddChild(mCol);
+					var cCol = new CollisionShape3D { Shape = shapeCol, Transform = new Transform3D(rot, pos + rot * localP) };
+					colEstructuras.AddChild(cCol);
+					estEstado.Columnas.Add(new ColumnaEstacion { Mesh = mCol, Col = cCol, LocalPos = localP });
+				}
+			}
+
+			// Tótem monolito de precios en esquina hacia cruce #29 (se derriba y calcina en la explosión)
+			if (gs.SignPos != null && gs.SignPos.Length >= 3)
+			{
+				Vector3 sPos = new Vector3(gs.SignPos[0], gs.SignPos[1], gs.SignPos[2]);
+				var totem = new Node3D { Name = "Totem_Gasolinera", Position = sPos, Rotation = new Vector3(0, yaw - 0.4f, 0) };
+				totem.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.5f, 4.6f, 0.42f) }, Position = new Vector3(0, 2.3f, 0), MaterialOverride = matFranjaRoja, VisibilityRangeEnd = visGs });
+				totem.AddChild(new Label3D
+				{
+					Text = "E/S LA COROMOTO\nGASOLINA",
+					Position = new Vector3(0, 3.6f, 0.24f),
+					PixelSize = 0.012f,
+					FontSize = 36,
+					OutlineSize = 6,
+					Modulate = new Color(1.0f, 0.96f, 0.72f),
+					Billboard = BaseMaterial3D.BillboardModeEnum.Disabled,
+					VisibilityRangeEnd = _esMovil ? 85.0f : 220.0f
+				});
+				AddChild(totem);
+				var colTot = new CollisionShape3D
+				{
+					Shape = new BoxShape3D { Size = new Vector3(1.55f, 4.6f, 0.46f) },
+					Transform = new Transform3D(Basis.FromEuler(new Vector3(0, yaw - 0.4f, 0)), sPos + new Vector3(0, 2.3f, 0))
+				};
+				colEstructuras.AddChild(colTot);
+				estEstado.NodoTotem = totem;
+				estEstado.ColTotem = colTot;
+				estEstado.PosTotem = sPos;
+			}
+
+			AddChild(nodoGs);
+			_estaciones.Add(estEstado);
+
+			// 4 surtidores explosivos sobre sus islas de concreto (conectados a los tanques subterráneos)
+			if (gs.Pumps != null)
+			{
+				var meshIsla = new BoxMesh { Size = new Vector3(2.4f, 0.24f, 1.35f) };
+				var meshBomba = new BoxMesh { Size = new Vector3(0.95f, 1.55f, 0.62f) };
+				var meshDisp = new BoxMesh { Size = new Vector3(0.76f, 0.56f, 0.66f) };
+				var shapeIsla = new BoxShape3D { Size = new Vector3(2.44f, 0.30f, 1.38f) };
+				var shapeBomba = new BoxShape3D { Size = new Vector3(1.10f, 1.75f, 0.75f) };
+
+				foreach (var pm in gs.Pumps)
+				{
+					if (pm == null || pm.Length < 3) continue;
+					Vector3 pPos = new Vector3(pm[0], pm[1], pm[2]);
+					float pYaw = pm.Length > 3 ? pm[3] : yaw;
+					Basis pRot = Basis.FromEuler(new Vector3(0, pYaw, 0));
+
+					var nPump = new Node3D { Name = $"SurtidorGasolina_{surfIdx}", Position = pPos, Rotation = new Vector3(0, pYaw, 0) };
+					var mIsla = new MeshInstance3D { Mesh = meshIsla, Position = new Vector3(0, 0.12f, 0), MaterialOverride = matIsla, VisibilityRangeEnd = visGs };
+					nPump.AddChild(mIsla);
+					var mCuerpo = new MeshInstance3D { Mesh = meshBomba, Position = new Vector3(0, 1.00f, 0), MaterialOverride = matSurtidor, VisibilityRangeEnd = visGs };
+					nPump.AddChild(mCuerpo);
+					var mDisp = new MeshInstance3D { Mesh = meshDisp, Position = new Vector3(0, 1.25f, 0), MaterialOverride = matPantalla, VisibilityRangeEnd = visGs };
+					nPump.AddChild(mDisp);
+					AddChild(nPump);
+
+					var colIsla = new CollisionShape3D { Shape = shapeIsla, Transform = new Transform3D(pRot, pPos + new Vector3(0, 0.15f, 0)) };
+					colEstructuras.AddChild(colIsla);
+					var colP = new CollisionShape3D { Shape = shapeBomba, Transform = new Transform3D(pRot, pPos + new Vector3(0, 0.95f, 0)) };
+					colSurtidores.AddChild(colP);
+
+					var surt = new SurtidorEstado
+					{
+						Indice = surfIdx,
+						Pos = pPos,
+						Yaw = pYaw,
+						Hp = 36.0f,
+						NodoVisual = nPump,
+						CuerpoMesh = mCuerpo,
+						PantallaMesh = mDisp,
+						IslaMesh = mIsla,
+						ColSurtidor = colP,
+						Estacion = estEstado
+					};
+					_surtidores.Add(surt);
+					estEstado.Surtidores.Add(surt);
+					surfIdx++;
+				}
+			}
+		}
+
+		TotalSurtidores = _surtidores.Count;
+		AddChild(colEstructuras);
+		AddChild(colSurtidores);
+	}
+}

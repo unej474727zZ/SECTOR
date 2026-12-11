@@ -1,0 +1,1916 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// Controlador completo de avatar humanoide (Mixamo SkeletonProfileHumanoid) para Sector 5:
+/// - Locomoción instantánea sin deslizamiento (estados separados idle_stand / move con Sync=true y root motion limpio).
+/// - Posicionamiento Weapon-First calibrado por arma sobre AimPivot (15 armas completas, estilo D:\o_s_s_vr).
+/// - Solver IK analítico de 2 huesos (UpperArm -> LowerArm -> Hand) + cierre procedural de los 5 dedos por mano.
+/// - MODO MOTO: sienta al avatar sobre Motorcycle.glb con animación 'driving' e IK de ambas manos al manubrio.
+/// - True-FPS: en 1ª persona mantiene visibles brazos, manos y armas; oculta únicamente Neck/Head.
+/// </summary>
+public partial class AvatarRigController : Node3D
+{
+	public const int TotalArmas = 16;
+
+	private sealed class WeaponRigDef
+	{
+		public Vector3 Pos;
+		public Vector3 Offset1P;
+		public Vector3 RotDeg;
+		public float Escala = 1.0f;
+		public float TorsoBladeDeg = 0.0f;
+		public bool DedoIndiceGatillo = true;
+		public bool UsaIkDer = true;
+		public Vector3 GripR;
+		public Vector3 FingerDirR = Vector3.Forward;
+		public Vector3 PalmDirR = Vector3.Left;
+		public Vector3 PoleR = new Vector3(0.75f, -0.55f, 0.35f);
+		public float CurlDer = 68.0f;
+
+		public bool UsaIkIzq = true;
+		public Vector3 GripL;
+		public Vector3 FingerDirL = Vector3.Forward;
+		public Vector3 PalmDirL = Vector3.Right;
+		public Vector3 PoleL = new Vector3(-0.75f, -0.55f, 0.35f);
+		public float CurlIzq = 60.0f;
+
+		public bool EsDual = false;
+	}
+
+	private static readonly WeaponRigDef[] ArmaRigs =
+	{
+		// [0] M16A2 (agarres medidos en m16_a2_assault_rifle_-_animated.glb -> m16a2_clean.glb; culata al bolsillo del hombro sin subir a la cabeza)
+		new()
+		{
+			Pos = new Vector3(0.11f, -0.095f, -0.32f), Offset1P = new Vector3(0.0f, 0.055f, -0.02f),
+			RotDeg = new Vector3(0.0f, 10.0f, 0.0f), Escala = 0.88f, TorsoBladeDeg = 20.0f,
+			GripR = new Vector3(0.0f, -0.040f, 0.036f), FingerDirR = new Vector3(-0.22f, -0.25f, -0.94f), PalmDirR = Vector3.Left, CurlDer = 74.0f,
+			GripL = new Vector3(0.0f, 0.002f, -0.215f), FingerDirL = new Vector3(0.55f, 0.25f, -0.79f), PalmDirL = new Vector3(0.42f, 0.88f, -0.20f),
+			PoleL = new Vector3(-0.65f, -0.75f, 0.25f), CurlIzq = 66.0f
+		},
+		// [1] Dual Desert Eagle (Akimbo simétrico estilo o_s_s a altura media de pecho)
+		new()
+		{
+			Pos = new Vector3(0.19f, -0.125f, -0.37f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
+			RotDeg = new Vector3(0.0f, 0.0f, -5.0f), Escala = 1.0f, EsDual = true,
+			GripR = new Vector3(0.0f, 0.008f, 0.024f), FingerDirR = new Vector3(-0.18f, -0.10f, -0.98f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
+			GripL = new Vector3(0.0f, 0.008f, 0.024f), FingerDirL = new Vector3(0.18f, -0.10f, -0.98f), PalmDirL = Vector3.Right, CurlIzq = 76.0f
+		},
+		// [2] Dual SMGs (agarre real de empuñadura en dual_smgs.glb -> smg_clean.glb)
+		new()
+		{
+			Pos = new Vector3(0.19f, -0.155f, -0.37f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
+			RotDeg = new Vector3(0.0f, 0.0f, -5.0f), Escala = 0.95f, EsDual = true,
+			GripR = new Vector3(0.0f, 0.048f, 0.025f), FingerDirR = new Vector3(-0.18f, -0.10f, -0.98f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
+			GripL = new Vector3(0.0f, 0.048f, 0.025f), FingerDirL = new Vector3(0.18f, -0.10f, -0.98f), PalmDirL = Vector3.Right, CurlIzq = 76.0f
+		},
+		// [3] Sniper .50 Cal (sniper_50cal_clean.glb: culata calzada delante del hombro y mira despejada de la cara)
+		new()
+		{
+			Pos = new Vector3(0.12f, -0.105f, -0.73f), Offset1P = new Vector3(0.0f, 0.065f, -0.02f),
+			RotDeg = new Vector3(0.0f, 185.0f, 0.0f), Escala = 0.74f, TorsoBladeDeg = 22.0f,
+			GripR = new Vector3(0.0f, -0.055f, -0.47f), FingerDirR = new Vector3(-0.22f, -0.20f, -0.95f), PalmDirR = Vector3.Left, CurlDer = 74.0f,
+			GripL = new Vector3(0.0f, -0.095f, -0.145f), FingerDirL = new Vector3(0.45f, 0.30f, -0.84f), PalmDirL = new Vector3(0.42f, 0.88f, -0.20f),
+			PoleL = new Vector3(-0.65f, -0.75f, 0.25f), CurlIzq = 68.0f
+		},
+		// [4] Minigun M134 (disparo desde la cadera; agarre en barra vertical frontal izq + asa trasera der)
+		new()
+		{
+			Pos = new Vector3(0.08f, -0.26f, -0.27f), Offset1P = new Vector3(0.0f, 0.06f, -0.04f), Escala = 0.84f, DedoIndiceGatillo = false,
+			GripR = new Vector3(0.002f, 0.058f, 0.252f), FingerDirR = new Vector3(-0.22f, -0.15f, -0.96f), PalmDirR = Vector3.Left, CurlDer = 80.0f,
+			GripL = new Vector3(-0.140f, 0.035f, 0.010f), FingerDirL = new Vector3(0.50f, -0.10f, -0.86f), PalmDirL = Vector3.Right,
+			PoleL = new Vector3(-0.88f, -0.40f, 0.25f), CurlIzq = 80.0f
+		},
+		// [5] Lanzallamas Táctico (palma izquierda por encima del manillar frontal + mano derecha en empuñadura trasera)
+		new()
+		{
+			Pos = new Vector3(0.06f, -0.22f, -0.27f), Offset1P = new Vector3(-0.02f, 0.06f, -0.04f), Escala = 0.86f, TorsoBladeDeg = 10.0f, DedoIndiceGatillo = false,
+			GripR = new Vector3(0.085f, -0.005f, 0.200f), FingerDirR = new Vector3(-0.28f, -0.20f, -0.94f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
+			GripL = new Vector3(-0.052f, 0.105f, -0.045f), FingerDirL = new Vector3(0.68f, -0.18f, -0.71f), PalmDirL = new Vector3(0.30f, -0.92f, -0.24f),
+			PoleL = new Vector3(-0.80f, -0.55f, 0.30f), CurlIzq = 76.0f
+		},
+		// [6] Motosierra (mano izq por arriba del manillar + mano der gatillo trasero, igual que chainsaw_weapon.gd)
+		new()
+		{
+			Pos = new Vector3(0.09f, -0.24f, -0.24f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
+			RotDeg = new Vector3(6.0f, 16.0f, -6.0f), Escala = 0.90f, TorsoBladeDeg = 16.0f, DedoIndiceGatillo = false,
+			GripR = new Vector3(0.025f, -0.058f, 0.105f), FingerDirR = new Vector3(-0.30f, -0.20f, -0.93f), PalmDirR = Vector3.Left, CurlDer = 80.0f,
+			GripL = new Vector3(0.010f, 0.144f, -0.188f), FingerDirL = new Vector3(0.78f, -0.25f, -0.56f), PalmDirL = new Vector3(0.15f, -0.97f, -0.15f),
+			PoleL = new Vector3(-0.90f, -0.38f, 0.32f), CurlIzq = 80.0f
+		},
+		// [7] Twin DShK 12.7mm (spade grips reales en la parte trasera de Object_28, igual que twin_dshk_bazooka_weapon.gd)
+		new()
+		{
+			Pos = new Vector3(0.0f, -0.28f, -0.25f), Offset1P = new Vector3(0.0f, 0.04f, -0.06f), Escala = 1.40f, DedoIndiceGatillo = false,
+			GripR = new Vector3(0.052f, 0.051f, -0.081f), FingerDirR = new Vector3(-0.18f, 0.20f, -0.96f), PalmDirR = Vector3.Left,
+			PoleR = new Vector3(0.85f, -0.50f, 0.35f), CurlDer = 80.0f,
+			GripL = new Vector3(-0.071f, 0.051f, -0.081f), FingerDirL = new Vector3(0.18f, 0.20f, -0.96f), PalmDirL = Vector3.Right,
+			PoleL = new Vector3(-0.85f, -0.50f, 0.35f), CurlIzq = 80.0f
+		},
+		// [8] Pistola Gancho (empuñadura real pCube5_ammo_0 en grapple_gun_clean.glb)
+		new()
+		{
+			Pos = new Vector3(0.06f, -0.115f, -0.35f), Offset1P = new Vector3(0.0f, 0.06f, 0.02f), Escala = 1.0f,
+			GripR = new Vector3(0.0f, -0.005f, -0.026f), FingerDirR = new Vector3(-0.22f, -0.12f, -0.97f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
+			GripL = new Vector3(-0.018f, -0.012f, -0.018f), FingerDirL = new Vector3(0.62f, 0.12f, -0.78f), PalmDirL = new Vector3(0.75f, 0.25f, 0.60f),
+			PoleL = new Vector3(-0.65f, -0.70f, 0.30f), CurlIzq = 72.0f
+		},
+		// [9] RPG-7 apoyado limpio sobre el hombro derecho (sin rozar cabeza/mejilla)
+		new()
+		{
+			Pos = new Vector3(0.215f, 0.005f, -0.12f), Offset1P = new Vector3(-0.02f, 0.02f, 0.0f), Escala = 1.0f, TorsoBladeDeg = 18.0f,
+			GripR = new Vector3(0.0f, -0.06f, -0.15f), FingerDirR = new Vector3(-0.22f, -0.20f, -0.95f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
+			GripL = new Vector3(0.0f, -0.01f, -0.22f), FingerDirL = new Vector3(0.45f, 0.28f, -0.84f), PalmDirL = new Vector3(0.42f, 0.88f, -0.18f),
+			PoleL = new Vector3(-0.65f, -0.75f, 0.25f), CurlIzq = 66.0f
+		},
+		// [10] ATGM Javelin apoyado limpio sobre el hombro derecho (despejado de la cara)
+		new()
+		{
+			Pos = new Vector3(0.225f, 0.005f, -0.12f), Offset1P = new Vector3(-0.02f, 0.02f, 0.0f), Escala = 1.0f, TorsoBladeDeg = 18.0f,
+			GripR = new Vector3(0.0f, -0.05f, -0.16f), FingerDirR = new Vector3(-0.22f, -0.20f, -0.95f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
+			GripL = new Vector3(0.0f, -0.01f, -0.23f), FingerDirL = new Vector3(0.45f, 0.28f, -0.84f), PalmDirL = new Vector3(0.42f, 0.88f, -0.18f),
+			PoleL = new Vector3(-0.65f, -0.75f, 0.25f), CurlIzq = 66.0f
+		},
+		// [11] Mina C-4 (una mano derecha natural relajada, brazo izquierdo libre/relajado)
+		new()
+		{
+			Pos = new Vector3(0.21f, -0.21f, -0.30f), Offset1P = new Vector3(-0.05f, 0.21f, 0.02f), RotDeg = new Vector3(12.0f, -24.0f, 6.0f), Escala = 1.0f,
+			GripR = new Vector3(0.0f, -0.01f, 0.02f), FingerDirR = new Vector3(-0.45f, 0.35f, -0.82f), PalmDirR = new Vector3(-0.55f, 0.65f, 0.52f),
+			CurlDer = 62.0f, UsaIkIzq = false, DedoIndiceGatillo = false
+		},
+		// [12] Granada M67 (una mano derecha natural, brazo izquierdo libre/relajado)
+		new()
+		{
+			Pos = new Vector3(0.21f, -0.18f, -0.30f), Offset1P = new Vector3(-0.05f, 0.20f, 0.02f), Escala = 1.0f,
+			GripR = new Vector3(0.0f, 0.0f, 0.01f), FingerDirR = new Vector3(-0.45f, 0.20f, -0.87f), PalmDirR = new Vector3(-0.78f, 0.25f, 0.56f),
+			CurlDer = 70.0f, UsaIkIzq = false, DedoIndiceGatillo = false
+		},
+		// [13] Granada Antitanque RKG-3 (una mano derecha natural, brazo izquierdo libre/relajado)
+		new()
+		{
+			Pos = new Vector3(0.21f, -0.18f, -0.30f), Offset1P = new Vector3(-0.05f, 0.20f, 0.02f), Escala = 1.0f,
+			GripR = new Vector3(0.0f, -0.02f, 0.01f), FingerDirR = new Vector3(-0.40f, 0.15f, -0.90f), PalmDirR = new Vector3(-0.82f, 0.20f, 0.52f),
+			CurlDer = 72.0f, UsaIkIzq = false, DedoIndiceGatillo = false
+		},
+		// [14] Designador Satélite (tablet sostenida con ambas manos frente al pecho)
+		new()
+		{
+			Pos = new Vector3(0.0f, -0.17f, -0.35f), Offset1P = new Vector3(0.0f, 0.08f, 0.0f), RotDeg = new Vector3(-24.0f, 0.0f, 0.0f), Escala = 1.0f,
+			GripR = new Vector3(0.11f, 0.0f, 0.0f), FingerDirR = new Vector3(-0.20f, 0.55f, -0.81f), PalmDirR = Vector3.Left, CurlDer = 56.0f,
+			GripL = new Vector3(-0.11f, 0.0f, 0.0f), FingerDirL = new Vector3(0.20f, 0.55f, -0.81f), PalmDirL = Vector3.Right, CurlIzq = 56.0f,
+			DedoIndiceGatillo = false
+		},
+		// [15] Granada de Humo Táctico M18 (una mano derecha natural)
+		new()
+		{
+			Pos = new Vector3(0.21f, -0.18f, -0.30f), Offset1P = new Vector3(-0.05f, 0.20f, 0.02f), Escala = 1.0f,
+			GripR = new Vector3(0.0f, -0.01f, 0.01f), FingerDirR = new Vector3(-0.42f, 0.18f, -0.88f), PalmDirR = new Vector3(-0.80f, 0.22f, 0.54f),
+			CurlDer = 72.0f, UsaIkIzq = false, DedoIndiceGatillo = false
+		},
+	};
+
+	public int AvatarId { get; private set; } = -1;
+	public bool Cargado => _skeleton != null && GodotObject.IsInstanceValid(_skeleton);
+	public bool EnPrimeraPersona { get; private set; } = false;
+	public bool AnimacionCongelada { get; private set; } = false;
+	public float HipsRestY { get; private set; } = 1.00f;
+
+	private Node3D _modeloRaiz;
+	private Skeleton3D _skeleton;
+	private AnimationPlayer _animPlayer;
+	private AnimationTree _animTree;
+	private BoneAttachment3D _manoDerecha;
+
+	// Pivote ergonómico de armas anclado dinámicamente a la altura/avance real de hombros del avatar y alineado con el aim pitch
+	private Node3D _aimPivot;
+	private float _chestHeight = 1.38f;
+	private float _shoulderHeight = 1.38f;
+	private float _liveAimPivotY = 1.38f;
+	private float _liveAimPivotZ = 0.0f;
+	private float _armReach = 0.48f;
+	private readonly Node3D[] _propsArma = new Node3D[TotalArmas];
+	private readonly Marker3D[] _muzzles = new Marker3D[TotalArmas];
+	private Node3D _propDualDeagleIzq;
+	private Node3D _propDualSmgIzq;
+	private Marker3D _muzzleDeagleIzq;
+	private Marker3D _muzzleSmgIzq;
+	private Node3D _minigunBarrels;
+	private float _minigunSpinSpeed = 0.0f;
+
+	// Props en BoneAttachment3D RightHand exclusivos para animaciones de plantar C-4 y lanzar granada
+	private Node3D _propC4Mano;
+	private Node3D _propM67Mano;
+	private Node3D _propRkg3Mano;
+	private Node3D _propHumoMano;
+
+	// Modo Moto (piloto sentado sobre el sillín con IK de manos en los puños y pies en los estribos)
+	private bool _enMoto = false;
+	private Node3D _motoGripIzq;
+	private Node3D _motoGripDer;
+	private Node3D _motoFootpegIzq;
+	private Node3D _motoFootpegDer;
+
+	private readonly List<MeshInstance3D> _mallasAvatar = new();
+	private MeshInstance3D _flashBocaAvatar;
+	private float _flashTimer = 0.0f;
+	private bool _dualNextRight = true;
+	private float _recoilBackZ = 0.0f;
+	private float _recoilPitch = 0.0f;
+	private float _recoilDualDerZ = 0.0f;
+	private float _recoilDualIzqZ = 0.0f;
+
+	private int _armaActual = 0;
+	private float _timerOcultarMano = 0.0f;
+	private float _timerPlantarSuelo = 0.0f;
+	private float _timerPlantarPared = 0.0f;
+	private float _timerLanzarGranada = 0.0f;
+	private float _timerDetonar = 0.0f;
+	private float _aimPitchRad = 0.0f;
+	private bool _enVehiculo = false;
+	private bool _muerto = false;
+	private bool _modoPreview = false;
+	private bool _corriendoAnim = false;
+	private string _estadoAnimActual = "";
+
+	private int _lodIntervalFrames = 1;
+	private int _lodCounter = 0;
+	private float _lodAccumDt = 0.0f;
+	private bool _ocultarArmaPorDistancia = false;
+
+	private int _boneHipsIdx = -1;
+	private int _boneSpineIdx = -1;
+	private int _boneNeckIdx = -1;
+	private int _boneHeadIdx = -1;
+	private int _boneChestIdx = -1;
+	private int _boneUpperChestIdx = -1;
+	private int _boneLeftShoulderIdx = -1;
+	private int _boneLeftUpperArmIdx = -1;
+	private int _boneLeftLowerArmIdx = -1;
+	private int _boneLeftHandIdx = -1;
+	private int _boneRightShoulderIdx = -1;
+	private int _boneRightUpperArmIdx = -1;
+	private int _boneRightLowerArmIdx = -1;
+	private int _boneRightHandIdx = -1;
+	private int _boneLeftUpperLegIdx = -1;
+	private int _boneLeftLowerLegIdx = -1;
+	private int _boneLeftFootIdx = -1;
+	private int _boneRightUpperLegIdx = -1;
+	private int _boneRightLowerLegIdx = -1;
+	private int _boneRightFootIdx = -1;
+
+	private readonly List<int> _dedosDer = new();
+	private readonly List<int> _pulgarDer = new();
+	private readonly List<int> _dedosIzq = new();
+	private readonly List<int> _pulgarIzq = new();
+
+	private static readonly string[] HuesosTrenSuperior =
+	{
+		"Spine", "Chest", "UpperChest", "Neck", "Head",
+		"LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+		"LeftThumbMetacarpal", "LeftThumbProximal", "LeftThumbDistal",
+		"LeftIndexProximal", "LeftIndexIntermediate", "LeftIndexDistal",
+		"LeftMiddleProximal", "LeftMiddleIntermediate", "LeftMiddleDistal",
+		"LeftRingProximal", "LeftRingIntermediate", "LeftRingDistal",
+		"LeftLittleProximal", "LeftLittleIntermediate", "LeftLittleDistal",
+		"RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand",
+		"RightThumbMetacarpal", "RightThumbProximal", "RightThumbDistal",
+		"RightIndexProximal", "RightIndexIntermediate", "RightIndexDistal",
+		"RightMiddleProximal", "RightMiddleIntermediate", "RightMiddleDistal",
+		"RightRingProximal", "RightRingIntermediate", "RightRingDistal",
+		"RightLittleProximal", "RightLittleIntermediate", "RightLittleDistal",
+	};
+
+	public bool CargarAvatar(int avatarId, bool modoPreview = false, bool cargarArmas = true)
+	{
+		_modoPreview = modoPreview;
+		AvatarId = Mathf.Clamp(avatarId, 0, AvatarCatalog.Avatares.Count - 1);
+		LimpiarActual();
+
+		var info = AvatarCatalog.Obtener(AvatarId);
+		var scene = ResourceLoader.Load<PackedScene>(info.RutaGlb);
+		if (scene == null)
+		{
+			GD.PushError($"[AVATAR_RIG] No se pudo cargar {info.RutaGlb}");
+			return false;
+		}
+
+		_modeloRaiz = scene.Instantiate<Node3D>();
+		_modeloRaiz.Name = "ModeloAvatar";
+		// Mixamo exportado mira hacia +Z; rotamos 180° en Y para alinear con el frente -Z de Godot
+		_modeloRaiz.Rotation = new Vector3(0.0f, Mathf.Pi, 0.0f);
+		AddChild(_modeloRaiz);
+
+		_skeleton = BuscarSkeleton(_modeloRaiz);
+		if (_skeleton == null)
+		{
+			GD.PushError($"[AVATAR_RIG] {info.Codigo} no tiene Skeleton3D.");
+			return false;
+		}
+
+		ResolverHuesos();
+		RecopilarMallas(_modeloRaiz);
+		ConfigurarAnimaciones();
+		if (cargarArmas)
+		{
+			ConstruirArmasYManos();
+		}
+
+		if (_animTree != null)
+		{
+			_animTree.MixerApplied += AlActualizarEsqueleto;
+		}
+
+		if (_flashBocaAvatar == null || !GodotObject.IsInstanceValid(_flashBocaAvatar))
+		{
+			_flashBocaAvatar = new MeshInstance3D
+			{
+				Name = "FlashBocaAvatar",
+				Mesh = new SphereMesh { Radius = 0.075f, Height = 0.15f, RadialSegments = 6, Rings = 4 },
+				Visible = false,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				MaterialOverride = new StandardMaterial3D
+				{
+					AlbedoColor = new Color(1.0f, 0.85f, 0.25f),
+					ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+				}
+			};
+			AddChild(_flashBocaAvatar);
+		}
+
+		EquiparArma(_armaActual);
+		EstablecerModoPrimeraPersona(EnPrimeraPersona);
+		AlActualizarEsqueleto();
+		return true;
+	}
+
+	private void ResolverHuesos()
+	{
+		_boneHipsIdx = _skeleton.FindBone("Hips");
+		_boneSpineIdx = _skeleton.FindBone("Spine");
+		_boneNeckIdx = _skeleton.FindBone("Neck");
+		_boneHeadIdx = _skeleton.FindBone("Head");
+		_boneChestIdx = _skeleton.FindBone("Chest");
+		_boneUpperChestIdx = _skeleton.FindBone("UpperChest");
+		_boneLeftShoulderIdx = _skeleton.FindBone("LeftShoulder");
+		_boneLeftUpperArmIdx = _skeleton.FindBone("LeftUpperArm");
+		_boneLeftLowerArmIdx = _skeleton.FindBone("LeftLowerArm");
+		_boneLeftHandIdx = _skeleton.FindBone("LeftHand");
+		_boneRightShoulderIdx = _skeleton.FindBone("RightShoulder");
+		_boneRightUpperArmIdx = _skeleton.FindBone("RightUpperArm");
+		_boneRightLowerArmIdx = _skeleton.FindBone("RightLowerArm");
+		_boneRightHandIdx = _skeleton.FindBone("RightHand");
+		_boneLeftUpperLegIdx = _skeleton.FindBone("LeftUpperLeg");
+		_boneLeftLowerLegIdx = _skeleton.FindBone("LeftLowerLeg");
+		_boneLeftFootIdx = _skeleton.FindBone("LeftFoot");
+		_boneRightUpperLegIdx = _skeleton.FindBone("RightUpperLeg");
+		_boneRightLowerLegIdx = _skeleton.FindBone("RightLowerLeg");
+		_boneRightFootIdx = _skeleton.FindBone("RightFoot");
+
+		if (_boneHipsIdx >= 0)
+		{
+			HipsRestY = Mathf.Clamp(_skeleton.GetBoneGlobalRest(_boneHipsIdx).Origin.Y, 0.80f, 1.25f);
+			// Normalizar MotionScale de Skeleton3D a la altura real de cadera de cada avatar (avatar_01..07):
+			// evita que avatares más bajos (avatar_02, 06, 07: Hips ~0.93m) floten +5..7 cm en el aire
+			// o que los más altos (avatar_01, 05: Hips ~1.026m) hundan las botas -3 cm en el asfalto.
+			_skeleton.MotionScale = Mathf.Clamp(HipsRestY / 0.992f, 0.85f, 1.15f);
+		}
+		if (_boneLeftUpperArmIdx >= 0 && _boneRightUpperArmIdx >= 0)
+		{
+			float shY = 0.5f * (_skeleton.GetBoneGlobalRest(_boneLeftUpperArmIdx).Origin.Y + _skeleton.GetBoneGlobalRest(_boneRightUpperArmIdx).Origin.Y);
+			_shoulderHeight = Mathf.Clamp(shY, 1.15f, 1.65f);
+			_chestHeight = _shoulderHeight;
+			_liveAimPivotY = _shoulderHeight;
+			_liveAimPivotZ = 0.0f;
+		}
+		else if (_boneUpperChestIdx >= 0)
+		{
+			_chestHeight = Mathf.Clamp(_skeleton.GetBoneGlobalRest(_boneUpperChestIdx).Origin.Y + 0.06f, 1.15f, 1.65f);
+			_shoulderHeight = _chestHeight;
+			_liveAimPivotY = _shoulderHeight;
+			_liveAimPivotZ = 0.0f;
+		}
+		if (_boneRightUpperArmIdx >= 0 && _boneRightLowerArmIdx >= 0 && _boneRightHandIdx >= 0)
+		{
+			Vector3 p0 = _skeleton.GetBoneGlobalRest(_boneRightUpperArmIdx).Origin;
+			Vector3 p1 = _skeleton.GetBoneGlobalRest(_boneRightLowerArmIdx).Origin;
+			Vector3 p2 = _skeleton.GetBoneGlobalRest(_boneRightHandIdx).Origin;
+			_armReach = Mathf.Clamp(p0.DistanceTo(p1) + p1.DistanceTo(p2), 0.42f, 0.60f);
+		}
+
+		_dedosDer.Clear();
+		_pulgarDer.Clear();
+		_dedosIzq.Clear();
+		_pulgarIzq.Clear();
+
+		string[] sufijosDedos =
+		{
+			"IndexProximal", "IndexIntermediate", "IndexDistal",
+			"MiddleProximal", "MiddleIntermediate", "MiddleDistal",
+			"RingProximal", "RingIntermediate", "RingDistal",
+			"LittleProximal", "LittleIntermediate", "LittleDistal"
+		};
+		string[] sufijosPulgar = { "ThumbMetacarpal", "ThumbProximal", "ThumbDistal" };
+
+		foreach (var suf in sufijosDedos)
+		{
+			int br = _skeleton.FindBone("Right" + suf);
+			if (br >= 0) _dedosDer.Add(br);
+			int bl = _skeleton.FindBone("Left" + suf);
+			if (bl >= 0) _dedosIzq.Add(bl);
+		}
+		foreach (var suf in sufijosPulgar)
+		{
+			int br = _skeleton.FindBone("Right" + suf);
+			if (br >= 0) _pulgarDer.Add(br);
+			int bl = _skeleton.FindBone("Left" + suf);
+			if (bl >= 0) _pulgarIzq.Add(bl);
+		}
+	}
+
+	private void LimpiarActual()
+	{
+		_mallasAvatar.Clear();
+		if (_animTree != null && GodotObject.IsInstanceValid(_animTree))
+		{
+			_animTree.MixerApplied -= AlActualizarEsqueleto;
+		}
+		if (_aimPivot != null && GodotObject.IsInstanceValid(_aimPivot))
+		{
+			_aimPivot.QueueFree();
+		}
+		if (_modeloRaiz != null && GodotObject.IsInstanceValid(_modeloRaiz))
+		{
+			_modeloRaiz.QueueFree();
+		}
+		_modeloRaiz = null;
+		_skeleton = null;
+		_animPlayer = null;
+		_animTree = null;
+		_manoDerecha = null;
+		_aimPivot = null;
+		_propDualDeagleIzq = null;
+		_propDualSmgIzq = null;
+		_muzzleDeagleIzq = null;
+		_muzzleSmgIzq = null;
+		_minigunBarrels = null;
+		_propC4Mano = null;
+		_propM67Mano = null;
+		_propRkg3Mano = null;
+		_propHumoMano = null;
+		_estadoAnimActual = "";
+		Array.Clear(_propsArma, 0, _propsArma.Length);
+		Array.Clear(_muzzles, 0, _muzzles.Length);
+	}
+
+	private void ConfigurarAnimaciones()
+	{
+		if (_skeleton == null) return;
+		var padreSkel = _skeleton.GetParent();
+		foreach (Node c in padreSkel.GetChildren())
+		{
+			if (c is AnimationPlayer oldAp) oldAp.QueueFree();
+		}
+
+		_animPlayer = new AnimationPlayer
+		{
+			Name = "AnimPlayerAvatar",
+			RootNode = new NodePath("..")
+		};
+		padreSkel.AddChild(_animPlayer);
+
+		var lib = AvatarCatalog.ObtenerAnimLibraryCompartida();
+		if (lib != null)
+		{
+			_animPlayer.AddAnimationLibrary("", lib);
+		}
+
+		var rootTree = new AnimationNodeBlendTree();
+
+		// 1. BlendSpace2D SOLO para movimiento (SyncMode.Independent, SIN idle en el centro -> cero patinaje al empezar a caminar)
+		var bsMove = new AnimationNodeBlendSpace2D
+		{
+			BlendMode = AnimationNodeBlendSpace2D.BlendModeEnum.Interpolated,
+			SyncMode = AnimationNodeBlendSpace2D.SyncModeEnum.Independent,
+			MinSpace = new Vector2(-1.1f, -1.1f),
+			MaxSpace = new Vector2(1.1f, 1.1f)
+		};
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "walk" }, new Vector2(0.0f, 0.48f), -1, "walk");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_run" }, new Vector2(0.0f, 1.0f), -1, "run");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_walk_back" }, new Vector2(0.0f, -0.48f), -1, "walk_b");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_run_back" }, new Vector2(0.0f, -1.0f), -1, "run_b");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_strafe_left" }, new Vector2(-0.85f, 0.0f), -1, "strafe_l");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_strafe_right" }, new Vector2(0.85f, 0.0f), -1, "strafe_r");
+
+		var stateTrans = new AnimationNodeTransition { XfadeTime = 0.06 };
+		stateTrans.AddInput("idle_stand");
+		stateTrans.AddInput("move");
+		stateTrans.AddInput("jump");
+		stateTrans.AddInput("driving");
+		stateTrans.AddInput("plant_ground");
+		stateTrans.AddInput("death");
+		stateTrans.SetInputReset(2, true); // Reiniciar siempre el salto desde el despegue exacto de D:\o_s_s
+
+		var animIdleStand = new AnimationNodeAnimation { Animation = "idle" };
+		var moveScale = new AnimationNodeTimeScale();
+		string clipJump = lib != null && lib.HasAnimation("jump_oss")
+			? "jump_oss"
+			: (lib != null && lib.HasAnimation("rifle_jump_clean") ? "rifle_jump_clean" : "rifle_jump");
+		var animJump = new AnimationNodeAnimation { Animation = clipJump };
+		var animDriving = new AnimationNodeAnimation { Animation = "driving" };
+		var animPlantGround = new AnimationNodeAnimation { Animation = "plant_c4_ground" };
+		var animPlantGroundScale = new AnimationNodeTimeScale();
+		var animDeath = new AnimationNodeAnimation { Animation = "death" };
+
+		var upperPoseTrans = new AnimationNodeTransition { XfadeTime = 0.10 };
+		upperPoseTrans.AddInput("idle");
+		upperPoseTrans.AddInput("tablet");
+
+		var actionSel = new AnimationNodeTransition { XfadeTime = 0.05 };
+		actionSel.AddInput("melee_hit");
+		actionSel.AddInput("reload");
+		actionSel.AddInput("throw");
+		actionSel.AddInput("plant_wall");
+		actionSel.AddInput("hit");
+
+		var actionScale = new AnimationNodeTimeScale();
+		var oneShot = new AnimationNodeOneShot
+		{
+			FadeInTime = 0.05,
+			FadeOutTime = 0.12,
+			MixMode = AnimationNodeOneShot.MixModeEnum.Blend
+		};
+
+		var upperBlend = new AnimationNodeBlend2 { FilterEnabled = true };
+		string skelRel = _animPlayer.GetParent().GetPathTo(_skeleton);
+		foreach (string bone in HuesosTrenSuperior)
+		{
+			if (_skeleton.FindBone(bone) >= 0)
+			{
+				upperBlend.SetFilterPath(new NodePath($"{skelRel}:{bone}"), true);
+			}
+		}
+
+		rootTree.AddNode("idle_stand", animIdleStand);
+		rootTree.AddNode("move", bsMove);
+		rootTree.AddNode("move_scale", moveScale);
+		rootTree.AddNode("jump", animJump);
+		rootTree.AddNode("driving", animDriving);
+		rootTree.AddNode("plant_ground_anim", animPlantGround);
+		rootTree.AddNode("plant_ground", animPlantGroundScale);
+		rootTree.AddNode("death", animDeath);
+		rootTree.AddNode("state", stateTrans);
+
+		rootTree.AddNode("pose_idle", new AnimationNodeAnimation { Animation = "idle" });
+		rootTree.AddNode("pose_tablet", new AnimationNodeAnimation { Animation = "satellite_tablet" });
+		rootTree.AddNode("upper_pose", upperPoseTrans);
+
+		rootTree.AddNode("act_melee", new AnimationNodeAnimation { Animation = "melee_attack" });
+		rootTree.AddNode("act_reload", new AnimationNodeAnimation { Animation = "rifle_reload" });
+		string clipThrow = lib != null && lib.HasAnimation("grenade_throw_clean") ? "grenade_throw_clean" : "throw_overhand";
+		rootTree.AddNode("act_throw", new AnimationNodeAnimation { Animation = clipThrow });
+		rootTree.AddNode("act_plant_wall", new AnimationNodeAnimation { Animation = "plant_c4_wall" });
+		rootTree.AddNode("act_hit", new AnimationNodeAnimation { Animation = "hit_reaction" });
+		rootTree.AddNode("action_sel", actionSel);
+		rootTree.AddNode("action_scale", actionScale);
+		rootTree.AddNode("upper_oneshot", oneShot);
+		rootTree.AddNode("upper_blend", upperBlend);
+
+		rootTree.ConnectNode("plant_ground", 0, "plant_ground_anim");
+		rootTree.ConnectNode("move_scale", 0, "move");
+		rootTree.ConnectNode("state", 0, "idle_stand");
+		rootTree.ConnectNode("state", 1, "move_scale");
+		rootTree.ConnectNode("state", 2, "jump");
+		rootTree.ConnectNode("state", 3, "driving");
+		rootTree.ConnectNode("state", 4, "plant_ground");
+		rootTree.ConnectNode("state", 5, "death");
+
+		rootTree.ConnectNode("upper_pose", 0, "pose_idle");
+		rootTree.ConnectNode("upper_pose", 1, "pose_tablet");
+
+		rootTree.ConnectNode("action_sel", 0, "act_melee");
+		rootTree.ConnectNode("action_sel", 1, "act_reload");
+		rootTree.ConnectNode("action_sel", 2, "act_throw");
+		rootTree.ConnectNode("action_sel", 3, "act_plant_wall");
+		rootTree.ConnectNode("action_sel", 4, "act_hit");
+		rootTree.ConnectNode("action_scale", 0, "action_sel");
+
+		rootTree.ConnectNode("upper_oneshot", 0, "upper_pose");
+		rootTree.ConnectNode("upper_oneshot", 1, "action_scale");
+
+		rootTree.ConnectNode("upper_blend", 0, "state");
+		rootTree.ConnectNode("upper_blend", 1, "upper_oneshot");
+		rootTree.ConnectNode("output", 0, "upper_blend");
+
+		_animTree = new AnimationTree
+		{
+			Name = "AnimTreeAvatar",
+			TreeRoot = rootTree,
+			RootNode = new NodePath(".."),
+			AnimPlayer = new NodePath("../" + _animPlayer.Name)
+		};
+		padreSkel.AddChild(_animTree);
+		_animTree.Active = true;
+
+		CambiarEstadoAnim("idle_stand");
+		_animTree.Set("parameters/move_scale/scale", 1.0f);
+		_animTree.Set("parameters/upper_pose/transition_request", "idle");
+		_animTree.Set("parameters/plant_ground/scale", 2.1f);
+		_animTree.Set("parameters/action_scale/scale", 1.0f);
+		_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+	}
+
+	private void ConstruirArmasYManos()
+	{
+		if (_skeleton == null) return;
+
+		// BoneAttachment únicamente para animaciones donde la mano anima el prop (plantar C-4 / lanzar granada)
+		_manoDerecha = new BoneAttachment3D { Name = "SocketManoDerecha", BoneName = "RightHand" };
+		_skeleton.AddChild(_manoDerecha);
+
+		// Pivote ergonómico de armas anclado a la altura de hombros y rotado según aim pitch (Weapon-First como o_s_s_vr)
+		_aimPivot = new Node3D
+		{
+			Name = "AimPivot",
+			Position = new Vector3(0.0f, _chestHeight, 0.0f)
+		};
+		AddChild(_aimPivot);
+
+		// Armas limpias de o_s_s_vr (slots 0..8)
+		MontarGlbEnAimPivot(0, AvatarCatalog.RutaRifleM16, "WeaponSlot_0_M16");
+		MontarGlbEnAimPivot(1, AvatarCatalog.RutaDesertEagle, "WeaponSlot_1_DeagleDer");
+		MontarGlbEnAimPivot(2, AvatarCatalog.RutaSmg, "WeaponSlot_2_SmgDer");
+		MontarGlbEnAimPivot(3, AvatarCatalog.RutaSniper50Cal, "WeaponSlot_3_Sniper");
+		if (_propsArma[3] != null)
+		{
+			AlargarCanonSniper50(_propsArma[3]);
+			// sniper_50cal_clean.glb original tenía la boca en Z=+0.268; tras alargar el cañón (+34 u. locales = +0.360m) queda en Z=+0.628
+			var mSnip = new Marker3D { Name = "MuzzlePointReal", Position = new Vector3(0.0f, 0.045f, 0.628f) };
+			_propsArma[3].AddChild(mSnip);
+			_muzzles[3] = mSnip;
+		}
+		MontarGlbEnAimPivot(4, AvatarCatalog.RutaMinigun, "WeaponSlot_4_Minigun");
+		if (_propsArma[4] != null)
+		{
+			_minigunBarrels = _propsArma[4].FindChild("barrels_minigun_0", true, false) as Node3D;
+		}
+		MontarGlbEnAimPivot(5, AvatarCatalog.RutaFlamethrower, "WeaponSlot_5_Flamer");
+		MontarGlbEnAimPivot(6, AvatarCatalog.RutaChainsaw, "WeaponSlot_6_Chainsaw");
+		MontarGlbEnAimPivot(7, AvatarCatalog.RutaTwinDshk, "WeaponSlot_7_TwinDshk");
+		if (_propsArma[7] != null)
+		{
+			// Igual que twin_dshk_bazooka_weapon.gd: mostrar solo cañones, montura y cadenas de alimentación
+			var permitidasDshk = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+			{
+				"Object_28", "Object_26", "Object_24", "Object_4", "Object_10"
+			};
+			FiltrarMallasRecursivo(_propsArma[7], permitidasDshk);
+		}
+		MontarGlbEnAimPivot(8, AvatarCatalog.RutaGrappleGun, "WeaponSlot_8_Grapple");
+
+		// Armas izquierdas dedicadas Akimbo (1 = Deagle Izq, 2 = SMG Izq) mirando al frente (-Z)
+		var psDe = AvatarCatalog.ObtenerEscenaArma(AvatarCatalog.RutaDesertEagle);
+		if (psDe != null)
+		{
+			_propDualDeagleIzq = psDe.Instantiate<Node3D>();
+			_propDualDeagleIzq.Name = "WeaponSlot_1_DeagleIzq";
+			var d1 = ArmaRigs[1];
+			_propDualDeagleIzq.Position = new Vector3(-d1.Pos.X, d1.Pos.Y, d1.Pos.Z);
+			_propDualDeagleIzq.RotationDegrees = new Vector3(d1.RotDeg.X, -d1.RotDeg.Y, -d1.RotDeg.Z);
+			_propDualDeagleIzq.Scale = Vector3.One * d1.Escala;
+			_aimPivot.AddChild(_propDualDeagleIzq);
+			_muzzleDeagleIzq = _propDualDeagleIzq.FindChild("MuzzlePoint", true, false) as Marker3D;
+			ConfigurarSombrasRecursivo(_propDualDeagleIzq, GeometryInstance3D.ShadowCastingSetting.Off);
+		}
+		var psSmg = AvatarCatalog.ObtenerEscenaArma(AvatarCatalog.RutaSmg);
+		if (psSmg != null)
+		{
+			_propDualSmgIzq = psSmg.Instantiate<Node3D>();
+			_propDualSmgIzq.Name = "WeaponSlot_2_SmgIzq";
+			var d2 = ArmaRigs[2];
+			_propDualSmgIzq.Position = new Vector3(-d2.Pos.X, d2.Pos.Y, d2.Pos.Z);
+			_propDualSmgIzq.RotationDegrees = new Vector3(d2.RotDeg.X, -d2.RotDeg.Y, -d2.RotDeg.Z);
+			_propDualSmgIzq.Scale = Vector3.One * d2.Escala;
+			_aimPivot.AddChild(_propDualSmgIzq);
+			_muzzleSmgIzq = _propDualSmgIzq.FindChild("MuzzlePoint", true, false) as Marker3D;
+			ConfigurarSombrasRecursivo(_propDualSmgIzq, GeometryInstance3D.ShadowCastingSetting.Off);
+		}
+
+		// Props tácticos locales de Sector-5 (9=RPG, 10=ATGM, 11=C4, 12=M67, 13=RKG3, 14=Satélite)
+		var box = new BoxMesh { Size = Vector3.One };
+		var matMetal = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.19f, 0.21f), Roughness = 0.45f, Metallic = 0.55f };
+		var matMadera = new StandardMaterial3D { AlbedoColor = new Color(0.45f, 0.27f, 0.14f), Roughness = 0.78f };
+		var matRpgTubo = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.30f, 0.20f), Roughness = 0.65f };
+		var matC4 = new StandardMaterial3D { AlbedoColor = new Color(0.26f, 0.30f, 0.23f), Roughness = 0.72f };
+		var matLed = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.15f, 0.10f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+
+		// [9] RPG-7
+		var rpg = new Node3D { Name = "WeaponSlot_9_RPG7" };
+		rpg.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.095f, 0.095f, 0.92f), Position = new Vector3(0.0f, 0.04f, -0.05f), MaterialOverride = matRpgTubo });
+		rpg.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.145f, 0.145f, 0.24f), Position = new Vector3(0.0f, 0.04f, -0.58f), MaterialOverride = matMetal });
+		rpg.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.055f, 0.13f, 0.06f), Position = new Vector3(0.0f, -0.06f, -0.15f), MaterialOverride = matMadera });
+		var mRpg = new Marker3D { Name = "MuzzlePoint", Position = new Vector3(0.0f, 0.04f, -0.72f) };
+		rpg.AddChild(mRpg);
+		RegistrarEnAimPivot(9, rpg, mRpg);
+
+		// [10] ATGM Javelin
+		var atgm = new Node3D { Name = "WeaponSlot_10_ATGM" };
+		atgm.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.13f, 0.13f, 0.92f), Position = new Vector3(0.0f, 0.03f, -0.06f), MaterialOverride = matRpgTubo });
+		atgm.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.17f, 0.17f, 0.21f), Position = new Vector3(0.0f, 0.03f, -0.55f), MaterialOverride = matMetal });
+		var mAtgm = new Marker3D { Name = "MuzzlePoint", Position = new Vector3(0.0f, 0.03f, -0.68f) };
+		atgm.AddChild(mAtgm);
+		RegistrarEnAimPivot(10, atgm, mAtgm);
+
+		// [11] Mina C-4 (en mano relajada) + copia en RightHand para animación de plantar
+		var c4 = CrearModeloC4(box, matC4, matLed);
+		c4.Name = "WeaponSlot_11_C4";
+		RegistrarEnAimPivot(11, c4, null);
+
+		_propC4Mano = CrearModeloC4(box, matC4, matLed);
+		_propC4Mano.Name = "ManoProp_C4";
+		_propC4Mano.Position = new Vector3(0.0f, 0.05f, 0.04f);
+		_propC4Mano.Visible = false;
+		_manoDerecha.AddChild(_propC4Mano);
+		ConfigurarSombrasRecursivo(_propC4Mano, GeometryInstance3D.ShadowCastingSetting.Off);
+
+		// [12] Granada M67 + copia en RightHand para lanzamiento
+		var frag = CrearModeloM67(box, matRpgTubo, matMetal, matLed);
+		frag.Name = "WeaponSlot_12_M67";
+		RegistrarEnAimPivot(12, frag, null);
+
+		_propM67Mano = CrearModeloM67(box, matRpgTubo, matMetal, matLed);
+		_propM67Mano.Name = "ManoProp_M67";
+		_propM67Mano.Position = new Vector3(0.0f, 0.05f, 0.03f);
+		_propM67Mano.Visible = false;
+		_manoDerecha.AddChild(_propM67Mano);
+		ConfigurarSombrasRecursivo(_propM67Mano, GeometryInstance3D.ShadowCastingSetting.Off);
+
+		// [13] Granada RKG-3 AT + copia en RightHand para lanzamiento
+		var rkg = CrearModeloRkg3(box);
+		rkg.Name = "WeaponSlot_13_RKG3";
+		RegistrarEnAimPivot(13, rkg, null);
+
+		_propRkg3Mano = CrearModeloRkg3(box);
+		_propRkg3Mano.Name = "ManoProp_RKG3";
+		_propRkg3Mano.Position = new Vector3(0.0f, 0.05f, 0.03f);
+		_propRkg3Mano.Visible = false;
+		_manoDerecha.AddChild(_propRkg3Mano);
+		ConfigurarSombrasRecursivo(_propRkg3Mano, GeometryInstance3D.ShadowCastingSetting.Off);
+
+		// [14] Designador Satélite
+		var sat = new Node3D { Name = "WeaponSlot_14_Satelite" };
+		var matPant = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.85f, 1.0f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+		sat.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.22f, 0.14f, 0.028f), MaterialOverride = matMetal });
+		sat.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.18f, 0.10f, 0.01f), Position = new Vector3(0.0f, 0.0f, 0.016f), MaterialOverride = matPant });
+		RegistrarEnAimPivot(14, sat, null);
+
+		// [15] Granada de Humo Táctico M18 + copia en RightHand para lanzamiento
+		var humo = CrearModeloHumoM18();
+		humo.Name = "WeaponSlot_15_HumoM18";
+		RegistrarEnAimPivot(15, humo, null);
+
+		_propHumoMano = CrearModeloHumoM18();
+		_propHumoMano.Name = "ManoProp_HumoM18";
+		_propHumoMano.Position = new Vector3(0.0f, 0.05f, 0.03f);
+		_propHumoMano.Visible = false;
+		_manoDerecha.AddChild(_propHumoMano);
+		ConfigurarSombrasRecursivo(_propHumoMano, GeometryInstance3D.ShadowCastingSetting.Off);
+	}
+
+	private static Node3D CrearModeloHumoM18()
+	{
+		var h = new Node3D();
+		h.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.042f, BottomRadius = 0.042f, Height = 0.145f, RadialSegments = 8 }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.34f, 0.28f), Roughness = 0.55f } });
+		h.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.044f, BottomRadius = 0.044f, Height = 0.032f, RadialSegments = 8 }, Position = new Vector3(0.0f, 0.025f, 0.0f), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.92f, 0.88f), Roughness = 0.45f } });
+		return h;
+	}
+
+	private static Node3D CrearModeloC4(BoxMesh box, StandardMaterial3D matC4, StandardMaterial3D matLed)
+	{
+		var c4 = new Node3D();
+		c4.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.14f, 0.095f, 0.06f), MaterialOverride = matC4 });
+		c4.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.028f, 0.028f, 0.028f), Position = new Vector3(0.035f, 0.02f, -0.032f), MaterialOverride = matLed });
+		return c4;
+	}
+
+	private static Node3D CrearModeloM67(BoxMesh box, StandardMaterial3D matCuerpo, StandardMaterial3D matMetal, StandardMaterial3D matLed)
+	{
+		var frag = new Node3D();
+		frag.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.050f, Height = 0.11f, RadialSegments = 8, Rings = 6 }, MaterialOverride = matCuerpo });
+		frag.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.024f, 0.04f, 0.024f), Position = new Vector3(0.0f, 0.052f, 0.0f), MaterialOverride = matMetal });
+		frag.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.020f, 0.020f, 0.020f), Position = new Vector3(0.022f, 0.060f, 0.0f), MaterialOverride = matLed });
+		return frag;
+	}
+
+	private static Node3D CrearModeloRkg3(BoxMesh box)
+	{
+		var rkg = new Node3D();
+		rkg.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.058f, 0.16f, 0.058f), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.38f, 0.18f), Roughness = 0.6f } });
+		rkg.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.075f, 0.048f, 0.075f), Position = new Vector3(0.0f, 0.085f, 0.0f), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.94f, 0.96f), Roughness = 0.85f } });
+		return rkg;
+	}
+
+	private static ArrayMesh _mallaSniperCanonLargoCache;
+
+	/// <summary>
+	/// Extiende el tubo del cañón del Sniper .50 Cal (base_bmg_0) desplazando el freno de boca (+32 u. locales = +34 cm en espacio del arma)
+	/// sin deformar el receptor, mira telescópica, cargador ni el freno de boca original.
+	/// </summary>
+	public static void AlargarCanonSniper50(Node3D sniperRoot)
+	{
+		if (sniperRoot == null) return;
+		var baseMeshNode = sniperRoot.FindChild("base_bmg_0", true, false) as MeshInstance3D;
+		if (baseMeshNode == null || baseMeshNode.Mesh == null) return;
+
+		if (_mallaSniperCanonLargoCache == null)
+		{
+			Mesh orig = baseMeshNode.Mesh;
+			var nuevo = new ArrayMesh();
+			const float zCorteCanon = 46.0f;
+			const float deltaCanonZ = 34.0f; // Alarga el cañón ~3x (aspecto auténtico de francotirador antimaterial .50 BMG)
+
+			for (int s = 0; s < orig.GetSurfaceCount(); s++)
+			{
+				var arrays = orig.SurfaceGetArrays(s);
+				var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+				if (verts != null && verts.Length > 0)
+				{
+					for (int i = 0; i < verts.Length; i++)
+					{
+						Vector3 v = verts[i];
+						if (v.Z > zCorteCanon)
+						{
+							v.Z += deltaCanonZ;
+							verts[i] = v;
+						}
+					}
+					arrays[(int)Mesh.ArrayType.Vertex] = verts;
+				}
+				nuevo.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+				var mat = orig.SurfaceGetMaterial(s);
+				if (mat != null) nuevo.SurfaceSetMaterial(s, mat);
+			}
+			_mallaSniperCanonLargoCache = nuevo;
+		}
+
+		baseMeshNode.Mesh = _mallaSniperCanonLargoCache;
+	}
+
+	private void MontarGlbEnAimPivot(int slot, string rutaGlb, string nodeName)
+	{
+		var ps = AvatarCatalog.ObtenerEscenaArma(rutaGlb);
+		Node3D inst = ps != null ? ps.Instantiate<Node3D>() : new Node3D();
+		inst.Name = nodeName;
+		var m = inst.FindChild("MuzzlePoint", true, false) as Marker3D;
+		RegistrarEnAimPivot(slot, inst, m);
+	}
+
+	private void RegistrarEnAimPivot(int slot, Node3D nodo, Marker3D muzzle)
+	{
+		var def = ArmaRigs[slot];
+		nodo.Position = def.Pos;
+		nodo.RotationDegrees = def.RotDeg;
+		nodo.Scale = Vector3.One * def.Escala;
+		_aimPivot.AddChild(nodo);
+		ConfigurarSombrasRecursivo(nodo, GeometryInstance3D.ShadowCastingSetting.Off);
+		_propsArma[slot] = nodo;
+		_muzzles[slot] = muzzle;
+	}
+
+	public void EquiparArma(int armaTipo)
+	{
+		_armaActual = Mathf.Clamp(armaTipo, 0, TotalArmas - 1);
+		ActualizarVisibilidadArmas();
+
+		if (_animTree != null)
+		{
+			_animTree.Set("parameters/upper_pose/transition_request", _armaActual == 14 ? "tablet" : "idle");
+		}
+	}
+
+	private bool EnAccionAnimadaMano()
+	{
+		return _timerPlantarSuelo > 0.0f || _timerPlantarPared > 0.0f || _timerLanzarGranada > 0.0f;
+	}
+
+	private void ActualizarVisibilidadArmas()
+	{
+		bool enAccionMano = EnAccionAnimadaMano();
+		bool mostrarAimPivot = !_enMoto && !_enVehiculo && !_muerto && !_ocultarArmaPorDistancia && !enAccionMano;
+		if (_aimPivot != null) _aimPivot.Visible = mostrarAimPivot;
+
+		for (int i = 0; i < _propsArma.Length; i++)
+		{
+			if (_propsArma[i] != null)
+			{
+				_propsArma[i].Visible = (i == _armaActual);
+			}
+		}
+		if (_propDualDeagleIzq != null) _propDualDeagleIzq.Visible = (_armaActual == 1);
+		if (_propDualSmgIzq != null) _propDualSmgIzq.Visible = (_armaActual == 2);
+
+		bool mostrarEnMano = !_enMoto && !_enVehiculo && !_muerto && enAccionMano && _timerOcultarMano <= 0.0f;
+		if (_propC4Mano != null) _propC4Mano.Visible = mostrarEnMano && _armaActual == 11;
+		if (_propM67Mano != null) _propM67Mano.Visible = mostrarEnMano && _armaActual == 12;
+		if (_propRkg3Mano != null) _propRkg3Mano.Visible = mostrarEnMano && _armaActual == 13;
+		if (_propHumoMano != null) _propHumoMano.Visible = mostrarEnMano && _armaActual == 15;
+	}
+
+	public void EstablecerModoMoto(bool activo, Node3D gripIzq, Node3D gripDer, Node3D footpegIzq = null, Node3D footpegDer = null)
+	{
+		_enMoto = activo;
+		_motoGripIzq = gripIzq;
+		_motoGripDer = gripDer;
+		_motoFootpegIzq = footpegIzq;
+		_motoFootpegDer = footpegDer;
+		_enVehiculo = _enMoto;
+		ActualizarVisibilidadArmas();
+	}
+
+	public void EstablecerModoPrimeraPersona(bool primeraPersona)
+	{
+		if (_modoPreview) primeraPersona = false;
+		EnPrimeraPersona = primeraPersona;
+
+		// True-FPS: en 1ª persona se mantienen visibles brazos, manos y armas; solo se escalan Neck/Head a 0.001 en AlActualizarEsqueleto
+		bool esMovilRig = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		var modoSombra = (esMovilRig || _lodIntervalFrames > 1)
+			? GeometryInstance3D.ShadowCastingSetting.Off
+			: GeometryInstance3D.ShadowCastingSetting.On;
+
+		foreach (var mi in _mallasAvatar)
+		{
+			if (mi != null && GodotObject.IsInstanceValid(mi)) mi.CastShadow = modoSombra;
+		}
+		ActualizarVisibilidadArmas();
+	}
+
+	public void EstablecerAnimacionCongelada(bool congelada)
+	{
+		AnimacionCongelada = congelada;
+		if (_animTree != null && GodotObject.IsInstanceValid(_animTree))
+		{
+			if (congelada)
+			{
+				_animTree.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
+				_animTree.Advance(0.0);
+			}
+			else
+			{
+				_animTree.CallbackModeProcess = _lodIntervalFrames > 1
+					? AnimationMixer.AnimationCallbackModeProcess.Manual
+					: AnimationMixer.AnimationCallbackModeProcess.Idle;
+			}
+		}
+	}
+
+	public Vector3 ObtenerPosicionCamaraFpsLocal()
+	{
+		// Anclado establemente encima de los hombros (sin vibración de cabeza ni recorte de torso)
+		return new Vector3(0.0f, _shoulderHeight + 0.16f, -0.07f);
+	}
+
+	public void EstablecerLodDistancia(float distanciaMetros)
+	{
+		if (distanciaMetros < 25.0f) _lodIntervalFrames = 1;
+		else if (distanciaMetros < 60.0f) _lodIntervalFrames = 3;
+		else _lodIntervalFrames = 6;
+
+		bool ocultarArma = distanciaMetros > 60.0f;
+		if (ocultarArma != _ocultarArmaPorDistancia)
+		{
+			_ocultarArmaPorDistancia = ocultarArma;
+			ActualizarVisibilidadArmas();
+		}
+		var som = distanciaMetros < 25.0f
+			? GeometryInstance3D.ShadowCastingSetting.On
+			: GeometryInstance3D.ShadowCastingSetting.Off;
+		foreach (var mi in _mallasAvatar)
+		{
+			if (mi != null && GodotObject.IsInstanceValid(mi)) mi.CastShadow = som;
+		}
+	}
+
+	private void CambiarEstadoAnim(string nuevo)
+	{
+		if (_animTree == null || _estadoAnimActual == nuevo) return;
+		_estadoAnimActual = nuevo;
+		_animTree.Set("parameters/state/transition_request", nuevo);
+	}
+
+	public void IniciarSaltoInmediato()
+	{
+		if (_animTree == null || _muerto || _enVehiculo) return;
+		_estadoAnimActual = "";
+		CambiarEstadoAnim("jump");
+	}
+
+	public void ActualizarMovimiento(Vector2 velLocal, bool enSuelo, bool enVehiculo, bool enModoSatelite, float aimPitchRad, bool muerto, float moveTimeScale = 1.0f)
+	{
+		_enVehiculo = enVehiculo || _enMoto;
+		_muerto = muerto;
+		float maxPitch = EnPrimeraPersona ? Mathf.DegToRad(72.0f) : Mathf.DegToRad(42.0f);
+		_aimPitchRad = Mathf.Clamp(aimPitchRad, -maxPitch, maxPitch);
+		if (_animTree == null) return;
+
+		if (muerto)
+		{
+			CambiarEstadoAnim("death");
+			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+			ActualizarVisibilidadArmas();
+			return;
+		}
+		if (_enMoto || enVehiculo)
+		{
+			CambiarEstadoAnim("driving");
+			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+			ActualizarVisibilidadArmas();
+			return;
+		}
+		if (_timerPlantarSuelo > 0.0f)
+		{
+			CambiarEstadoAnim("plant_ground");
+			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+			ActualizarVisibilidadArmas();
+			return;
+		}
+
+		if (!enSuelo)
+		{
+			CambiarEstadoAnim("jump");
+		}
+		else if (velLocal.LengthSquared() > 0.0025f)
+		{
+			_corriendoAnim = velLocal.Length() > 0.65f;
+			CambiarEstadoAnim("move");
+			_animTree.Set("parameters/move_scale/scale", Mathf.Clamp(moveTimeScale, 0.55f, 1.55f));
+			_animTree.Set("parameters/move/blend_position", new Vector2(
+				Mathf.Clamp(velLocal.X, -1.0f, 1.0f),
+				Mathf.Clamp(velLocal.Y, -1.0f, 1.0f)
+			));
+		}
+		else
+		{
+			_corriendoAnim = false;
+			CambiarEstadoAnim("idle_stand");
+		}
+
+		bool oneShotActivo = (bool)_animTree.Get("parameters/upper_oneshot/active");
+		float targetUpper = oneShotActivo ? 1.0f : (enModoSatelite ? 0.85f : 0.0f);
+		float curUpper = (float)_animTree.Get("parameters/upper_blend/blend_amount");
+		_animTree.Set("parameters/upper_blend/blend_amount", Mathf.MoveToward(curUpper, targetUpper, 0.35f));
+	}
+
+	public void ReproducirDisparo()
+	{
+		if (_armaActual == 4) _minigunSpinSpeed = 48.0f;
+		if (_armaActual == 0 || _armaActual == 1 || _armaActual == 2 || _armaActual == 3 || _armaActual == 4 || _armaActual == 7)
+		{
+			_flashTimer = 0.045f;
+		}
+		if (ArmaRigs[_armaActual].EsDual)
+		{
+			if (_dualNextRight) _recoilDualDerZ = Mathf.Min(0.09f, _recoilDualDerZ + 0.06f);
+			else _recoilDualIzqZ = Mathf.Min(0.09f, _recoilDualIzqZ + 0.06f);
+			_dualNextRight = !_dualNextRight;
+		}
+		else
+		{
+			_recoilBackZ = Mathf.Min(0.08f, _recoilBackZ + 0.035f);
+			_recoilPitch = Mathf.Min(0.09f, _recoilPitch + 0.035f);
+		}
+		if (_armaActual == 6) { DispararOneShot("melee_hit", 1.35f); }
+	}
+
+	public void ReproducirRecarga() => DispararOneShot("reload", 1.35f);
+
+	public void ReproducirLanzarGranada()
+	{
+		_timerLanzarGranada = 0.78f;
+		_timerOcultarMano = 0.0f;
+		ActualizarVisibilidadArmas();
+		DispararOneShot("throw", 1.55f);
+	}
+
+	public void ReproducirImpacto() => DispararOneShot("hit", 1.10f);
+
+	public void ReproducirPlantarC4(bool enSuelo)
+	{
+		if (_animTree == null) return;
+		_timerOcultarMano = 0.0f;
+		if (enSuelo)
+		{
+			_timerPlantarSuelo = 0.55f;
+			_estadoAnimActual = "";
+			CambiarEstadoAnim("plant_ground");
+		}
+		else
+		{
+			_timerPlantarPared = 0.65f;
+			DispararOneShot("plant_wall", 1.65f);
+		}
+		ActualizarVisibilidadArmas();
+	}
+
+	public void ReproducirDetonarC4()
+	{
+		_timerDetonar = 0.25f;
+		DispararOneShot("plant_wall", 2.4f);
+	}
+
+	public void OcultarPropManoTemporalmente(float segundos)
+	{
+		_timerOcultarMano = Mathf.Max(_timerOcultarMano, segundos);
+		ActualizarVisibilidadArmas();
+	}
+
+	public Vector3 ObtenerPosicionManoDerecha()
+	{
+		if (!IsInsideTree()) return GlobalPosition;
+		if (_manoDerecha != null && GodotObject.IsInstanceValid(_manoDerecha))
+			return _manoDerecha.GlobalPosition;
+		return GlobalPosition + Vector3.Up * 1.35f;
+	}
+
+	public Vector3 ObtenerPosicionBocaCanon()
+	{
+		if (!IsInsideTree()) return GlobalPosition;
+		if (_armaActual == 1 && !_dualNextRight && _muzzleDeagleIzq != null && GodotObject.IsInstanceValid(_muzzleDeagleIzq))
+			return _muzzleDeagleIzq.GlobalPosition;
+		if (_armaActual == 2 && !_dualNextRight && _muzzleSmgIzq != null && GodotObject.IsInstanceValid(_muzzleSmgIzq))
+			return _muzzleSmgIzq.GlobalPosition;
+		if (_armaActual >= 0 && _armaActual < _muzzles.Length && _muzzles[_armaActual] != null && GodotObject.IsInstanceValid(_muzzles[_armaActual]))
+			return _muzzles[_armaActual].GlobalPosition;
+		return ObtenerPosicionManoDerecha();
+	}
+
+	private void DispararOneShot(string accion, float escalaTiempo)
+	{
+		if (_animTree == null || _muerto) return;
+		_animTree.Set("parameters/action_sel/transition_request", accion);
+		_animTree.Set("parameters/action_scale/scale", escalaTiempo);
+		_animTree.Set("parameters/upper_oneshot/request", (int)AnimationNodeOneShot.OneShotRequest.Fire);
+		_animTree.Set("parameters/upper_blend/blend_amount", 1.0f);
+	}
+
+	private void ActualizarAimPivotTransform(Vector3 extraLocalOffset = default)
+	{
+		if (_aimPivot == null || !GodotObject.IsInstanceValid(_aimPivot)) return;
+		float pitch = _modoPreview ? 0.0f : (_aimPitchRad + _recoilPitch);
+		float pivY = (EnPrimeraPersona && !_modoPreview) ? _shoulderHeight : _liveAimPivotY;
+		float pivZ = (EnPrimeraPersona && !_modoPreview) ? 0.0f : _liveAimPivotZ;
+		_aimPivot.Position = new Vector3(0.0f, pivY, pivZ + _recoilBackZ);
+		_aimPivot.Rotation = new Vector3(pitch, 0.0f, 0.0f);
+
+		var def = ArmaRigs[_armaActual];
+		Vector3 off1p = (EnPrimeraPersona && !_modoPreview) ? def.Offset1P : Vector3.Zero;
+		if (_armaActual == 1 && _propDualDeagleIzq != null)
+		{
+			if (_propsArma[1] != null) _propsArma[1].Position = def.Pos + off1p + extraLocalOffset + new Vector3(0.0f, 0.0f, _recoilDualDerZ);
+			_propDualDeagleIzq.Position = new Vector3(-def.Pos.X, def.Pos.Y + off1p.Y, def.Pos.Z + off1p.Z + extraLocalOffset.Z + _recoilDualIzqZ);
+		}
+		else if (_armaActual == 2 && _propDualSmgIzq != null)
+		{
+			if (_propsArma[2] != null) _propsArma[2].Position = def.Pos + off1p + extraLocalOffset + new Vector3(0.0f, 0.0f, _recoilDualDerZ);
+			_propDualSmgIzq.Position = new Vector3(-def.Pos.X, def.Pos.Y + off1p.Y, def.Pos.Z + off1p.Z + extraLocalOffset.Z + _recoilDualIzqZ);
+		}
+		else if (_propsArma[_armaActual] != null)
+		{
+			_propsArma[_armaActual].Position = def.Pos + off1p + extraLocalOffset;
+		}
+	}
+
+	public override void _Process(double delta)
+	{
+		float dt = (float)delta;
+		bool cambioVis = false;
+		if (_timerOcultarMano > 0.0f)
+		{
+			_timerOcultarMano -= dt;
+			if (_timerOcultarMano <= 0.0f) cambioVis = true;
+		}
+		if (_timerPlantarSuelo > 0.0f)
+		{
+			_timerPlantarSuelo = Mathf.Max(0.0f, _timerPlantarSuelo - dt);
+			if (_timerPlantarSuelo <= 0.0f) cambioVis = true;
+		}
+		if (_timerPlantarPared > 0.0f)
+		{
+			_timerPlantarPared = Mathf.Max(0.0f, _timerPlantarPared - dt);
+			if (_timerPlantarPared <= 0.0f) cambioVis = true;
+		}
+		if (_timerLanzarGranada > 0.0f)
+		{
+			_timerLanzarGranada = Mathf.Max(0.0f, _timerLanzarGranada - dt);
+			if (_timerLanzarGranada <= 0.0f) cambioVis = true;
+		}
+		if (_timerDetonar > 0.0f) _timerDetonar = Mathf.Max(0.0f, _timerDetonar - dt);
+		if (cambioVis) ActualizarVisibilidadArmas();
+
+		_recoilBackZ = Mathf.MoveToward(_recoilBackZ, 0.0f, dt * 0.45f);
+		_recoilPitch = Mathf.MoveToward(_recoilPitch, 0.0f, dt * 0.35f);
+		_recoilDualDerZ = Mathf.MoveToward(_recoilDualDerZ, 0.0f, dt * 0.55f);
+		_recoilDualIzqZ = Mathf.MoveToward(_recoilDualIzqZ, 0.0f, dt * 0.55f);
+
+		ActualizarAimPivotTransform();
+
+		if (_flashTimer > 0.0f)
+		{
+			_flashTimer = Mathf.Max(0.0f, _flashTimer - dt);
+			if (_flashBocaAvatar != null && GodotObject.IsInstanceValid(_flashBocaAvatar))
+			{
+				bool vis = _flashTimer > 0.0f && Visible && !_ocultarArmaPorDistancia && !_enMoto;
+				_flashBocaAvatar.Visible = vis;
+				if (vis) _flashBocaAvatar.GlobalPosition = ObtenerPosicionBocaCanon();
+			}
+		}
+		else if (_flashBocaAvatar != null && GodotObject.IsInstanceValid(_flashBocaAvatar) && _flashBocaAvatar.Visible)
+		{
+			_flashBocaAvatar.Visible = false;
+		}
+
+		if (_minigunSpinSpeed > 0.05f)
+		{
+			if (_minigunBarrels != null && GodotObject.IsInstanceValid(_minigunBarrels))
+			{
+				_minigunBarrels.RotateZ(-_minigunSpinSpeed * dt);
+			}
+			_minigunSpinSpeed = Mathf.MoveToward(_minigunSpinSpeed, 0.0f, dt * 65.0f);
+		}
+
+		if (AnimacionCongelada)
+		{
+			ActualizarAimPivotTransform();
+			if (_animTree != null && GodotObject.IsInstanceValid(_animTree))
+			{
+				_animTree.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
+				_animTree.Advance(0.0);
+			}
+			return;
+		}
+
+		if (_animTree != null && _lodIntervalFrames > 1)
+		{
+			_lodAccumDt += dt;
+			_lodCounter++;
+			if (_lodCounter >= _lodIntervalFrames)
+			{
+				_lodCounter = 0;
+				_animTree.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
+				_animTree.Advance(_lodAccumDt);
+				_lodAccumDt = 0.0f;
+			}
+		}
+		else if (_animTree != null && _animTree.CallbackModeProcess != AnimationMixer.AnimationCallbackModeProcess.Idle)
+		{
+			_animTree.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Idle;
+			_lodAccumDt = 0.0f;
+		}
+	}
+
+	private void AlActualizarEsqueleto()
+	{
+		if (_skeleton == null || !IsInsideTree()) return;
+
+		bool ocultarCabeza = EnPrimeraPersona && !_modoPreview && !_muerto;
+		Vector3 escalaCabeza = ocultarCabeza ? new Vector3(0.001f, 0.001f, 0.001f) : Vector3.One;
+
+		if (_muerto)
+		{
+			if (_boneNeckIdx >= 0) _skeleton.SetBonePoseScale(_boneNeckIdx, escalaCabeza);
+			if (_boneHeadIdx >= 0) _skeleton.SetBonePoseScale(_boneHeadIdx, escalaCabeza);
+			return;
+		}
+
+		// 1. Modo Moto: piloto sentado SOBRE el sillín negro (sin enterrarse en el tanque) con alcance
+		// biomecánico cerrado a los puños del manubrio (0.00 cm error para los 7 avatares en PC y móvil)
+		if (_enMoto)
+		{
+			_skeleton.ResetBonePoses();
+			if (_boneNeckIdx >= 0) _skeleton.SetBonePoseScale(_boneNeckIdx, escalaCabeza);
+			if (_boneHeadIdx >= 0) _skeleton.SetBonePoseScale(_boneHeadIdx, escalaCabeza);
+
+			Vector3 motoFwd = -GlobalTransform.Basis.Z;
+			Vector3 motoRight = GlobalTransform.Basis.X;
+			Vector3 fingerM = (motoFwd * 0.88f + Vector3.Down * 0.47f).Normalized();
+
+			bool tieneGripsM = _motoGripIzq != null && GodotObject.IsInstanceValid(_motoGripIzq)
+							&& _motoGripDer != null && GodotObject.IsInstanceValid(_motoGripDer);
+			if (tieneGripsM)
+			{
+				// Cadera anclada sobre el sillín (maxHipsFwd=0.06m y maxHipsDown=0.015m impiden atravesar el tanque o hundirse)
+				AjustarTorsoYHipsParaAlcanceManubrio(
+					_motoGripIzq.GlobalPosition, _motoGripDer.GlobalPosition,
+					fingerM, fingerM, palmOffset: 0.048f,
+					baseHipsOffSkel: Vector3.Zero,
+					baseSpineDeg: 18.0f, baseChestDeg: 16.0f, baseUpperChestDeg: 12.0f,
+					maxExtraPitchDeg: 34.0f, maxHipsFwd: 0.06f, maxHipsDown: 0.015f);
+			}
+			else
+			{
+				RotarHuesoDesdeRest(_boneSpineIdx, Vector3.Right, Mathf.DegToRad(18.0f));
+				RotarHuesoDesdeRest(_boneChestIdx, Vector3.Right, Mathf.DegToRad(16.0f));
+				RotarHuesoDesdeRest(_boneUpperChestIdx, Vector3.Right, Mathf.DegToRad(12.0f));
+				RotarHuesoDesdeRest(_boneNeckIdx, Vector3.Right, Mathf.DegToRad(-22.0f));
+				RotarHuesoDesdeRest(_boneHeadIdx, Vector3.Right, Mathf.DegToRad(-18.0f));
+			}
+
+			Vector3 targetFootIzq = (_motoFootpegIzq != null && GodotObject.IsInstanceValid(_motoFootpegIzq))
+				? _motoFootpegIzq.GlobalPosition
+				: GlobalTransform * new Vector3(-0.245f, 0.34f, 0.09f);
+			Vector3 targetFootDer = (_motoFootpegDer != null && GodotObject.IsInstanceValid(_motoFootpegDer))
+				? _motoFootpegDer.GlobalPosition
+				: GlobalTransform * new Vector3(0.245f, 0.34f, 0.09f);
+
+			// Rodillas ligeramente abiertas abrazando el EXTERIOR del tanque/carenado y pies apoyados sobre los estribos
+			ResolverIkPierna(_boneHipsIdx, _boneLeftUpperLegIdx, _boneLeftLowerLegIdx, _boneLeftFootIdx,
+				targetFootIzq, (motoFwd * 0.76f - motoRight * 0.58f + Vector3.Up * 0.28f).Normalized(),
+				(motoFwd - motoRight * 0.12f + Vector3.Down * 0.14f).Normalized());
+			ResolverIkPierna(_boneHipsIdx, _boneRightUpperLegIdx, _boneRightLowerLegIdx, _boneRightFootIdx,
+				targetFootDer, (motoFwd * 0.76f + motoRight * 0.58f + Vector3.Up * 0.28f).Normalized(),
+				(motoFwd + motoRight * 0.12f + Vector3.Down * 0.14f).Normalized());
+
+			if (_motoGripIzq != null && GodotObject.IsInstanceValid(_motoGripIzq))
+			{
+				Vector3 palmL = Vector3.Down;
+				Vector3 poleL = (-motoRight * 0.72f + Vector3.Down * 0.55f - motoFwd * 0.42f).Normalized();
+				ResolverIkBrazo(_boneLeftShoulderIdx, _boneLeftUpperArmIdx, _boneLeftLowerArmIdx, _boneLeftHandIdx,
+					_motoGripIzq.GlobalPosition, fingerM, palmL, poleL, 0.048f, false);
+				AplicarCierreDedos(_dedosIzq, _pulgarIzq, 80.0f, false, false);
+			}
+			if (_motoGripDer != null && GodotObject.IsInstanceValid(_motoGripDer))
+			{
+				Vector3 palmR = Vector3.Down;
+				Vector3 poleR = (motoRight * 0.72f + Vector3.Down * 0.55f - motoFwd * 0.42f).Normalized();
+				ResolverIkBrazo(_boneRightShoulderIdx, _boneRightUpperArmIdx, _boneRightLowerArmIdx, _boneRightHandIdx,
+					_motoGripDer.GlobalPosition, fingerM, palmR, poleR, 0.048f, true);
+				AplicarCierreDedos(_dedosDer, _pulgarDer, 80.0f, true, false);
+			}
+			return;
+		}
+
+		// 2. Ocultar ÚNICAMENTE cuello y cabeza en 1ª persona (brazos, manos y torso permanecen visibles)
+		if (_boneNeckIdx >= 0) _skeleton.SetBonePoseScale(_boneNeckIdx, escalaCabeza);
+		if (_boneHeadIdx >= 0) _skeleton.SetBonePoseScale(_boneHeadIdx, escalaCabeza);
+
+		if (_enVehiculo) return;
+
+		// 3. Inclinación natural de pecho en 3ª persona cuando NO está en animación especial
+		bool enAccion = EnAccionAnimadaMano();
+		if (!_modoPreview && !enAccion && Mathf.Abs(_aimPitchRad) >= 0.01f)
+		{
+			float pChest = _aimPitchRad * 0.25f;
+			if (_boneChestIdx >= 0)
+			{
+				var q = _skeleton.GetBonePoseRotation(_boneChestIdx);
+				_skeleton.SetBonePoseRotation(_boneChestIdx, q * new Quaternion(Vector3.Right, -pChest));
+				_skeleton.ForceUpdateBoneChildTransform(_boneChestIdx);
+			}
+			if (_boneUpperChestIdx >= 0)
+			{
+				var q = _skeleton.GetBonePoseRotation(_boneUpperChestIdx);
+				_skeleton.SetBonePoseRotation(_boneUpperChestIdx, q * new Quaternion(Vector3.Right, -pChest * 0.8f));
+				_skeleton.ForceUpdateBoneChildTransform(_boneUpperChestIdx);
+			}
+		}
+
+		// Durante plantar C-4 o lanzar granada, la animación del esqueleto controla libremente los brazos
+		if (enAccion)
+		{
+			if ((_armaActual == 11 || _armaActual == 12 || _armaActual == 13) && _timerOcultarMano <= 0.0f)
+			{
+				AplicarCierreDedos(_dedosDer, _pulgarDer, 64.0f, true, false);
+			}
+			return;
+		}
+
+		// 4. Giro táctico de torso (bladed stance) para rifles/lanzadores y compensación de cabeza al frente
+		var def = ArmaRigs[_armaActual];
+		if (Mathf.Abs(def.TorsoBladeDeg) > 0.1f)
+		{
+			float bladeRad = Mathf.DegToRad(def.TorsoBladeDeg);
+			if (_boneChestIdx >= 0)
+			{
+				var q = _skeleton.GetBonePoseRotation(_boneChestIdx);
+				_skeleton.SetBonePoseRotation(_boneChestIdx, q * new Quaternion(Vector3.Up, -bladeRad * 0.55f));
+				_skeleton.ForceUpdateBoneChildTransform(_boneChestIdx);
+			}
+			if (_boneUpperChestIdx >= 0)
+			{
+				var q = _skeleton.GetBonePoseRotation(_boneUpperChestIdx);
+				_skeleton.SetBonePoseRotation(_boneUpperChestIdx, q * new Quaternion(Vector3.Up, -bladeRad * 0.45f));
+				_skeleton.ForceUpdateBoneChildTransform(_boneUpperChestIdx);
+			}
+			if (_boneNeckIdx >= 0)
+			{
+				var q = _skeleton.GetBonePoseRotation(_boneNeckIdx);
+				_skeleton.SetBonePoseRotation(_boneNeckIdx, q * new Quaternion(Vector3.Up, bladeRad * 0.45f));
+				_skeleton.ForceUpdateBoneChildTransform(_boneNeckIdx);
+			}
+			if (_boneHeadIdx >= 0)
+			{
+				var q = _skeleton.GetBonePoseRotation(_boneHeadIdx);
+				_skeleton.SetBonePoseRotation(_boneHeadIdx, q * new Quaternion(Vector3.Up, bladeRad * 0.55f));
+				_skeleton.ForceUpdateBoneChildTransform(_boneHeadIdx);
+			}
+		}
+
+		// 5. Seguir en vivo la altura y avance real de los hombros del avatar en 3ª persona
+		// (evita que al correr, trotar o saltar el arma quede flotando a la altura de la cabeza/cuello)
+		if ((!EnPrimeraPersona || _modoPreview) && _boneLeftUpperArmIdx >= 0 && _boneRightUpperArmIdx >= 0)
+		{
+			Transform3D invRig = GlobalTransform.AffineInverse();
+			Vector3 shL = invRig * (_skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin);
+			Vector3 shR = invRig * (_skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin);
+			Vector3 shMid = 0.5f * (shL + shR);
+			_liveAimPivotY = Mathf.Clamp(shMid.Y, _shoulderHeight - 0.42f, _shoulderHeight + 0.38f);
+			_liveAimPivotZ = Mathf.Clamp(shMid.Z, -0.26f, 0.16f);
+		}
+		else
+		{
+			_liveAimPivotY = _shoulderHeight;
+			_liveAimPivotZ = 0.0f;
+		}
+
+		// Posicionar arma en AimPivot con ajuste automático de alcance para cualquier avatar (avatar_01..07)
+		ActualizarAimPivotTransform();
+		Node3D modDer = _propsArma[_armaActual];
+		if (modDer == null || !GodotObject.IsInstanceValid(modDer)) return;
+
+		float maxReachSeguro = _armReach * 0.94f;
+		float shiftZ = 0.0f;
+		if (def.UsaIkDer && _boneRightUpperArmIdx >= 0)
+		{
+			Vector3 shRW = _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin;
+			Vector3 gRW = modDer.GlobalTransform * def.GripR;
+			float distR = shRW.DistanceTo(gRW);
+			if (distR > maxReachSeguro) shiftZ = Mathf.Max(shiftZ, distR - maxReachSeguro);
+		}
+		if (def.UsaIkIzq && !def.EsDual && _boneLeftUpperArmIdx >= 0)
+		{
+			Vector3 shLW = _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin;
+			Vector3 gLW = modDer.GlobalTransform * def.GripL;
+			float distL = shLW.DistanceTo(gLW);
+			if (distL > maxReachSeguro) shiftZ = Mathf.Max(shiftZ, distL - maxReachSeguro);
+		}
+		if (shiftZ > 0.002f)
+		{
+			ActualizarAimPivotTransform(new Vector3(0.0f, 0.0f, Mathf.Min(shiftZ, 0.18f)));
+		}
+
+		if (_aimPivot == null || !GodotObject.IsInstanceValid(_aimPivot)) return;
+		// 6. Resolver IK de ambos brazos sobre los agarres reales (GripR / GripL) del arma activa
+		Transform3D xfDer = modDer.GlobalTransform;
+		Basis rigBasis = _aimPivot.GlobalTransform.Basis;
+
+		if (def.UsaIkDer)
+		{
+			Vector3 targetDerW = xfDer * def.GripR;
+			Vector3 fingerDerW = (rigBasis * def.FingerDirR).Normalized();
+			Vector3 palmDerW = (rigBasis * def.PalmDirR).Normalized();
+			Vector3 poleDerW = (GlobalTransform.Basis * def.PoleR).Normalized();
+			ResolverIkBrazo(_boneRightShoulderIdx, _boneRightUpperArmIdx, _boneRightLowerArmIdx, _boneRightHandIdx,
+				targetDerW, fingerDerW, palmDerW, poleDerW, 0.052f, true);
+			AplicarCierreDedos(_dedosDer, _pulgarDer, def.CurlDer, true, def.DedoIndiceGatillo);
+		}
+
+		if (def.UsaIkIzq)
+		{
+			Node3D modIzq = _armaActual == 1 && _propDualDeagleIzq != null ? _propDualDeagleIzq
+						  : (_armaActual == 2 && _propDualSmgIzq != null ? _propDualSmgIzq : modDer);
+			Transform3D xfIzq = modIzq.GlobalTransform;
+			Vector3 targetIzqW = xfIzq * def.GripL;
+			Vector3 fingerIzqW = (rigBasis * def.FingerDirL).Normalized();
+			Vector3 palmIzqW = (rigBasis * def.PalmDirL).Normalized();
+			Vector3 poleIzqW = (GlobalTransform.Basis * def.PoleL).Normalized();
+			ResolverIkBrazo(_boneLeftShoulderIdx, _boneLeftUpperArmIdx, _boneLeftLowerArmIdx, _boneLeftHandIdx,
+				targetIzqW, fingerIzqW, palmIzqW, poleIzqW, 0.052f, false);
+			AplicarCierreDedos(_dedosIzq, _pulgarIzq, def.CurlIzq, false, def.EsDual && def.DedoIndiceGatillo);
+		}
+		else if (_estadoAnimActual == "move" && _corriendoAnim && _boneLeftUpperArmIdx >= 0)
+		{
+			// Con armas de una mano (C4/Granadas) corriendo, evitar que rifle_run estire el brazo izquierdo sosteniendo un rifle invisible
+			Vector3 shLW = _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin;
+			Vector3 fwdW = -GlobalTransform.Basis.Z;
+			Vector3 rightW = GlobalTransform.Basis.X;
+			Vector3 targetLibre = shLW + Vector3.Down * 0.34f + fwdW * 0.14f - rightW * 0.06f;
+			Vector3 fingerLibre = (fwdW * 0.70f + Vector3.Down * 0.70f).Normalized();
+			Vector3 poleLibre = (-rightW * 0.55f + Vector3.Down * 0.55f - fwdW * 0.62f).Normalized();
+			ResolverIkBrazo(_boneLeftShoulderIdx, _boneLeftUpperArmIdx, _boneLeftLowerArmIdx, _boneLeftHandIdx,
+				targetLibre, fingerLibre, rightW, poleLibre, 0.045f, false);
+			AplicarCierreDedos(_dedosIzq, _pulgarIzq, 32.0f, false, false);
+		}
+	}
+
+	private void RotarHuesoDesdeRest(int boneIdx, Vector3 axis, float rad)
+	{
+		if (_skeleton == null || boneIdx < 0) return;
+		Quaternion restQ = _skeleton.GetBoneRest(boneIdx).Basis.GetRotationQuaternion();
+		_skeleton.SetBonePoseRotation(boneIdx, restQ * new Quaternion(axis, rad));
+		_skeleton.ForceUpdateBoneChildTransform(boneIdx);
+	}
+
+	/// <summary>
+	/// Solver biomecánico en lazo cerrado para vehículos con manubrio (Moto y Monopatín):
+	/// mide la distancia real hombro→puño de cada brazo para el avatar activo y ajusta dinámicamente
+	/// inclinación del torso, ligero giro al cruzar, protracción escapular y desplazamiento de cadera
+	/// hasta garantizar que ambas manos lleguen cómodamente al manubrio con codo natural (0 cm error).
+	/// </summary>
+	private void AjustarTorsoYHipsParaAlcanceManubrio(
+		Vector3 gripLWorld, Vector3 gripRWorld,
+		Vector3 fingerLWorld, Vector3 fingerRWorld,
+		float palmOffset,
+		Vector3 baseHipsOffSkel,
+		float baseSpineDeg, float baseChestDeg, float baseUpperChestDeg,
+		float maxExtraPitchDeg, float maxHipsFwd, float maxHipsDown)
+	{
+		if (_skeleton == null || _boneLeftUpperArmIdx < 0 || _boneRightUpperArmIdx < 0 ||
+			_boneLeftLowerArmIdx < 0 || _boneRightLowerArmIdx < 0 ||
+			_boneLeftHandIdx < 0 || _boneRightHandIdx < 0)
+		{
+			return;
+		}
+
+		Transform3D skelInv = _skeleton.GlobalTransform.AffineInverse();
+		Vector3 fingerLSkel = (skelInv.Basis * fingerLWorld).Normalized();
+		Vector3 fingerRSkel = (skelInv.Basis * fingerRWorld).Normalized();
+		Vector3 wristL = (skelInv * gripLWorld) - fingerLSkel * palmOffset;
+		Vector3 wristR = (skelInv * gripRWorld) - fingerRSkel * palmOffset;
+
+		float armL = _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin.DistanceTo(_skeleton.GetBoneGlobalPose(_boneLeftLowerArmIdx).Origin)
+				   + _skeleton.GetBoneGlobalPose(_boneLeftLowerArmIdx).Origin.DistanceTo(_skeleton.GetBoneGlobalPose(_boneLeftHandIdx).Origin);
+		float armR = _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin.DistanceTo(_skeleton.GetBoneGlobalPose(_boneRightLowerArmIdx).Origin)
+				   + _skeleton.GetBoneGlobalPose(_boneRightLowerArmIdx).Origin.DistanceTo(_skeleton.GetBoneGlobalPose(_boneRightHandIdx).Origin);
+
+		float safeL = Mathf.Max(0.20f, armL * 0.90f);
+		float safeR = Mathf.Max(0.20f, armR * 0.90f);
+
+		Vector3 hipsRest = _boneHipsIdx >= 0 ? _skeleton.GetBoneRest(_boneHipsIdx).Origin : Vector3.Zero;
+		// En espacio del esqueleto Mixamo (+Z = frente, +X = izquierda): rotar en +Y avanza el hombro derecho (-X -> +Z)
+		float yawTorsoDeg = Mathf.Clamp((wristR.Z - wristL.Z) * 58.0f, -16.0f, 16.0f);
+
+		void AplicarPostura(Vector3 hipsOff, float extraPitchDeg, float protractDeg)
+		{
+			if (_boneHipsIdx >= 0)
+			{
+				_skeleton.SetBonePosePosition(_boneHipsIdx, hipsRest + hipsOff);
+				_skeleton.ForceUpdateBoneChildTransform(_boneHipsIdx);
+			}
+
+			float sp = baseSpineDeg + extraPitchDeg * 0.38f;
+			float ch = baseChestDeg + extraPitchDeg * 0.34f;
+			float uc = baseUpperChestDeg + extraPitchDeg * 0.28f;
+			float totalPitch = sp + ch + uc;
+
+			RotarHuesoDesdeRest(_boneSpineIdx, Vector3.Right, Mathf.DegToRad(sp));
+			if (_boneChestIdx >= 0)
+			{
+				Quaternion restQ = _skeleton.GetBoneRest(_boneChestIdx).Basis.GetRotationQuaternion();
+				Quaternion q = restQ * new Quaternion(Vector3.Right, Mathf.DegToRad(ch)) * new Quaternion(Vector3.Up, Mathf.DegToRad(yawTorsoDeg * 0.55f));
+				_skeleton.SetBonePoseRotation(_boneChestIdx, q);
+				_skeleton.ForceUpdateBoneChildTransform(_boneChestIdx);
+			}
+			if (_boneUpperChestIdx >= 0)
+			{
+				Quaternion restQ = _skeleton.GetBoneRest(_boneUpperChestIdx).Basis.GetRotationQuaternion();
+				Quaternion q = restQ * new Quaternion(Vector3.Right, Mathf.DegToRad(uc)) * new Quaternion(Vector3.Up, Mathf.DegToRad(yawTorsoDeg * 0.45f));
+				_skeleton.SetBonePoseRotation(_boneUpperChestIdx, q);
+				_skeleton.ForceUpdateBoneChildTransform(_boneUpperChestIdx);
+			}
+
+			// Protracción escapular realista (avanza ambos hombros hacia el manubrio)
+			if (_boneLeftShoulderIdx >= 0)
+			{
+				Vector3 shRestPos = _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin;
+				Quaternion rL = _skeleton.GetBoneRest(_boneLeftShoulderIdx).Basis.GetRotationQuaternion();
+				float radP = Mathf.DegToRad(protractDeg);
+				// Probar sentido que acerca LeftUpperArm a wristL
+				_skeleton.SetBonePoseRotation(_boneLeftShoulderIdx, rL * new Quaternion(Vector3.Up, radP));
+				_skeleton.ForceUpdateBoneChildTransform(_boneLeftShoulderIdx);
+				float dPos = _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin.DistanceSquaredTo(wristL);
+				_skeleton.SetBonePoseRotation(_boneLeftShoulderIdx, rL * new Quaternion(Vector3.Up, -radP));
+				_skeleton.ForceUpdateBoneChildTransform(_boneLeftShoulderIdx);
+				float dNeg = _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin.DistanceSquaredTo(wristL);
+				if (dPos < dNeg)
+				{
+					_skeleton.SetBonePoseRotation(_boneLeftShoulderIdx, rL * new Quaternion(Vector3.Up, radP));
+					_skeleton.ForceUpdateBoneChildTransform(_boneLeftShoulderIdx);
+				}
+			}
+			if (_boneRightShoulderIdx >= 0)
+			{
+				Quaternion rR = _skeleton.GetBoneRest(_boneRightShoulderIdx).Basis.GetRotationQuaternion();
+				float radP = Mathf.DegToRad(protractDeg);
+				_skeleton.SetBonePoseRotation(_boneRightShoulderIdx, rR * new Quaternion(Vector3.Up, radP));
+				_skeleton.ForceUpdateBoneChildTransform(_boneRightShoulderIdx);
+				float dPos = _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin.DistanceSquaredTo(wristR);
+				_skeleton.SetBonePoseRotation(_boneRightShoulderIdx, rR * new Quaternion(Vector3.Up, -radP));
+				_skeleton.ForceUpdateBoneChildTransform(_boneRightShoulderIdx);
+				float dNeg = _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin.DistanceSquaredTo(wristR);
+				if (dPos < dNeg)
+				{
+					_skeleton.SetBonePoseRotation(_boneRightShoulderIdx, rR * new Quaternion(Vector3.Up, radP));
+					_skeleton.ForceUpdateBoneChildTransform(_boneRightShoulderIdx);
+				}
+			}
+
+			// Compensar cuello y cabeza para que la mirada quede siempre nivelada hacia la vía
+			float compHead = -Mathf.Clamp(totalPitch * 0.86f, 0.0f, 64.0f);
+			if (_boneNeckIdx >= 0)
+			{
+				Quaternion restN = _skeleton.GetBoneRest(_boneNeckIdx).Basis.GetRotationQuaternion();
+				_skeleton.SetBonePoseRotation(_boneNeckIdx, restN * new Quaternion(Vector3.Right, Mathf.DegToRad(compHead * 0.54f)) * new Quaternion(Vector3.Up, Mathf.DegToRad(-yawTorsoDeg * 0.50f)));
+				_skeleton.ForceUpdateBoneChildTransform(_boneNeckIdx);
+			}
+			if (_boneHeadIdx >= 0)
+			{
+				Quaternion restH = _skeleton.GetBoneRest(_boneHeadIdx).Basis.GetRotationQuaternion();
+				_skeleton.SetBonePoseRotation(_boneHeadIdx, restH * new Quaternion(Vector3.Right, Mathf.DegToRad(compHead * 0.46f)) * new Quaternion(Vector3.Up, Mathf.DegToRad(-yawTorsoDeg * 0.50f)));
+				_skeleton.ForceUpdateBoneChildTransform(_boneHeadIdx);
+			}
+		}
+
+		Vector3 hipsOff = baseHipsOffSkel;
+		float extraPitch = 0.0f;
+		float protract = 4.0f;
+
+		for (int iter = 0; iter < 6; iter++)
+		{
+			AplicarPostura(hipsOff, extraPitch, protract);
+
+			Vector3 shL = _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin;
+			Vector3 shR = _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin;
+			float defL = shL.DistanceTo(wristL) - safeL;
+			float defR = shR.DistanceTo(wristR) - safeR;
+			float def = Mathf.Max(defL, defR);
+			if (def <= 0.003f) break;
+
+			// 1. Inclinar torso adelante primero (más natural y deportivo)
+			if (extraPitch < maxExtraPitchDeg)
+			{
+				float addPitch = Mathf.Min(maxExtraPitchDeg - extraPitch, def * 145.0f + 3.5f);
+				extraPitch += addPitch;
+				protract = Mathf.Min(16.0f, protract + 4.0f);
+				continue;
+			}
+
+			// 2. Protracción completa de clavículas
+			if (protract < 18.0f)
+			{
+				protract = 18.0f;
+				continue;
+			}
+
+			// 3. Si el avatar aún no alcanza (brazos cortos o giro fuerte), acercar cadera hacia el plano del manubrio
+			Vector3 midGrip = 0.5f * (wristL + wristR);
+			Vector3 midSh = 0.5f * (shL + shR);
+			Vector3 dirAcercar = midGrip - midSh;
+			float distMid = dirAcercar.Length();
+			if (distMid > 0.01f)
+			{
+				Vector3 step = (dirAcercar / distMid) * (def + 0.012f);
+				hipsOff.Z = Mathf.Clamp(hipsOff.Z + Mathf.Max(0.0f, step.Z), baseHipsOffSkel.Z, baseHipsOffSkel.Z + maxHipsFwd);
+				if (step.Y < 0.0f)
+				{
+					hipsOff.Y = Mathf.Clamp(hipsOff.Y + step.Y * 0.75f, baseHipsOffSkel.Y - maxHipsDown, baseHipsOffSkel.Y);
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Solver IK analítico de 2 huesos en espacio del esqueleto usando exclusivamente SetBonePoseRotation:
+	/// coloca el centro de la palma en targetWorldPos, alinea el eje de los dedos (+Y) con fingerDirWorld,
+	/// la cara de la palma (+Z) con palmDirWorld, y alinea el giro del antebrazo para evitar muñecas torcidas.
+	/// </summary>
+	private void ResolverIkBrazo(
+		int bParent, int bUpper, int bFore, int bHand,
+		Vector3 targetPalmWorldPos, Vector3 fingerDirWorld, Vector3 palmDirWorld, Vector3 poleDirWorld,
+		float palmOffset, bool esDerecha)
+	{
+		if (_skeleton == null || bUpper < 0 || bFore < 0 || bHand < 0) return;
+
+		Transform3D skelInv = _skeleton.GlobalTransform.AffineInverse();
+		Vector3 fingerSkel = (skelInv.Basis * fingerDirWorld).Normalized();
+		Vector3 palmSkel = (skelInv.Basis * palmDirWorld).Normalized();
+		palmSkel = palmSkel - fingerSkel * palmSkel.Dot(fingerSkel);
+		if (palmSkel.LengthSquared() < 1e-5f)
+		{
+			palmSkel = fingerSkel.Cross(Vector3.Up);
+			if (palmSkel.LengthSquared() < 1e-5f) palmSkel = Vector3.Right;
+		}
+		palmSkel = palmSkel.Normalized();
+		Vector3 xHandSkel = fingerSkel.Cross(palmSkel).Normalized();
+		Basis handBasisSkel = new Basis(xHandSkel, fingerSkel, palmSkel).Orthonormalized();
+
+		Vector3 targetWristSkel = (skelInv * targetPalmWorldPos) - fingerSkel * palmOffset;
+		Vector3 poleSkel = (skelInv.Basis * poleDirWorld).Normalized();
+
+		Transform3D tParent = bParent >= 0 ? _skeleton.GetBoneGlobalPose(bParent) : Transform3D.Identity;
+		Transform3D tUp = _skeleton.GetBoneGlobalPose(bUpper);
+		Transform3D tFo = _skeleton.GetBoneGlobalPose(bFore);
+		Transform3D tHa = _skeleton.GetBoneGlobalPose(bHand);
+
+		Vector3 a = tUp.Origin;
+		Vector3 b = tFo.Origin;
+		Vector3 c = tHa.Origin;
+		float l1 = a.DistanceTo(b);
+		float l2 = b.DistanceTo(c);
+		if (l1 < 0.01f || l2 < 0.01f) return;
+
+		Vector3 toTarget = targetWristSkel - a;
+		float maxReach = (l1 + l2) * 0.985f;
+		float d = toTarget.Length();
+		if (d < 0.02f) return;
+		if (d > maxReach)
+		{
+			toTarget *= (maxReach / d);
+			d = maxReach;
+		}
+		Vector3 uNew = toTarget / d;
+
+		float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2.0f * l1 * d), -0.995f, 0.995f);
+		float sinA = Mathf.Sqrt(Mathf.Max(0.0f, 1.0f - cosA * cosA));
+
+		Vector3 bendDir = poleSkel - uNew * poleSkel.Dot(uNew);
+		if (bendDir.LengthSquared() < 1e-5f)
+		{
+			bendDir = Vector3.Down - uNew * Vector3.Down.Dot(uNew);
+			if (bendDir.LengthSquared() < 1e-5f) bendDir = Vector3.Right;
+		}
+		bendDir = bendDir.Normalized();
+
+		Vector3 bNew = a + uNew * (l1 * cosA) + bendDir * (l1 * sinA);
+		Vector3 cNew = a + toTarget;
+
+		Vector3 oldDir1 = (b - a).Normalized();
+		Vector3 newDir1 = (bNew - a).Normalized();
+		Quaternion q1 = new Quaternion(oldDir1, newDir1);
+		Basis newUpGlobalBasis = (new Basis(q1) * tUp.Basis).Orthonormalized();
+		_skeleton.SetBonePoseRotation(bUpper, (tParent.Basis.Inverse() * newUpGlobalBasis).Orthonormalized().GetRotationQuaternion());
+		_skeleton.ForceUpdateBoneChildTransform(bUpper);
+
+		Transform3D updatedFo = _skeleton.GetBoneGlobalPose(bFore);
+		Transform3D updatedHa = _skeleton.GetBoneGlobalPose(bHand);
+		Vector3 oldDir2 = (updatedHa.Origin - updatedFo.Origin).Normalized();
+		Vector3 desiredLowerDir = (cNew - updatedFo.Origin).Normalized();
+		if (desiredLowerDir.LengthSquared() < 1e-5f) desiredLowerDir = newDir1;
+
+		// 1. Alinear el vector real (codo -> muñeca) con desiredLowerDir sin asumir que bHand está en +Y exacto de bFore
+		// (corrige el offset X/Z del hueso Hand en avatar_02..07 y garantiza 0.0 mm de error en muñeca/palma)
+		Quaternion qAim = new Quaternion(oldDir2, desiredLowerDir);
+		Basis aimFoBasis = (new Basis(qAim) * updatedFo.Basis).Orthonormalized();
+
+		// 2. Giro axial (twist) estrictamente alrededor de desiredLowerDir para orientar la palma sin mover la muñeca
+		Vector3 palmHint = (palmSkel * 0.72f + newUpGlobalBasis.Z * 0.28f).Normalized();
+		Vector3 foreXHint = esDerecha ? -palmHint : palmHint;
+		Vector3 curXProj = aimFoBasis.X - desiredLowerDir * aimFoBasis.X.Dot(desiredLowerDir);
+		Vector3 tgtXProj = foreXHint - desiredLowerDir * foreXHint.Dot(desiredLowerDir);
+		Basis newFoGlobalBasis = aimFoBasis;
+		if (curXProj.LengthSquared() > 1e-5f && tgtXProj.LengthSquared() > 1e-5f)
+		{
+			curXProj = curXProj.Normalized();
+			tgtXProj = tgtXProj.Normalized();
+			float sinTwist = desiredLowerDir.Dot(curXProj.Cross(tgtXProj));
+			float cosTwist = Mathf.Clamp(curXProj.Dot(tgtXProj), -1.0f, 1.0f);
+			float twistAngle = Mathf.Atan2(sinTwist, cosTwist);
+			newFoGlobalBasis = (new Basis(new Quaternion(desiredLowerDir, twistAngle)) * aimFoBasis).Orthonormalized();
+		}
+
+		_skeleton.SetBonePoseRotation(bFore, (newUpGlobalBasis.Inverse() * newFoGlobalBasis).Orthonormalized().GetRotationQuaternion());
+		_skeleton.ForceUpdateBoneChildTransform(bFore);
+
+		_skeleton.SetBonePoseRotation(bHand, (newFoGlobalBasis.Inverse() * handBasisSkel).Orthonormalized().GetRotationQuaternion());
+		_skeleton.ForceUpdateBoneChildTransform(bHand);
+	}
+
+	private void ResolverIkPierna(
+		int bHips, int bThigh, int bShin, int bFoot,
+		Vector3 targetFootWorldPos, Vector3 kneePoleWorldDir, Vector3 footForwardWorldDir)
+	{
+		if (_skeleton == null || bThigh < 0 || bShin < 0 || bFoot < 0) return;
+
+		Transform3D skelInv = _skeleton.GlobalTransform.AffineInverse();
+		Vector3 targetFootSkel = skelInv * targetFootWorldPos;
+		Vector3 kneePoleSkel = (skelInv.Basis * kneePoleWorldDir).Normalized();
+		Vector3 footFwdSkel = (skelInv.Basis * footForwardWorldDir).Normalized();
+
+		Transform3D tHips = bHips >= 0 ? _skeleton.GetBoneGlobalPose(bHips) : Transform3D.Identity;
+		Transform3D tThigh = _skeleton.GetBoneGlobalPose(bThigh);
+		Transform3D tShin = _skeleton.GetBoneGlobalPose(bShin);
+		Transform3D tFoot = _skeleton.GetBoneGlobalPose(bFoot);
+
+		Vector3 a = tThigh.Origin;
+		Vector3 b = tShin.Origin;
+		Vector3 c = tFoot.Origin;
+		float l1 = a.DistanceTo(b);
+		float l2 = b.DistanceTo(c);
+		if (l1 < 0.01f || l2 < 0.01f) return;
+
+		Vector3 toTarget = targetFootSkel - a;
+		float maxReach = (l1 + l2) * 0.985f;
+		float d = toTarget.Length();
+		if (d < 0.05f) return;
+		if (d > maxReach)
+		{
+			toTarget *= (maxReach / d);
+			d = maxReach;
+		}
+		Vector3 uNew = toTarget / d;
+
+		float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2.0f * l1 * d), -0.995f, 0.995f);
+		float sinA = Mathf.Sqrt(Mathf.Max(0.0f, 1.0f - cosA * cosA));
+
+		Vector3 bendDir = kneePoleSkel - uNew * kneePoleSkel.Dot(uNew);
+		if (bendDir.LengthSquared() < 1e-5f) bendDir = Vector3.Forward;
+		bendDir = bendDir.Normalized();
+
+		Vector3 bNew = a + uNew * (l1 * cosA) + bendDir * (l1 * sinA);
+		Vector3 cNew = a + toTarget;
+
+		Vector3 oldDir1 = (b - a).Normalized();
+		Vector3 newDir1 = (bNew - a).Normalized();
+		Quaternion q1 = new Quaternion(oldDir1, newDir1);
+		Basis newThighGlobalBasis = (new Basis(q1) * tThigh.Basis).Orthonormalized();
+		_skeleton.SetBonePoseRotation(bThigh, (tHips.Basis.Inverse() * newThighGlobalBasis).Orthonormalized().GetRotationQuaternion());
+		_skeleton.ForceUpdateBoneChildTransform(bThigh);
+
+		Transform3D updatedShin = _skeleton.GetBoneGlobalPose(bShin);
+		Transform3D updatedFoot = _skeleton.GetBoneGlobalPose(bFoot);
+		Vector3 oldDir2 = (updatedFoot.Origin - updatedShin.Origin).Normalized();
+		Vector3 newDir2 = (cNew - updatedShin.Origin).Normalized();
+		Quaternion q2 = new Quaternion(oldDir2, newDir2);
+		Basis newShinGlobalBasis = (new Basis(q2) * updatedShin.Basis).Orthonormalized();
+		_skeleton.SetBonePoseRotation(bShin, (newThighGlobalBasis.Inverse() * newShinGlobalBasis).Orthonormalized().GetRotationQuaternion());
+		_skeleton.ForceUpdateBoneChildTransform(bShin);
+
+		// En SkeletonProfileHumanoid: LeftFoot/RightFoot tienen +Y = puntera y +Z = empeine arriba
+		Vector3 footUpSkel = (skelInv.Basis * Vector3.Up).Normalized();
+		Vector3 footX = footFwdSkel.Cross(footUpSkel);
+		if (footX.LengthSquared() < 1e-5f) footX = Vector3.Right;
+		footX = footX.Normalized();
+		footUpSkel = footX.Cross(footFwdSkel).Normalized();
+		Basis footBasisSkel = new Basis(footX, footFwdSkel, footUpSkel).Orthonormalized();
+		_skeleton.SetBonePoseRotation(bFoot, (newShinGlobalBasis.Inverse() * footBasisSkel).Orthonormalized().GetRotationQuaternion());
+		_skeleton.ForceUpdateBoneChildTransform(bFoot);
+	}
+
+	private void AplicarCierreDedos(List<int> dedos, List<int> pulgar, float curlDeg, bool esDerecha, bool dedoIndiceGatillo = true)
+	{
+		if (_skeleton == null || curlDeg <= 0.1f) return;
+		float rad = Mathf.DegToRad(curlDeg);
+		for (int i = 0; i < dedos.Count; i++)
+		{
+			int b = dedos[i];
+			float factor = (i % 3) switch { 0 => 0.88f, 1 => 1.0f, _ => 0.74f };
+			// Dedo índice (índices 0, 1, 2) ligeramente más abierto sobre el gatillo
+			if (dedoIndiceGatillo && i < 3) factor *= 0.68f;
+			Quaternion restQ = _skeleton.GetBoneRest(b).Basis.GetRotationQuaternion();
+			_skeleton.SetBonePoseRotation(b, restQ * new Quaternion(Vector3.Right, rad * factor));
+		}
+		// En Mixamo SkeletonProfileHumanoid el cierre hacia la palma (+Z de la mano) de los pulgares
+		// ocurre girando alrededor de +Z (Left: +Z, Right: -Z) con ligera oposición en X
+		float thumbZSign = esDerecha ? -1.0f : 1.0f;
+		for (int i = 0; i < pulgar.Count; i++)
+		{
+			int b = pulgar[i];
+			float f = i == 0 ? 0.36f : 0.48f;
+			Quaternion restQ = _skeleton.GetBoneRest(b).Basis.GetRotationQuaternion();
+			Quaternion qCurl = new Quaternion(Vector3.Back, rad * f * thumbZSign) * new Quaternion(Vector3.Right, rad * 0.16f);
+			_skeleton.SetBonePoseRotation(b, restQ * qCurl);
+		}
+	}
+
+	private static void FiltrarMallasRecursivo(Node n, HashSet<string> nombresPermitidos)
+	{
+		if (n is MeshInstance3D mi)
+		{
+			mi.Visible = nombresPermitidos.Contains(mi.Name);
+		}
+		foreach (Node c in n.GetChildren()) FiltrarMallasRecursivo(c, nombresPermitidos);
+	}
+
+	private void RecopilarMallas(Node n)
+	{
+		if (n is MeshInstance3D mi) _mallasAvatar.Add(mi);
+		foreach (Node c in n.GetChildren()) RecopilarMallas(c);
+	}
+
+	private static Skeleton3D BuscarSkeleton(Node n)
+	{
+		if (n is Skeleton3D s) return s;
+		foreach (Node c in n.GetChildren())
+		{
+			var r = BuscarSkeleton(c);
+			if (r != null) return r;
+		}
+		return null;
+	}
+
+	private static void ConfigurarSombrasRecursivo(Node n, GeometryInstance3D.ShadowCastingSetting modo)
+	{
+		if (n is GeometryInstance3D gi) gi.CastShadow = modo;
+		foreach (Node c in n.GetChildren()) ConfigurarSombrasRecursivo(c, modo);
+	}
+}

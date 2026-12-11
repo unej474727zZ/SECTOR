@@ -1,0 +1,66 @@
+[gd_scene format=3 uid="uid://dm433a8lgl0n7"]
+
+[ext_resource type="Script" uid="uid://d1rfvho5ncyrn" path="res://Mundo.cs" id="1_6ba58"]
+[ext_resource type="Script" uid="uid://c2dary8ak6mmo" path="res://Jugador.cs" id="2_lgngo"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_maracay"]
+sky_top_color = Color(0.14, 0.46, 0.90, 1)
+sky_horizon_color = Color(0.76, 0.88, 0.96, 1)
+ground_bottom_color = Color(0.26, 0.27, 0.25, 1)
+ground_horizon_color = Color(0.68, 0.77, 0.80, 1)
+sun_angle_max = 16.0
+
+[sub_resource type="Sky" id="Sky_maracay"]
+sky_material = SubResource("ProceduralSkyMaterial_maracay")
+
+[sub_resource type="Environment" id="Environment_maracay"]
+background_mode = 2
+sky = SubResource("Sky_maracay")
+ambient_light_source = 3
+ambient_light_color = Color(0.78, 0.87, 0.98, 1)
+ambient_light_energy = 0.46
+tonemap_mode = 3
+tonemap_exposure = 1.06
+adjustment_enabled = true
+adjustment_brightness = 1.01
+adjustment_contrast = 1.07
+adjustment_saturation = 1.08
+fog_enabled = true
+fog_light_color = Color(0.76, 0.86, 0.95, 1)
+fog_density = 0.00034
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_hgem4"]
+radius = 0.30
+height = 1.8
+
+[node name="Mundo" type="Node3D" unique_id=1355148118]
+script = ExtResource("1_6ba58")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=2039520657]
+environment = SubResource("Environment_maracay")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=953060574]
+transform = Transform3D(0.819152, -0.368688, 0.439385, 0, 0.766044, 0.642788, -0.573576, -0.526541, 0.627507, 0, 120, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 1.52
+shadow_enabled = true
+shadow_bias = 0.08
+shadow_normal_bias = 1.85
+shadow_blur = 1.15
+directional_shadow_mode = 1
+directional_shadow_split_1 = 0.28
+directional_shadow_fade_start = 0.78
+directional_shadow_max_distance = 110.0
+
+[node name="Jugador" type="CharacterBody3D" parent="." unique_id=1891345719]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0)
+script = ExtResource("2_lgngo")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Jugador" unique_id=147912840]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_hgem4")
+
+[node name="Camera3D" type="Camera3D" parent="Jugador" unique_id=223121450]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)
+fov = 75.0
+far = 2500.0
