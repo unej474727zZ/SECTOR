@@ -30,8 +30,17 @@ public partial class ControlesTactiles : Control
 	public bool AutoFireActivo => _autoFireActivo;
 	public bool DisparandoSecundario => _btnSecundarioPresionado;
 	public bool TurboTanque => _btnTurboPresionado || _turboToggle;
-	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr (a pie en móvil).</summary>
-	public int ModoMarchaMovil { get; private set; } = 0;
+	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr, 3 = Casual (por defecto al iniciar en móvil).</summary>
+	public int ModoMarchaMovil { get; private set; } = 3;
+
+	public void EstablecerModoMarcha(int modo)
+	{
+		int clamped = Mathf.PosMod(modo, 4);
+		if (ModoMarchaMovil == clamped) return;
+		ModoMarchaMovil = clamped;
+		if (ModoMarchaMovil == 3) _autoFireActivo = false;
+		QueueRedraw();
+	}
 	public bool FrenandoVehiculo => _btnFrenoPresionado;
 	public bool HablandoMic => _btnMicPresionado;
 	public bool DronSubiendo => _btnDronSubirPresionado && _jugador != null && _jugador.EnModoDron;
@@ -79,6 +88,7 @@ public partial class ControlesTactiles : Control
 	private Vector2 _ultimoTapPos = Vector2.Zero;
 
 	private bool _btnSecundarioPresionado = false;
+	private bool _btnKfBloqPresionado = false;
 	private bool _btnTurboPresionado = false;
 	private bool _btnFrenoPresionado = false;
 	private bool _btnMicPresionado = false;
@@ -315,6 +325,45 @@ public partial class ControlesTactiles : Control
 			ColorBorde = new Color(1.0f, 0.65f, 0.32f, 0.52f),
 			Rect = new Rect2(xIzq, yC4, wSec, hSec),
 			FontSize = fsMed
+		});
+
+		// Botones dedicados de LA HORA DEL KUNG FU (visibles solo en modo Puños/Kung Fu)
+		float xKfCol = xIzq - gap - wSec;
+		_botones.Add(new RectBoton
+		{
+			Id = "KF_PATADA",
+			Texto = "PATADA",
+			ColorFondo = new Color(0.95f, 0.44f, 0.10f, 0.28f),
+			ColorBorde = new Color(1.0f, 0.78f, 0.24f, 0.90f),
+			Rect = new Rect2(xIzq, yC4, wSec, hSec),
+			FontSize = fsMed
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "KF_BLOQ",
+			Texto = "BLOQ",
+			ColorFondo = new Color(0.14f, 0.56f, 0.92f, 0.26f),
+			ColorBorde = new Color(0.42f, 0.86f, 1.0f, 0.88f),
+			Rect = new Rect2(xKfCol, vp.Y - margenAbj - hSec, wSec, hSec),
+			FontSize = fsMed
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "KF_ROLL",
+			Texto = "ESQUIVE",
+			ColorFondo = new Color(0.14f, 0.78f, 0.48f, 0.26f),
+			ColorBorde = new Color(0.42f, 1.0f, 0.72f, 0.88f),
+			Rect = new Rect2(xKfCol, yC4, wSec, hSec),
+			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "KF_TAUNT",
+			Texto = "TAUNT",
+			ColorFondo = new Color(0.62f, 0.22f, 0.86f, 0.24f),
+			ColorBorde = new Color(0.86f, 0.56f, 1.0f, 0.85f),
+			Rect = new Rect2(xFuego, yC4 - gap * 0.5f, wFuego, 46.0f * _escala),
+			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
 		});
 
 		// ▲ SUBIR y ▼ BAJAR (EXCLUSIVOS al volar el DRON FPV)
@@ -571,7 +620,9 @@ public partial class ControlesTactiles : Control
 		if (btn.Id == "SALTAR") return !enVeh && !_jugador.EnModoDron;
 		if (btn.Id == "DRON_UP" || btn.Id == "DRON_DN") return !enVeh && _jugador.EnModoDron;
 		if (btn.Id == "USAR") return _jugador.NecesitaUsar;
-		if (btn.Id == "DETONAR") return enVeh || (!_jugador.EnModoDron && (_jugador.CargandoObjeto || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados));
+		if (btn.Id == "DETONAR") return enVeh || (!_jugador.EnModoDron && !_jugador.EnModoKungFu && (_jugador.CargandoObjeto || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados));
+		if (btn.Id == "KF_PATADA" || btn.Id == "KF_BLOQ" || btn.Id == "KF_ROLL" || btn.Id == "KF_TAUNT")
+			return _jugador.EnModoKungFu;
 		if (btn.Id == "SUBIR_M" || btn.Id == "BAJAR_M")
 			return false;
 		if (btn.Id == "VISTA") return !enVeh && !_jugador.EnModoDron;
@@ -601,6 +652,8 @@ public partial class ControlesTactiles : Control
 		_dedoDisparoPantalla = -1;
 		_ultimoTapMs = 0;
 		_btnSecundarioPresionado = false;
+		_btnKfBloqPresionado = false;
+		_jugador?.EstablecerBloqueoKungFuMovil(false);
 		_btnTurboPresionado = false;
 		_btnFrenoPresionado = false;
 		_btnMicPresionado = false;
@@ -626,7 +679,7 @@ public partial class ControlesTactiles : Control
 	public override void _Process(double delta)
 	{
 		if (!Activo || _jugador == null) return;
-		if (_jugador.EnInspectorSandbox || _jugador.ChatAbierto)
+		if (_jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto)
 		{
 			if (_vistaDedo != -1 || _dedoMovimiento != -1 || _dedosCamara.Count > 0 || _armasDedo != -1 || _btnMicPresionado)
 			{
@@ -711,6 +764,11 @@ public partial class ControlesTactiles : Control
 			_disparoCanonPendiente = true;
 			return;
 		}
+		if (_jugador.EnModoKungFu)
+		{
+			_jugador.EjecutarPunoKungFu();
+			return;
+		}
 		_jugador.DispararUnTiroMovil();
 	}
 
@@ -718,7 +776,7 @@ public partial class ControlesTactiles : Control
 	{
 		if (!Activo || _jugador == null) return;
 
-		if (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto)
+		if (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto)
 		{
 			if (_dedoMovimiento != -1 || _dedosCamara.Count > 0 || _toquesPantalla.Count > 0 ||
 				_autoFireActivo || _dedoDisparoPantalla != -1 || _btnSecundarioPresionado ||
@@ -1078,10 +1136,27 @@ public partial class ControlesTactiles : Control
 			if (presionado) _disparoMgPendiente = true;
 			return;
 		}
+		if (id == "KF_BLOQ")
+		{
+			_btnKfBloqPresionado = presionado && _jugador.EnModoKungFu;
+			_jugador.EstablecerBloqueoKungFuMovil(_btnKfBloqPresionado);
+			QueueRedraw();
+			return;
+		}
 		if (!presionado) return;
+
+		if (id == "KF_PATADA") { _jugador.EjecutarPatadaKungFu(); QueueRedraw(); return; }
+		if (id == "KF_ROLL") { _jugador.EjecutarEsquiveKungFu(); QueueRedraw(); return; }
+		if (id == "KF_TAUNT") { _jugador.EjecutarTauntKungFu(); QueueRedraw(); return; }
 
 		if (id == "FUEGO")
 		{
+			if (!enVeh && _jugador != null && _jugador.EnModoKungFu)
+			{
+				_jugador.EjecutarPunoKungFu();
+				QueueRedraw();
+				return;
+			}
 			if (!enVeh && _jugador != null && _jugador.CargandoObjeto)
 			{
 				_jugador.LanzarObjetoCargado();
@@ -1111,7 +1186,9 @@ public partial class ControlesTactiles : Control
 			}
 			else
 			{
-				ModoMarchaMovil = (ModoMarchaMovil + 1) % 3;
+				ModoMarchaMovil = (ModoMarchaMovil + 1) % 4;
+				if (ModoMarchaMovil == 3) _autoFireActivo = false;
+				_jugador?.NotificarCambioMarchaMovil(ModoMarchaMovil);
 			}
 			QueueRedraw();
 			return;
@@ -1235,7 +1312,7 @@ public partial class ControlesTactiles : Control
 
 	public override void _Draw()
 	{
-		if (!Activo || (_jugador != null && (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto))) return;
+		if (!Activo || (_jugador != null && (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto))) return;
 		if (_botones.Count == 0 || GetViewportRect().Size.DistanceSquaredTo(_ultimoViewport) > 4.0f)
 		{
 			RecalcularBotones();
@@ -1287,7 +1364,7 @@ public partial class ControlesTactiles : Control
 					? (_turboToggle ? "TURBO ON" : "TURBO")
 					: ((_jugador != null && _jugador.AgotadoEstamina)
 						? "AGOTADO"
-						: (ModoMarchaMovil == 2 ? "CORRER" : (ModoMarchaMovil == 1 ? "TROTE" : "CAMINAR"))),
+						: (ModoMarchaMovil == 3 ? "CASUAL" : (ModoMarchaMovil == 2 ? "CORRER" : (ModoMarchaMovil == 1 ? "TROTE" : "CAMINAR")))),
 				"MIC" => _btnMicPresionado ? "🎙 HABLA" : "🎙 MIC",
 				"CHAT" => (ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0)
 					? $"CHAT({ChatSocialManager.Instancia.TotalNoLeidos})"
@@ -1319,7 +1396,8 @@ public partial class ControlesTactiles : Control
 			};
 
 			bool pulsado = btn.Dedo >= 0;
-			bool turboActivo = (btn.Id == "TURBO" && ((enVeh || enDron) ? _turboToggle : ModoMarchaMovil > 0)) ||
+			bool esCasualBtn = (btn.Id == "TURBO" && !enVeh && !enDron && ModoMarchaMovil == 3);
+			bool turboActivo = (btn.Id == "TURBO" && ((enVeh || enDron) ? _turboToggle : (ModoMarchaMovil == 1 || ModoMarchaMovil == 2))) ||
 							   (btn.Id == "VISTA") ||
 							   (btn.Id == "MIC" && _btnMicPresionado) ||
 							   (btn.Id == "CHAT" && ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0) ||
@@ -1330,14 +1408,18 @@ public partial class ControlesTactiles : Control
 
 			Color fondoBase = logsCopiado
 				? new Color(0.10f, 0.85f, 0.42f, 0.42f)
-				: (turboActivo
-					? new Color(0.14f, 0.85f, 1.0f, 0.36f)
-					: (resaltarSubir ? new Color(0.20f, 0.88f, 0.42f, 0.34f) : btn.ColorFondo));
+				: (esCasualBtn
+					? new Color(0.18f, 0.72f, 0.62f, 0.36f)
+					: (turboActivo
+						? new Color(0.14f, 0.85f, 1.0f, 0.36f)
+						: (resaltarSubir ? new Color(0.20f, 0.88f, 0.42f, 0.34f) : btn.ColorFondo)));
 			Color bordeBase = logsCopiado
 				? new Color(0.45f, 1.0f, 0.68f, 0.96f)
-				: (turboActivo
-					? new Color(0.55f, 0.96f, 1.0f, 0.94f)
-					: (resaltarSubir ? new Color(0.45f, 1.0f, 0.65f, 0.88f) : btn.ColorBorde));
+				: (esCasualBtn
+					? new Color(0.55f, 0.96f, 0.85f, 0.92f)
+					: (turboActivo
+						? new Color(0.55f, 0.96f, 1.0f, 0.94f)
+						: (resaltarSubir ? new Color(0.45f, 1.0f, 0.65f, 0.88f) : btn.ColorBorde)));
 
 			Color fondo = pulsado ? new Color(fondoBase.R, fondoBase.G, fondoBase.B, 0.50f) : fondoBase;
 			Color borde = pulsado ? new Color(bordeBase.R, bordeBase.G, bordeBase.B, 0.95f) : bordeBase;
@@ -1370,14 +1452,19 @@ public partial class ControlesTactiles : Control
 		if (font == null) return;
 
 		bool cargandoObj = !enTanque && !enMoto && _jugador != null && _jugador.CargandoObjeto;
+		bool enKungFu = !enTanque && !enMoto && !cargandoObj && _jugador != null && _jugador.EnModoKungFu;
 		string titulo = cargandoObj
 			? "LANZAR"
-			: (_autoFireActivo
-				? "FUEGO: FIJADO"
-				: (enTanque ? "125mm AUTO" : (enMoto ? "TIRO AUTO" : "FUEGO")));
+			: (enKungFu
+				? "PUÑO"
+				: (_autoFireActivo
+					? "FUEGO: FIJADO"
+					: (enTanque ? "125mm AUTO" : (enMoto ? "TIRO AUTO" : "FUEGO"))));
 		string sub = cargandoObj
 			? $"{_jugador.MasaObjetoCargadoKg:F1} KG"
-			: (_autoFireActivo ? "TOCA PARA PARAR" : "DISPARO AUTO");
+			: (enKungFu
+				? "COMBO KUNG FU"
+				: (_autoFireActivo ? "TOCA PARA PARAR" : "DISPARO AUTO"));
 
 		Vector2 ts = font.GetStringSize(titulo, HorizontalAlignment.Left, -1, btn.FontSize);
 		Vector2 p = btn.Rect.Position + new Vector2((btn.Rect.Size.X - ts.X) * 0.5f, btn.Rect.Size.Y * 0.45f + ts.Y * 0.28f);

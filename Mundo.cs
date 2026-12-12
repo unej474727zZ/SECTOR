@@ -1140,8 +1140,10 @@ public partial class Mundo : Node3D
 
 	/// <summary>
 	/// Convierte todos los edificios intactos tocados por el radio de una explosión y reconstruye cada chunk afectado solo 1 vez.
+	/// Devuelve los edificios recién convertidos sin interior previo para poder revertir los que no reciban daño alguno
+	/// (evita acumular cientos de StaticBody3D innecesarios en Jolt Physics y mantiene FPS altos).
 	/// </summary>
-	public void AsegurarEdificiosDestructiblesEnRadio(Vector3 centro, float radio)
+	public List<EdificioDestructible> AsegurarEdificiosDestructiblesEnRadio(Vector3 centro, float radio)
 	{
 		int minCx = Mathf.FloorToInt((centro.X - radio) / TamanoChunk) - 1;
 		int maxCx = Mathf.FloorToInt((centro.X + radio) / TamanoChunk) + 1;
@@ -1149,6 +1151,7 @@ public partial class Mundo : Node3D
 		int maxCz = Mathf.FloorToInt((centro.Z + radio) / TamanoChunk) + 1;
 
 		var chunksSucios = new HashSet<Vector2I>();
+		var recienConvertidos = new List<EdificioDestructible>();
 
 		for (int cx = minCx; cx <= maxCx; cx++)
 		{
@@ -1169,13 +1172,50 @@ public partial class Mundo : Node3D
 					float dz = centro.Z - qz;
 					if (dx * dx + dy * dy + dz * dz <= radio * radio)
 					{
-						if (ConvertirRegistroADestructible(ed, reconstruirChunk: false) != null)
+						bool teniaInterior = ed.InteriorActivo;
+						bool yaExistia = _edificiosDestructibles.ContainsKey(ed.Id);
+						var conv = ConvertirRegistroADestructible(ed, reconstruirChunk: false);
+						if (conv != null)
 						{
 							chunksSucios.Add(ed.Chunk);
+							if (!yaExistia && !teniaInterior) recienConvertidos.Add(conv);
 						}
 					}
 				}
 			}
+		}
+
+		foreach (var chunkKey in chunksSucios)
+		{
+			ReconstruirChunk(chunkKey);
+		}
+		return recienConvertidos;
+	}
+
+	/// <summary>
+	/// Revierte al chunk estático cualquier edificio recién convertido cuyo borde AABB rozó el radio
+	/// de la explosión pero cuyas piezas estructurales quedaron 100% intactas (libera cuerpos Jolt y draw calls).
+	/// </summary>
+	public void RevertirDestructiblesIntactos(List<EdificioDestructible> candidatos)
+	{
+		if (candidatos == null || candidatos.Count == 0) return;
+		var chunksSucios = new HashSet<Vector2I>();
+
+		for (int i = 0; i < candidatos.Count; i++)
+		{
+			var ed = candidatos[i];
+			if (ed == null || !IsInstanceValid(ed) || ed.Registro == null) continue;
+			if (ed.TieneDanoReal()) continue;
+
+			var reg = ed.Registro;
+			if (!_edificiosDestructibles.Remove(reg.Id)) continue;
+
+			reg.Destruido = false;
+			if (EdificiosDanados > 0) EdificiosDanados--;
+			ed.GetParent()?.RemoveChild(ed);
+			ed.QueueFree();
+			InvalidarCacheAoVecindario(reg.Chunk);
+			chunksSucios.Add(reg.Chunk);
 		}
 
 		foreach (var chunkKey in chunksSucios)
@@ -2751,6 +2791,7 @@ public partial class Mundo : Node3D
 	{
 		if (_nodosChunks.TryGetValue(chunkKey, out var viejo) && GodotObject.IsInstanceValid(viejo))
 		{
+			viejo.GetParent()?.RemoveChild(viejo);
 			viejo.QueueFree();
 			_nodosChunks.Remove(chunkKey);
 		}

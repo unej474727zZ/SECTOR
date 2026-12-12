@@ -27,6 +27,7 @@ public partial class RedMultijugador : Node
 	public const ushort FlagEnMoto = 1 << 4;
 	public const ushort FlagEnTanque = 1 << 5;
 	public const ushort FlagSatelite = 1 << 6;
+	public const ushort FlagSentado = 1 << 7;
 
 	public enum ModoRed
 	{
@@ -462,6 +463,10 @@ public partial class RedMultijugador : Node
 	{
 		if (Conectado()) Rpc(MethodName.RpcAccionRecargar);
 	}
+	public void NotificarAccionKungFu(string anim, float dur)
+	{
+		if (Conectado()) Rpc(MethodName.RpcAccionKungFu, anim, dur);
+	}
 	public void NotificarDanoAPeer(long objetivoPeerId, float dano)
 	{
 		if (Conectado()) RpcId(objetivoPeerId, MethodName.RpcRecibirDanoDesdePeer, dano, Multiplayer.GetUniqueId());
@@ -803,6 +808,16 @@ public partial class RedMultijugador : Node
 		DisparoRemotoDetectado?.Invoke(origen, dir, "MISIL ATGM", tirador);
 		if (_esHeadless || _gestor == null) return;
 		_gestor.LanzarMisilAtgm(origen, dir, objetivo);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+	private void RpcAccionKungFu(string anim, float dur)
+	{
+		long sender = Multiplayer.GetRemoteSenderId();
+		if (_remotos.TryGetValue(sender, out var rem) && GodotObject.IsInstanceValid(rem))
+		{
+			rem.EjecutarAccionKungFu(anim, dur);
+		}
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]

@@ -144,7 +144,7 @@ public partial class LobbyAvatar : Control
 		lblTitulo.AddThemeColorOverride("font_color", new Color(0.32f, 0.86f, 1.0f));
 		hdr.AddChild(lblTitulo);
 
-		var lblTip = new Label { Text = "16 Armas (M16A2 · Deagle · SMG · .50 · Minigun · Llamas · Sierra · DShK · Gancho · RPG · ATGM · C4 · M67/RKG-3 · Sat · M18 Humo) · Radio Trance" };
+		var lblTip = new Label { Text = "17 Armas (M16A2 · Deagle · SMG · .50 · Minigun · Llamas · Sierra · DShK · Gancho · RPG · ATGM · C4 · M67/RKG-3 · Sat · M18 · Revólver .44) · Radio Trance" };
 		lblTip.AddThemeFontSizeOverride("font_size", 12);
 		lblTip.AddThemeColorOverride("font_color", new Color(0.70f, 0.82f, 0.94f));
 		hdr.AddChild(lblTip);

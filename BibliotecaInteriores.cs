@@ -47,6 +47,7 @@ public static class BibliotecaInteriores
 	public static StandardMaterial3D MatHierroPuertaFallback { get; private set; }
 	public static StandardMaterial3D MatSantaMariaFallback { get; private set; }
 	public static StandardMaterial3D MatUmbralConcreto { get; private set; }
+	public static ShaderMaterial MatPantallaTvRuidoCosmico { get; private set; }
 
 	private static bool _inicializado = false;
 
@@ -242,6 +243,57 @@ public static class BibliotecaInteriores
 			AlbedoColor = new Color(0.54f, 0.53f, 0.50f),
 			Roughness = 0.92f
 		};
+
+		var shTvCosmico = new Shader
+		{
+			Code = @"shader_type spatial;
+render_mode cull_back;
+
+varying vec3 v_local_pos;
+varying vec3 v_local_nrm;
+
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+void vertex() {
+	v_local_pos = VERTEX;
+	v_local_nrm = NORMAL;
+}
+
+void fragment() {
+	// Solo visible mirando la pantalla frontal (+Z) de frente; de lado o atrás queda vidrio oscuro
+	float frenteCara = step(0.5, v_local_nrm.z);
+	float frenteCam = smoothstep(0.18, 0.52, dot(normalize(NORMAL), normalize(VIEW)));
+	float visFrente = frenteCara * frenteCam;
+
+	// Ruido cósmico analógico (Fondo Cósmico de Microondas del Big Bang) animado a ~24 Hz
+	float frame = floor(TIME * 24.0);
+	vec2 pix = floor(v_local_pos.xy * 180.0);
+	float ruidoBase = hash12(pix + vec2(frame * 17.31, frame * 9.73));
+	float ruidoFino = hash12(floor(v_local_pos.xy * 340.0) + vec2(frame * 31.17, -frame * 13.41));
+
+	// Finas líneas de escaneo CRT + onda/banda de barrido VHF
+	float scan = 0.86 + 0.14 * sin(v_local_pos.y * 540.0 + TIME * 4.5);
+	float barra = exp(-pow(fract(v_local_pos.y * 1.45 - TIME * 0.32) - 0.5, 2.0) * 60.0);
+
+	float nieve = smoothstep(0.10, 0.90, mix(ruidoBase, ruidoFino, 0.45));
+	float chispaCmb = step(0.962, hash12(pix + vec2(frame * 47.1, frame * 23.7)));
+	vec3 colNieve = mix(vec3(0.04, 0.05, 0.07), vec3(0.93, 0.96, 1.0), nieve);
+	colNieve += vec3(0.20, 0.28, 0.44) * chispaCmb + vec3(0.10, 0.13, 0.18) * barra;
+	colNieve *= scan;
+
+	vec3 vidrioApagado = vec3(0.035, 0.04, 0.048);
+	ALBEDO = mix(vidrioApagado, colNieve, visFrente);
+	EMISSION = colNieve * (0.95 * visFrente);
+	ROUGHNESS = mix(0.22, 0.46, visFrente);
+	METALLIC = 0.05;
+}
+"
+		};
+		MatPantallaTvRuidoCosmico = new ShaderMaterial { Shader = shTvCosmico };
 	}
 
 	/// <summary>
@@ -273,8 +325,9 @@ public static class BibliotecaInteriores
 					Aabb aabb = CalcularAabbRecursivo(n3, Transform3D.Identity);
 					if (aabb.Size.X > 0.001f && aabb.Size.Y > 0.001f)
 					{
+						bool esTelevisor = ruta.Contains("televisor_", StringComparison.OrdinalIgnoreCase);
 						meta.Escena = packed;
-						meta.MallaFusionada = HornearMallaUnica(n3);
+						meta.MallaFusionada = HornearMallaUnica(n3, esTelevisor);
 						meta.Limites = aabb;
 						meta.Valido = true;
 					}
@@ -290,7 +343,7 @@ public static class BibliotecaInteriores
 	/// Fusiona todas las sub-mallas de un .glb de interior/coroto una sola vez al cargarlo (agrupadas por Material),
 	/// reduciendo de 6-11 draw calls y sub-nodos a 1 solo MeshInstance3D instantáneo al hidratar casas.
 	/// </summary>
-	private static ArrayMesh HornearMallaUnica(Node3D raiz)
+	private static ArrayMesh HornearMallaUnica(Node3D raiz, bool esTelevisor = false)
 	{
 		var grupos = new Dictionary<Material, SurfaceTool>();
 		var orden = new List<Material>();
@@ -305,6 +358,11 @@ public static class BibliotecaInteriores
 				for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
 				{
 					Material mat = mi.GetActiveMaterial(s) ?? mi.Mesh.SurfaceGetMaterial(s) ?? fallback;
+					if (esTelevisor && MatPantallaTvRuidoCosmico != null &&
+						string.Equals(mat.ResourceName, "metal", StringComparison.OrdinalIgnoreCase))
+					{
+						mat = MatPantallaTvRuidoCosmico;
+					}
 					if (!grupos.TryGetValue(mat, out var st))
 					{
 						st = new SurfaceTool();

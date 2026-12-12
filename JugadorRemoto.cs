@@ -191,7 +191,11 @@ public partial class JugadorRemoto : CharacterBody3D
 		if (armaId != _armaActual)
 		{
 			_armaActual = armaId;
-			_rig?.EquiparArma(_armaActual);
+			bool esCasual = (_armaActual == 255);
+			bool esKungFu = (_armaActual == 17);
+			_rig?.EstablecerModoCasual(esCasual);
+			_rig?.EstablecerModoKungFu(esKungFu);
+			if (!esCasual && !esKungFu) _rig?.EquiparArma(_armaActual);
 		}
 
 		if (_colision != null)
@@ -246,6 +250,7 @@ public partial class JugadorRemoto : CharacterBody3D
 			bool enSuelo = (_flags & RedMultijugador.FlagEnSuelo) != 0;
 			bool enVeh = (_flags & (RedMultijugador.FlagEnTanque | RedMultijugador.FlagEnMoto)) != 0;
 			bool sat = (_flags & RedMultijugador.FlagSatelite) != 0;
+			bool sentado = (_flags & RedMultijugador.FlagSentado) != 0;
 			_rig.Visible = !enVeh;
 			if (!enVeh)
 			{
@@ -254,6 +259,7 @@ public partial class JugadorRemoto : CharacterBody3D
 				{
 					_rig.EstablecerLodDistancia(cam.GlobalPosition.DistanceTo(GlobalPosition));
 				}
+				_rig.EstablecerSentado(sentado, _timerHablando > 0.0f);
 				_rig.ActualizarMovimiento(_targetVelLocal, enSuelo, false, sat, _targetPitch, EstaMuerto);
 			}
 		}
@@ -288,6 +294,7 @@ public partial class JugadorRemoto : CharacterBody3D
 	public void EjecutarAccionDisparo() => _rig?.ReproducirDisparo();
 	public void EjecutarAccionRecarga() => _rig?.ReproducirRecarga();
 	public void EjecutarAccionImpacto() => _rig?.ReproducirImpacto();
+	public void EjecutarAccionKungFu(string anim, float dur) => _rig?.ReproducirAccionKungFu(anim, dur);
 
 	public void EjecutarAccionPlantarC4(Vector3 hitPos, Vector3 hitNormal, bool enSuelo, GestorDestruccion gestor)
 	{

@@ -41,6 +41,8 @@ public partial class GestorVehiculosUrbanos : Node3D
 		public bool PausaRay;
 		public bool BloqueadoPorJugador;
 		public float CooldownBocina;
+		public bool EsMadDriver;
+		public float FaseZigZagMad;
 		public Godot.Collections.Array<Rid> ExclSelf;
 	}
 
@@ -83,6 +85,7 @@ public partial class GestorVehiculosUrbanos : Node3D
 	private float _acumStreaming = 0.4f;
 	private float _acumTrafico = 0.0f;
 	private float _acumAudioCalle = 0.0f;
+	private float _timerMadDriver = 52.0f;
 	private int _rrTraficoRay = 0;
 	private readonly List<(float DistSq, Vector3 Pos, float VelNorm)> _candAudioCalle = new();
 	private readonly List<(Vector3 Pos, float VelNorm)> _topAudioCalle = new(3);
@@ -720,13 +723,13 @@ public partial class GestorVehiculosUrbanos : Node3D
 					float dHit = oriR.DistanceTo(hit["position"].AsVector3());
 					if (col is Jugador)
 					{
-						if (dHit < distObst) { distObst = dHit; porJug = true; porBus = false; }
+						if (!ag.EsMadDriver && dHit < distObst) { distObst = dHit; porJug = true; porBus = false; }
 					}
 					else if (col is VehiculoUrbano vuHit)
 					{
 						Vector3 dvHit = vuHit.GlobalPosition - v.GlobalPosition;
 						dvHit.Y = 0.0f;
-						if (DebeCederAnteVehiculo(vuHit, dvHit, out _, out float latS) && dHit < distObst)
+						if (!ag.EsMadDriver && DebeCederAnteVehiculo(vuHit, dvHit, out _, out float latS) && dHit < distObst)
 						{
 							distObst = dHit;
 							porJug = vuHit.OcupadoPorJugador;
@@ -736,7 +739,7 @@ public partial class GestorVehiculosUrbanos : Node3D
 					}
 					else if (col is TanqueT72 || col is MotoUrbana || col is CivilPanico || col is EnemigoIA)
 					{
-						if (dHit < distObst) { distObst = dHit; porJug = false; porBus = false; }
+						if (!ag.EsMadDriver && dHit < distObst) { distObst = dHit; porJug = false; porBus = false; }
 					}
 					else if (r == 0 && dHit < 3.8f && dHit < distObst)
 					{
@@ -790,11 +793,20 @@ public partial class GestorVehiculosUrbanos : Node3D
 
 			if (ag.TimerEvasion > 0.0f) ag.TimerEvasion -= dt;
 			float distParada = porBus ? 8.8f : (porJug ? 7.0f : 5.6f);
-			bool detenerYa = distObst < distParada && !(ag.TimerEvasion > 0.0f && !porBus && !porJug && distObst > 1.8f);
+			bool detenerYa = !ag.EsMadDriver && distObst < distParada && !(ag.TimerEvasion > 0.0f && !porBus && !porJug && distObst > 1.8f);
 			ag.PausaRay = detenerYa;
 			ag.BloqueadoPorJugador = porJug && detenerYa;
 
 			if (ag.CooldownBocina > 0.0f) ag.CooldownBocina -= dt;
+			if (ag.EsMadDriver)
+			{
+				ag.FaseZigZagMad += dt * 2.6f;
+				if (ag.CooldownBocina <= 0.0f && v.GlobalPosition.DistanceSquaredTo(posJ) < 68.0f * 68.0f)
+				{
+					_gestor?.Audio?.ReproducirBocinaCarro(v.GlobalPosition, esBus: false);
+					ag.CooldownBocina = (float)GD.RandRange(1.5, 2.7);
+				}
+			}
 			if (ag.PausaRay)
 			{
 				ag.TimerBloqueo += dt;
@@ -878,21 +890,59 @@ public partial class GestorVehiculosUrbanos : Node3D
 			Vector2 d2 = distGuia > 0.1f ? toGuia / distGuia : f2;
 			float cross = f2.X * d2.Y - f2.Y * d2.X;
 			float dot = f2.Dot(d2);
-			float steer = Mathf.Clamp(cross * 2.0f + (ag.TimerEvasion > 0.0f ? ag.EvasionSteer : 0.0f), -1.0f, 1.0f);
+			float steer = Mathf.Clamp(cross * 2.0f + (ag.TimerEvasion > 0.0f ? ag.EvasionSteer : 0.0f) + (ag.EsMadDriver ? Mathf.Sin(ag.FaseZigZagMad) * 0.30f : 0.0f), -1.0f, 1.0f);
 			if (dot < 0.0f) steer = cross >= 0.0f ? 1.0f : -1.0f;
 
-			float maxKmh = ag.TimerEvasion > 0.0f ? 16.0f : 32.0f;
-			if (fueraDeCarril) maxKmh = Mathf.Min(maxKmh, 14.0f);
-			if (distObst < rangoSensor && ag.TimerEvasion <= 0.0f)
+			float maxKmh = ag.EsMadDriver ? 104.0f : (ag.TimerEvasion > 0.0f ? 16.0f : 32.0f);
+			if (!ag.EsMadDriver && fueraDeCarril) maxKmh = Mathf.Min(maxKmh, 14.0f);
+			if (!ag.EsMadDriver && distObst < rangoSensor && ag.TimerEvasion <= 0.0f)
 			{
 				float factorCautela = Mathf.Clamp((distObst - distParada) / (rangoSensor - distParada), 0.0f, 1.0f);
 				maxKmh = Mathf.Lerp(4.0f, maxKmh, factorCautela);
 			}
-			bool frenarSuave = v.VelocidadKmh > maxKmh + 4.5f;
-			float throttle = frenarSuave ? 0.0f : (v.VelocidadKmh > maxKmh ? 0.16f : (dot < 0.72f ? 0.42f : 0.68f));
+			bool frenarSuave = !ag.EsMadDriver && v.VelocidadKmh > maxKmh + 4.5f;
+			float throttle = ag.EsMadDriver ? 1.0f : (frenarSuave ? 0.0f : (v.VelocidadKmh > maxKmh ? 0.16f : (dot < 0.72f ? 0.42f : 0.68f)));
 			v.EstablecerEntradaIa(throttle, steer, freno: frenarSuave);
 		}
 		_rrTraficoRay++;
+
+		// MAD DRIVER 100% sorpresivo (sin radar ni avisos HUD): periódicamente un conductor NPC pierde el control!
+		bool hayMadDriverActivo = false;
+		for (int m = 0; m < _trafico.Count; m++)
+		{
+			if (_trafico[m].EsMadDriver) { hayMadDriverActivo = true; break; }
+		}
+		if (!hayMadDriverActivo)
+		{
+			_timerMadDriver -= dt;
+			if (_timerMadDriver <= 0.0f)
+			{
+				AgenteTrafico candidato = null;
+				float mejorDistSq = float.MaxValue;
+				for (int m = 0; m < _trafico.Count; m++)
+				{
+					var agC = _trafico[m];
+					if (agC.Veh == null || !IsInstanceValid(agC.Veh) || agC.Veh.EsAutobus || agC.Veh.OcupadoPorJugador || agC.Veh.Destruido) continue;
+					float dSq = agC.Veh.GlobalPosition.DistanceSquaredTo(posJ);
+					if (dSq >= 38.0f * 38.0f && dSq <= 135.0f * 135.0f && dSq < mejorDistSq)
+					{
+						mejorDistSq = dSq;
+						candidato = agC;
+					}
+				}
+				if (candidato != null)
+				{
+					candidato.EsMadDriver = true;
+					candidato.FaseZigZagMad = (float)GD.RandRange(0.0, Mathf.Tau);
+					candidato.CooldownBocina = 0.2f;
+					_timerMadDriver = (float)GD.RandRange(75.0, 128.0);
+				}
+				else
+				{
+					_timerMadDriver = 12.0f;
+				}
+			}
+		}
 
 		if (_trafico.Count < MaxTraficoNpc)
 		{

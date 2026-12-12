@@ -252,7 +252,16 @@ public partial class VozLiveManager : Node
 			if (!_esAndroid)
 			{
 				string[] devs = ObtenerDispositivosEntrada();
-				if (devs.Length == 0)
+				bool tieneMicReal = false;
+				foreach (string d in devs)
+				{
+					if (!string.IsNullOrWhiteSpace(d) && !d.Equals("Default", StringComparison.OrdinalIgnoreCase))
+					{
+						tieneMicReal = true;
+						break;
+					}
+				}
+				if (!tieneMicReal)
 				{
 					EstadoTexto = "Sin micrófono conectado (solo escucha)";
 					EstadoVozCambiado?.Invoke();

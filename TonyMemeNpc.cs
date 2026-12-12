@@ -1,0 +1,648 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// NPC interactivo del meme "What's your name? / F*** you, Tony! / Ezekiel!"
+/// parado en la acera de enfrente de Minas Grill (Av. Bolívar).
+/// Reproduce el audio original en inglés con subtítulos bilingües y respuestas ramificadas,
+/// incluyendo cruzar la avenida para pelear mano a mano con LA HORA DEL KUNG FU.
+/// </summary>
+public partial class TonyMemeNpc : CharacterBody3D
+{
+	private enum EstadoMeme
+	{
+		Esperando = 0,
+		Dialogo = 1,
+		PeleandoKungFu = 2,
+		Noqueado = 3
+	}
+
+	private Mundo _mundo;
+	private Jugador _jugador;
+	private AvatarRigController _rig;
+	private AudioStreamPlayer3D _vozNpc;
+	private AudioStreamPlayer _vozJugador;
+	private DialogoMemeUi _ui;
+	private Label3D _etiqueta;
+
+	private Vector3 _posAceraBase;
+	private float _yawBase;
+	private EstadoMeme _estado = EstadoMeme.Esperando;
+	private int _pasoDialogo = 0;
+	private float _hp = 180.0f;
+	private const float HpMax = 180.0f;
+	private float _cooldownReinicio = 0.0f;
+	private float _timerRespawn = 0.0f;
+	private float _timerRespuestaPendiente = 0.0f;
+	private Action _accionPendiente;
+	private float _cooldownGolpeNpc = 0.0f;
+	private float _staggerTimer = 0.0f;
+	private int _comboNpc = 0;
+
+	private readonly Dictionary<string, AudioStream> _cacheAudio = new();
+
+	public void Inicializar(Mundo mundo, Jugador jugador, Vector3 posAcera, float yawMirandoMinasGrill)
+	{
+		_mundo = mundo;
+		_jugador = jugador;
+		_posAceraBase = posAcera;
+		_yawBase = yawMirandoMinasGrill;
+		Name = "TonyMemeNpc";
+
+		CollisionLayer = 4; // Misma capa de NPCs/Enemigos
+		CollisionMask = 1;
+
+		GlobalPosition = posAcera;
+		Rotation = new Vector3(0.0f, yawMirandoMinasGrill, 0.0f);
+
+		AddChild(new CollisionShape3D
+		{
+			Position = new Vector3(0.0f, 0.90f, 0.0f),
+			Shape = new CapsuleShape3D { Radius = 0.34f, Height = 1.80f }
+		});
+
+		_rig = new AvatarRigController { Name = "AvatarRigEzekiel" };
+		AddChild(_rig);
+		_rig.CargarAvatar(2, modoPreview: false, cargarArmas: false);
+		_rig.EstablecerModoPrimeraPersona(false);
+		_rig.EstablecerModoCasual(true);
+
+		_etiqueta = new Label3D
+		{
+			Name = "EtiquetaEzekiel",
+			Text = "EZEKIEL (ACERA DE ENFRENTE)",
+			Position = new Vector3(0.0f, 2.12f, 0.0f),
+			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+			FontSize = 34,
+			PixelSize = 0.0052f,
+			Modulate = new Color(0.86f, 1.0f, 0.24f),
+			OutlineSize = 7,
+			OutlineModulate = Colors.Black,
+			VisibilityRangeEnd = 45.0f
+		};
+		AddChild(_etiqueta);
+
+		_vozNpc = new AudioStreamPlayer3D
+		{
+			Name = "VozEzekiel3D",
+			Position = new Vector3(0.0f, 1.65f, 0.0f),
+			MaxDistance = 52.0f,
+			UnitSize = 9.0f,
+			VolumeDb = 3.0f
+		};
+		AddChild(_vozNpc);
+
+		_vozJugador = new AudioStreamPlayer
+		{
+			Name = "VozJugadorMeme",
+			VolumeDb = -1.5f
+		};
+		AddChild(_vozJugador);
+
+		_ui = new DialogoMemeUi { Name = "DialogoMemeUi" };
+		AddChild(_ui);
+	}
+
+	private AudioStream CargarClip(string nombreSinExt)
+	{
+		if (_cacheAudio.TryGetValue(nombreSinExt, out var s)) return s;
+		string ruta = $"res://assets/audio/meme_tony/{nombreSinExt}.wav";
+		if (ResourceLoader.Exists(ruta))
+		{
+			s = ResourceLoader.Load<AudioStream>(ruta);
+			_cacheAudio[nombreSinExt] = s;
+			return s;
+		}
+		return null;
+	}
+
+	private void ReproducirVozNpc(string clip)
+	{
+		var st = CargarClip(clip);
+		if (st != null && _vozNpc != null)
+		{
+			_vozNpc.Stream = st;
+			_vozNpc.Play();
+		}
+	}
+
+	private float ReproducirVozJugador(string clip)
+	{
+		var st = CargarClip(clip);
+		if (st != null && _vozJugador != null)
+		{
+			_vozJugador.Stream = st;
+			_vozJugador.Play();
+			return (float)st.GetLength();
+		}
+		return 0.9f;
+	}
+
+	private void ProgramarDespues(float seg, Action acc)
+	{
+		_timerRespuestaPendiente = Mathf.Max(0.15f, seg);
+		_accionPendiente = acc;
+	}
+
+	public void RecibirGolpeKungFu(float dano, Vector3 impulso, bool esPesado, bool esCabeza)
+	{
+		if (_estado == EstadoMeme.Noqueado) return;
+		_hp = Mathf.Max(0.0f, _hp - dano);
+		Velocity = new Vector3(impulso.X, Mathf.Max(Velocity.Y, impulso.Y * 0.7f), impulso.Z);
+		_staggerTimer = esPesado ? 0.78f : 0.36f;
+
+		if (_estado == EstadoMeme.Dialogo)
+		{
+			_ui?.Cerrar(invocarCallback: false);
+		}
+
+		if (_hp <= 0.0f)
+		{
+			Noquear();
+			return;
+		}
+
+		_rig?.ReproducirAccionKungFu(esPesado ? "kf_knockback" : (esCabeza ? "kf_hit_head" : "kf_hit_chest"), esPesado ? 0.80f : 0.42f);
+		if (_estado != EstadoMeme.PeleandoKungFu)
+		{
+			IniciarPeleaKungFu();
+		}
+		ActualizarEtiquetaHp();
+	}
+
+	public bool RecibirDano(float dano, Vector3 puntoImpacto, Vector3 impulso, bool esExplosion = false)
+	{
+		RecibirGolpeKungFu(dano, impulso, esExplosion || dano >= 32.0f, false);
+		return _estado == EstadoMeme.Noqueado;
+	}
+
+	private void Noquear()
+	{
+		_estado = EstadoMeme.Noqueado;
+		_timerRespawn = 45.0f;
+		_ui?.Cerrar(invocarCallback: false);
+		_rig?.EstablecerModoKungFu(false);
+		_rig?.ActualizarMovimiento(Vector2.Zero, true, false, false, 0.0f, muerto: true);
+		if (_etiqueta != null)
+		{
+			_etiqueta.Text = "EZEKIEL [NOQUEADO]";
+			_etiqueta.Modulate = new Color(1.0f, 0.38f, 0.32f);
+		}
+		_mundo?.Combate?.MostrarAlerta("¡NOQUEASTE A EZEKIEL EN LA AV. BOLÍVAR!", 3.2f);
+	}
+
+	private void IniciarPeleaKungFu()
+	{
+		_estado = EstadoMeme.PeleandoKungFu;
+		_accionPendiente = null;
+		_timerRespuestaPendiente = 0.0f;
+		_ui?.Cerrar(invocarCallback: false);
+		_rig?.EstablecerModoCasual(false);
+		_rig?.EstablecerModoKungFu(true);
+		ReproducirVozNpc("13_fuck_you_rage");
+		ActualizarEtiquetaHp();
+		_mundo?.Combate?.MostrarAlerta("¡EZEKIEL CRUZA LA AV. BOLÍVAR PARA PELEAR! — ¡LA HORA DEL KUNG FU!", 3.6f);
+	}
+
+	private void ActualizarEtiquetaHp()
+	{
+		if (_etiqueta == null) return;
+		if (_estado == EstadoMeme.PeleandoKungFu)
+		{
+			_etiqueta.Text = $"EZEKIEL · KUNG FU ({Mathf.CeilToInt(_hp)}/{(int)HpMax})";
+			_etiqueta.Modulate = new Color(1.0f, 0.45f, 0.22f);
+		}
+		else
+		{
+			_etiqueta.Text = "EZEKIEL (ACERA DE ENFRENTE)";
+			_etiqueta.Modulate = new Color(0.86f, 1.0f, 0.24f);
+		}
+	}
+
+	private void AbrirPasoDialogo(int paso)
+	{
+		_pasoDialogo = paso;
+		_estado = EstadoMeme.Dialogo;
+		_rig?.ReproducirAccionKungFu("kf_taunt", 2.0f);
+
+		switch (paso)
+		{
+			case 0:
+				ReproducirVozNpc("01_hey");
+				_ui.MostrarPaso(
+					"DESCONOCIDO (ACERA DE ENFRENTE)",
+					"HEY!",
+					"¡OYE!",
+					new[]
+					{
+						"HELLO?!  (¿ALÓ?! — Seguir el meme)",
+						"Seguir caminando e ignorarlo",
+						"¡CRUZA LA CALLE Y VEN A PELEAR!  (Kung Fu)"
+					},
+					ElegirPaso0,
+					CancelarDialogo
+				);
+				break;
+
+			case 1:
+				ReproducirVozNpc("02_guess_what");
+				_ui.MostrarPaso(
+					"DESCONOCIDO",
+					"GUESS WHAT!",
+					"¡ADIVINA QUÉ!",
+					new[]
+					{
+						"WHAT?!  (¡¿QUÉ?!)",
+						"No me importa, déjame quieto",
+						"¡Adivina este puño!  (Pelea Kung Fu)"
+					},
+					ElegirPaso1,
+					CancelarDialogo
+				);
+				break;
+
+			case 2:
+				ReproducirVozNpc("03_really_wanna_know");
+				_ui.MostrarPaso(
+					"DESCONOCIDO",
+					"YOU REALLY WANNA KNOW?!",
+					"¿DE VERDAD QUIERES SABER?!",
+					new[]
+					{
+						"YES!  (¡SÍ!)",
+						"Nah, olvídalo...",
+						"¡Cruza para decírmelo en la cara!  (Pelea)"
+					},
+					ElegirPaso2,
+					CancelarDialogo
+				);
+				break;
+
+			case 3:
+				ReproducirVozNpc("04_fuck_you_npc");
+				_ui.MostrarPaso(
+					"DESCONOCIDO",
+					"FUCK YOU!",
+					"¡VETE A LA MIERDA!",
+					new[]
+					{
+						"FUCK YOU!  (¡VETE TÚ A LA MIERDA!)",
+						"Qué grosero... me voy",
+						"¡Ahora sí te parto la cara!  (Pelea Kung Fu)"
+					},
+					ElegirPaso3,
+					CancelarDialogo
+				);
+				break;
+
+			case 4:
+				ReproducirVozNpc("05_whats_your_name_1");
+				_ui.MostrarPaso(
+					"DESCONOCIDO",
+					"FUCK YOU! ... WHAT'S YOUR NAME?!",
+					"¡VETE A LA MIERDA! ... ¡¿CÓMO TE LLAMAS?!",
+					new[]
+					{
+						"WHAT?!  (¡¿QUÉ?!)",
+						"TONY!  (¡TONY!)",
+						"¡Me llamo Kung Fu!  (Pelea)"
+					},
+					ElegirPaso4,
+					CancelarDialogo
+				);
+				break;
+
+			case 5:
+				ReproducirVozNpc("06_whats_your_name_2");
+				_ui.MostrarPaso(
+					"DESCONOCIDO",
+					"WHAT'S YOUR NAME?!",
+					"¡¿CÓMO TE LLAMAS?!",
+					new[]
+					{
+						"TONY!  (¡TONY!)",
+						"Ninguno, chau",
+						"¡Ven a averiguarlo aquí!  (Pelea)"
+					},
+					ElegirPaso5,
+					CancelarDialogo
+				);
+				break;
+
+			case 6:
+				ReproducirVozNpc("07_fuck_you_tony");
+				_ui.MostrarPaso(
+					"DESCONOCIDO",
+					"FUCK YOU, TONY!",
+					"¡VETE A LA MIERDA, TONY!",
+					new[]
+					{
+						"FUCK YOU! WHAT'S YOUR NAME?!  (¡VETE TÚ! ¡¿CÓMO TE LLAMAS?!)",
+						"Bueno ya, me voy a comer a Minas Grill",
+						"¡Baja para acá!  (Pelea Kung Fu)"
+					},
+					ElegirPaso6,
+					CancelarDialogo
+				);
+				break;
+
+			case 7:
+				ReproducirVozNpc("09_ezekiel");
+				_ui.MostrarPaso(
+					"EZEKIEL",
+					"EZEKIEL!",
+					"¡EZEQUIEL!",
+					new[]
+					{
+						"EZEKIEL?! THAT NAME FUCKING SUCKS!  (¡ESE NOMBRE ES UNA MIERDA!)",
+						"Bonito nombre, pana. Suerte.",
+						"¡Te voy a noquear, Ezekiel!  (Pelea Kung Fu)"
+					},
+					ElegirPaso7,
+					CancelarDialogo
+				);
+				break;
+
+			case 8:
+				ReproducirVozNpc("10_guess_last_night");
+				_ui.MostrarPaso(
+					"EZEKIEL",
+					"HEY! GUESS WHAT I DID LAST NIGHT!",
+					"¡OYE! ¡ADIVINA QUÉ HICE ANOCHE!",
+					new[]
+					{
+						"DON'T YOU FUCKING BRING MY MOTHER INTO THIS!  (¡NO METAS A MI MAMÁ EN ESTO!)",
+						"No quiero saber...",
+						"¡No te metas con mi mamá!  (Pelea Kung Fu)"
+					},
+					ElegirPaso8,
+					CancelarDialogo
+				);
+				break;
+
+			case 9:
+				ReproducirVozNpc("11_built_fire");
+				_ui.MostrarSubtituloSolo("EZEKIEL", "I BUILT THAT FIRE OVER THERE!", "¡PRENDÍ ESE FUEGO DE ALLÁ!");
+				ProgramarDespues(2.2f, () =>
+				{
+					ReproducirVozNpc("12_mother_finale");
+					_ui.MostrarPaso(
+						"EZEKIEL",
+						"AND THEN I FUCKED YOUR MOTHER NEXT TO IT! — FUCK YOU!",
+						"¡Y LUEGO ME TIRÉ A TU MAMÁ AL LADO! — ¡VETE A LA MIERDA!",
+						new[]
+						{
+							"FUCK YOU!!  (¡CRUZA Y PELEA KUNG FU!)",
+							"Reírse e irse a Minas Grill",
+							"¡AHORA SÍ SE ARMÓ!  (Pelea Kung Fu)"
+						},
+						(idx) =>
+						{
+							if (idx == 1) CancelarDialogo();
+							else IniciarPeleaKungFu();
+						},
+						CancelarDialogo
+					);
+				});
+				break;
+		}
+	}
+
+	private void ElegirPaso0(int i)
+	{
+		if (i == 1) { CancelarDialogo(); return; }
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "HELLO?!", "¿ALÓ?!");
+		ProgramarDespues(ReproducirVozJugador("p_hello") + 0.15f, () => AbrirPasoDialogo(1));
+	}
+
+	private void ElegirPaso1(int i)
+	{
+		if (i == 1) { CancelarDialogo(); return; }
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "WHAT?!", "¡¿QUÉ?!");
+		ProgramarDespues(ReproducirVozJugador("p_what") + 0.15f, () => AbrirPasoDialogo(2));
+	}
+
+	private void ElegirPaso2(int i)
+	{
+		if (i == 1) { CancelarDialogo(); return; }
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "YES!", "¡SÍ!");
+		ProgramarDespues(ReproducirVozJugador("p_yes") + 0.15f, () => AbrirPasoDialogo(3));
+	}
+
+	private void ElegirPaso3(int i)
+	{
+		if (i == 1) { CancelarDialogo(); return; }
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "FUCK YOU!", "¡VETE TÚ A LA MIERDA!");
+		ProgramarDespues(ReproducirVozJugador("p_fuck_you") + 0.15f, () => AbrirPasoDialogo(4));
+	}
+
+	private void ElegirPaso4(int i)
+	{
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		if (i == 1)
+		{
+			_ui.MostrarSubtituloSolo("TÚ (TONY)", "TONY!", "¡TONY!");
+			ProgramarDespues(ReproducirVozJugador("p_tony") + 0.15f, () => AbrirPasoDialogo(6));
+			return;
+		}
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "WHAT?!", "¡¿QUÉ?!");
+		ProgramarDespues(ReproducirVozJugador("p_what") + 0.15f, () => AbrirPasoDialogo(5));
+	}
+
+	private void ElegirPaso5(int i)
+	{
+		if (i == 1) { CancelarDialogo(); return; }
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "TONY!", "¡TONY!");
+		ProgramarDespues(ReproducirVozJugador("p_tony") + 0.15f, () => AbrirPasoDialogo(6));
+	}
+
+	private void ElegirPaso6(int i)
+	{
+		if (i == 1) { CancelarDialogo(); return; }
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "FUCK YOU! WHAT'S YOUR NAME?!", "¡VETE TÚ! ¡¿CÓMO TE LLAMAS?!");
+		ProgramarDespues(ReproducirVozJugador("p_fu_whats_name") + 0.15f, () =>
+		{
+			ReproducirVozNpc("08_what_ezekiel");
+			_ui.MostrarSubtituloSolo("EZEKIEL", "WHAT?!", "¡¿QUÉ?!");
+			ProgramarDespues(1.05f, () =>
+			{
+				_ui.MostrarSubtituloSolo("TÚ (TONY)", "WHAT'S YOUR NAME?!", "¡¿CÓMO TE LLAMAS?!");
+				ProgramarDespues(ReproducirVozJugador("p_whats_name_2") + 0.15f, () => AbrirPasoDialogo(7));
+			});
+		});
+	}
+
+	private void ElegirPaso7(int i)
+	{
+		if (i == 1) { CancelarDialogo(); return; }
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "EZEKIEL?! THAT NAME FUCKING SUCKS!", "¡¿EZEQUIEL?! ¡ESE NOMBRE ES UNA MIERDA!");
+		ProgramarDespues(ReproducirVozJugador("p_ezekiel_sucks") + 0.2f, () => AbrirPasoDialogo(8));
+	}
+
+	private void ElegirPaso8(int i)
+	{
+		if (i == 1) { CancelarDialogo(); return; }
+		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_ui.MostrarSubtituloSolo("TÚ (TONY)", "DON'T YOU FUCKING BRING MY MOTHER INTO THIS!", "¡NO METAS A MI MAMÁ EN ESTO!");
+		ProgramarDespues(ReproducirVozJugador("p_dont_bring_mother") + 0.2f, () => AbrirPasoDialogo(9));
+	}
+
+	private void CancelarDialogo()
+	{
+		_accionPendiente = null;
+		_timerRespuestaPendiente = 0.0f;
+		_estado = EstadoMeme.Esperando;
+		_cooldownReinicio = 35.0f;
+		ReproducirVozNpc("04_fuck_you_npc");
+		_rig?.ReproducirAccionKungFu("kf_taunt", 1.8f);
+	}
+
+	public override void _PhysicsProcess(double delta)
+	{
+		float dt = (float)delta;
+		if (_jugador == null || !IsInstanceValid(_jugador)) return;
+
+		if (_timerRespuestaPendiente > 0.0f)
+		{
+			_timerRespuestaPendiente -= dt;
+			if (_timerRespuestaPendiente <= 0.0f)
+			{
+				var acc = _accionPendiente;
+				_accionPendiente = null;
+				acc?.Invoke();
+			}
+		}
+
+		if (_cooldownReinicio > 0.0f) _cooldownReinicio = Mathf.Max(0.0f, _cooldownReinicio - dt);
+		if (_cooldownGolpeNpc > 0.0f) _cooldownGolpeNpc = Mathf.Max(0.0f, _cooldownGolpeNpc - dt);
+		if (_staggerTimer > 0.0f) _staggerTimer = Mathf.Max(0.0f, _staggerTimer - dt);
+
+		if (_estado == EstadoMeme.Noqueado)
+		{
+			_timerRespawn -= dt;
+			if (_timerRespawn <= 0.0f)
+			{
+				_hp = HpMax;
+				_estado = EstadoMeme.Esperando;
+				_cooldownReinicio = 12.0f;
+				GlobalPosition = _posAceraBase;
+				Rotation = new Vector3(0.0f, _yawBase, 0.0f);
+				_rig?.EstablecerModoCasual(true);
+				_rig?.EstablecerModoKungFu(false);
+				ActualizarEtiquetaHp();
+			}
+			return;
+		}
+
+		// Gravedad
+		if (!IsOnFloor()) Velocity += Vector3.Down * 18.0f * dt;
+
+		Vector3 deltaJug = _jugador.GlobalPosition - GlobalPosition;
+		Vector2 deltaXZ = new Vector2(deltaJug.X, deltaJug.Z);
+		float dist = deltaXZ.Length();
+
+		if (_estado == EstadoMeme.Esperando)
+		{
+			Velocity = new Vector3(Mathf.MoveToward(Velocity.X, 0.0f, dt * 12.0f), Velocity.Y, Mathf.MoveToward(Velocity.Z, 0.0f, dt * 12.0f));
+			MoveAndSlide();
+
+			if (dist < 38.0f && deltaXZ.LengthSquared() > 0.1f)
+			{
+				float yaw = Mathf.Atan2(-deltaXZ.X, -deltaXZ.Y);
+				Rotation = new Vector3(0.0f, Mathf.LerpAngle(Rotation.Y, yaw, dt * 6.0f), 0.0f);
+			}
+			_rig?.ActualizarMovimiento(Vector2.Zero, IsOnFloor(), false, false, 0.0f, false);
+
+			// Cuando el jugador pasa frente a Minas Grill / Av. Bolívar a ~28m, Ezekiel le grita desde la acera de enfrente!
+			if (_cooldownReinicio <= 0.0f && dist <= 29.0f && dist >= 3.5f &&
+				!_jugador.EstaMuerto && !_jugador.EnVehiculo && !_jugador.EnModoDron &&
+				!_jugador.ChatAbierto && !_jugador.ControlTvAbierto && !DialogoMemeUi.EstaAbiertoGlobal)
+			{
+				AbrirPasoDialogo(0);
+			}
+		}
+		else if (_estado == EstadoMeme.Dialogo)
+		{
+			Velocity = new Vector3(0.0f, Velocity.Y, 0.0f);
+			MoveAndSlide();
+			if (deltaXZ.LengthSquared() > 0.1f)
+			{
+				float yaw = Mathf.Atan2(-deltaXZ.X, -deltaXZ.Y);
+				Rotation = new Vector3(0.0f, Mathf.LerpAngle(Rotation.Y, yaw, dt * 8.0f), 0.0f);
+			}
+			_rig?.ActualizarMovimiento(Vector2.Zero, IsOnFloor(), false, false, 0.0f, false);
+			if (dist > 48.0f || _jugador.EstaMuerto)
+			{
+				_ui?.Cerrar(invocarCallback: false);
+				CancelarDialogo();
+			}
+		}
+		else if (_estado == EstadoMeme.PeleandoKungFu)
+		{
+			if (_jugador.EstaMuerto || dist > 65.0f)
+			{
+				_estado = EstadoMeme.Esperando;
+				_hp = HpMax;
+				_cooldownReinicio = 25.0f;
+				GlobalPosition = _posAceraBase;
+				_rig?.EstablecerModoKungFu(false);
+				_rig?.EstablecerModoCasual(true);
+				ActualizarEtiquetaHp();
+				return;
+			}
+
+			if (deltaXZ.LengthSquared() > 0.05f)
+			{
+				float yaw = Mathf.Atan2(-deltaXZ.X, -deltaXZ.Y);
+				Rotation = new Vector3(0.0f, Mathf.LerpAngle(Rotation.Y, yaw, dt * 10.0f), 0.0f);
+			}
+
+			if (_staggerTimer > 0.0f)
+			{
+				Velocity = new Vector3(Mathf.MoveToward(Velocity.X, 0.0f, dt * 9.0f), Velocity.Y, Mathf.MoveToward(Velocity.Z, 0.0f, dt * 9.0f));
+				MoveAndSlide();
+				_rig?.ActualizarMovimiento(Vector2.Zero, IsOnFloor(), false, false, 0.0f, false);
+				return;
+			}
+
+			if (dist > 1.85f)
+			{
+				Vector3 dir = new Vector3(deltaXZ.X, 0.0f, deltaXZ.Y).Normalized();
+				float vel = dist > 6.0f ? 6.2f : 4.2f;
+				Velocity = new Vector3(dir.X * vel, Velocity.Y, dir.Z * vel);
+				MoveAndSlide();
+				_rig?.ActualizarMovimiento(new Vector2(0.0f, dist > 6.0f ? 0.95f : 0.55f), IsOnFloor(), false, false, 0.0f, false);
+			}
+			else
+			{
+				Velocity = new Vector3(0.0f, Velocity.Y, 0.0f);
+				MoveAndSlide();
+				_rig?.ActualizarMovimiento(Vector2.Zero, IsOnFloor(), false, false, 0.0f, false);
+
+				if (_cooldownGolpeNpc <= 0.0f)
+				{
+					string anim = (_comboNpc % 4) switch
+					{
+						0 => "kf_jab",
+						1 => "kf_cross",
+						2 => "kf_hook",
+						_ => "kf_kick"
+					};
+					bool pesado = (_comboNpc % 4) >= 2;
+					_comboNpc++;
+					_cooldownGolpeNpc = pesado ? 1.15f : 0.72f;
+					_rig?.ReproducirAccionKungFu(anim, pesado ? 0.85f : 0.48f);
+					_jugador.RecibirDano(pesado ? 14.0f : 8.0f, GlobalPosition);
+				}
+			}
+		}
+	}
+}

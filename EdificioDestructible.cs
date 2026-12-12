@@ -784,6 +784,18 @@ public partial class EdificioDestructible : Node3D
 
 	public IReadOnlyList<PiezaEstructural> ObtenerPiezas() => _piezas;
 
+	public bool TieneDanoReal()
+	{
+		if (Colapsado || _colaColapso.Count > 0) return true;
+		for (int i = 0; i < _piezas.Count; i++)
+		{
+			var pz = _piezas[i];
+			if (pz == null || !IsInstanceValid(pz) || pz.Destruida || pz.Hp < pz.HpMax - 0.01f)
+				return true;
+		}
+		return false;
+	}
+
 	public void NotificarPiezaDestruida(PiezaEstructural pieza, GestorDestruccion gestor)
 	{
 		if (pieza != null)
@@ -1076,7 +1088,15 @@ public partial class EdificioDestructible : Node3D
 
 	public override void _Process(double delta)
 	{
-		if (_colaColapso.Count == 0) { SetProcess(false); return; }
+		if (_colaColapso.Count == 0)
+		{
+			if (Colapsado)
+			{
+				_piezas.RemoveAll(p => p == null || !IsInstanceValid(p) || p.Destruida);
+			}
+			SetProcess(false);
+			return;
+		}
 
 		float dt = (float)delta;
 		for (int i = _colaColapso.Count - 1; i >= 0; i--)

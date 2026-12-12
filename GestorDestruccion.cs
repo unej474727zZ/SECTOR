@@ -1545,7 +1545,7 @@ public partial class GestorDestruccion : Node3D
 		}
 
 		// 1. Despertar y convertir a destructible cualquier edificio intacto tocado por la onda expansiva
-		_mundo?.AsegurarEdificiosDestructiblesEnRadio(centro, radio + (esColosalGas ? 4.5f : 1.8f));
+		var recienConvertidos = _mundo?.AsegurarEdificiosDestructiblesEnRadio(centro, radio + (esColosalGas ? 4.5f : 0.6f));
 
 		// 1B. Interiores reales: revienta vidrios, arranca puertas y despierta/daña corotos (bombonas en cadena)
 		_mundo?.Interiores?.AplicarExplosionEnInteriores(centro, radio, danoMax, fuerzaImpulso);
@@ -1769,10 +1769,13 @@ public partial class GestorDestruccion : Node3D
 			}
 		}
 
+		// 5B. Revertir al chunk estático los edificios cuyo borde solo rozó el radio pero quedaron 100% intactos
+		_mundo?.RevertirDestructiblesIntactos(recienConvertidos);
+
 		// 6. Empujar escombros existentes cercanos con la onda expansiva
 		foreach (var esc in _escombros)
 		{
-			if (esc.Cuerpo == null || !IsInstanceValid(esc.Cuerpo)) continue;
+			if (!PuedeAplicarImpulsoFisico(esc.Cuerpo)) continue;
 			Vector3 delta = esc.Cuerpo.GlobalPosition - centro;
 			float dSq = delta.LengthSquared();
 			if (dSq > radioSq * 1.4f) continue;
@@ -1784,6 +1787,12 @@ public partial class GestorDestruccion : Node3D
 			Vector3 imp = (delta / dist + Vector3.Up * 0.55f).Normalized() * (fuerzaImpulso * 0.9f / (1.0f + dist * 0.25f));
 			esc.Cuerpo.ApplyCentralImpulse(imp * esc.Cuerpo.Mass);
 		}
+	}
+
+	private static bool PuedeAplicarImpulsoFisico(RigidBody3D rb)
+	{
+		return rb != null && GodotObject.IsInstanceValid(rb) && rb.IsInsideTree() && !rb.IsQueuedForDeletion()
+			&& PhysicsServer3D.BodyGetSpace(rb.GetRid()).IsValid;
 	}
 
 	public void NotificarDerrumbeEstructural(Vector3 centro, int pisos)
@@ -2388,7 +2397,7 @@ public partial class GestorDestruccion : Node3D
 				_tanquesAguaFisicos.RemoveAt(i);
 				SpawnEscombrosTanqueAgua(pos, t.Escala, t.ColorTanque, dir);
 			}
-			else
+			else if (PuedeAplicarImpulsoFisico(t.Cuerpo))
 			{
 				t.Cuerpo.Freeze = false;
 				t.Dormido = false;
@@ -2947,15 +2956,18 @@ public partial class GestorDestruccion : Node3D
 			float dz = p.Z - centro.Z;
 			if (dx * dx + dz * dz > rSq) continue;
 
-			esc.Cuerpo.Freeze = false;
-			esc.Dormido = false;
-			esc.Edad = 0.0f;
-			esc.Cuerpo.ApplyCentralImpulse(Vector3.Down * (0.35f * esc.Cuerpo.Mass));
+			if (PuedeAplicarImpulsoFisico(esc.Cuerpo))
+			{
+				esc.Cuerpo.Freeze = false;
+				esc.Dormido = false;
+				esc.Edad = 0.0f;
+				esc.Cuerpo.ApplyCentralImpulse(Vector3.Down * (0.35f * esc.Cuerpo.Mass));
+			}
 		}
 
 		foreach (var t in _tanquesAguaFisicos)
 		{
-			if (t == null || t.Destruido || t.Cuerpo == null || !IsInstanceValid(t.Cuerpo) || !t.Dormido) continue;
+			if (t == null || t.Destruido || !PuedeAplicarImpulsoFisico(t.Cuerpo) || !t.Dormido) continue;
 			Vector3 p = t.Cuerpo.GlobalPosition;
 			if (p.Y < centro.Y - 2.5f || p.Y > centro.Y + 14.0f) continue;
 			float dx = p.X - centro.X;
@@ -2992,7 +3004,7 @@ public partial class GestorDestruccion : Node3D
 				if (revisadosDormidos < 6 && (curIdx >= startIdx || (startIdx + 6 > total && curIdx < (startIdx + 6) % total)))
 				{
 					revisadosDormidos++;
-					if (!TieneSoporteDebajo(esc.Cuerpo, esc.HalfY + 0.36f))
+					if (!TieneSoporteDebajo(esc.Cuerpo, esc.HalfY + 0.36f) && PuedeAplicarImpulsoFisico(esc.Cuerpo))
 					{
 						esc.Cuerpo.Freeze = false;
 						esc.Dormido = false;

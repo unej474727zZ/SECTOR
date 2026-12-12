@@ -64,6 +64,23 @@ public static class AvatarCatalog
 
 	public const string RutaAnimLibrary = "res://assets/animations/humanoid_combat.res";
 	public const string RutaJumpOss = "res://assets/animations/jump_oss.res";
+	public const string RutaSitEnter = "res://assets/animations/sit_enter.res";
+	public const string RutaSitIdle = "res://assets/animations/sit_idle.res";
+	public const string RutaSitTalking = "res://assets/animations/sit_talking.res";
+	public const string RutaSitExit = "res://assets/animations/sit_exit.res";
+	public const string RutaKfIdle = "res://assets/animations/kf_idle.res";
+	public const string RutaKfJab = "res://assets/animations/kf_jab.res";
+	public const string RutaKfCross = "res://assets/animations/kf_cross.res";
+	public const string RutaKfHook = "res://assets/animations/kf_hook.res";
+	public const string RutaKfBoxing = "res://assets/animations/kf_boxing.res";
+	public const string RutaKfKick = "res://assets/animations/kf_kick.res";
+	public const string RutaKfBlock = "res://assets/animations/kf_block.res";
+	public const string RutaKfRoll = "res://assets/animations/kf_roll.res";
+	public const string RutaKfSlide = "res://assets/animations/kf_slide.res";
+	public const string RutaKfTaunt = "res://assets/animations/kf_taunt.res";
+	public const string RutaKfHitChest = "res://assets/animations/kf_hit_chest.res";
+	public const string RutaKfHitHead = "res://assets/animations/kf_hit_head.res";
+	public const string RutaKfKnockback = "res://assets/animations/kf_knockback.res";
 	public const string RutaRifleM16 = "res://assets/models/weapons/m16a2_clean.glb";
 	public const string RutaDesertEagle = "res://assets/models/weapons/desert_eagle_clean.glb";
 	public const string RutaSmg = "res://assets/models/weapons/smg_clean.glb";
@@ -73,6 +90,7 @@ public static class AvatarCatalog
 	public const string RutaChainsaw = "res://assets/models/weapons/chainsaw_clean.glb";
 	public const string RutaTwinDshk = "res://assets/models/weapons/twin_dshk_clean.glb";
 	public const string RutaGrappleGun = "res://assets/models/weapons/grapple_gun_clean.glb";
+	public const string RutaRevolver = "res://assets/models/weapons/revolver_clean.glb";
 
 	private const string RutaPerfil = "user://player_profile.json";
 
@@ -192,8 +210,63 @@ public static class AvatarCatalog
 			_cacheAnimLib = ResourceLoader.Load<AnimationLibrary>(RutaAnimLibrary);
 			AsegurarAnimacionSaltoOss(_cacheAnimLib);
 			AsegurarAnimacionSaltoLimpia(_cacheAnimLib);
+			AsegurarAnimacionesSentado(_cacheAnimLib);
+			AsegurarAnimacionesKungFu(_cacheAnimLib);
 		}
 		return _cacheAnimLib;
+	}
+
+	private static void AsegurarAnimacionesSentado(AnimationLibrary lib)
+	{
+		if (lib == null) return;
+		(string nombre, string ruta, Animation.LoopModeEnum loop)[] clips =
+		{
+			("sit_enter", RutaSitEnter, Animation.LoopModeEnum.None),
+			("sit_idle", RutaSitIdle, Animation.LoopModeEnum.Linear),
+			("sit_talking", RutaSitTalking, Animation.LoopModeEnum.Linear),
+			("sit_exit", RutaSitExit, Animation.LoopModeEnum.None),
+		};
+		foreach (var (nombre, ruta, loop) in clips)
+		{
+			if (lib.HasAnimation(nombre) || !ResourceLoader.Exists(ruta)) continue;
+			var anim = ResourceLoader.Load<Animation>(ruta);
+			if (anim != null)
+			{
+				anim.LoopMode = loop;
+				lib.AddAnimation(nombre, anim);
+			}
+		}
+	}
+
+	private static void AsegurarAnimacionesKungFu(AnimationLibrary lib)
+	{
+		if (lib == null) return;
+		(string nombre, string ruta, Animation.LoopModeEnum loop)[] clips =
+		{
+			("kf_idle", RutaKfIdle, Animation.LoopModeEnum.Linear),
+			("kf_jab", RutaKfJab, Animation.LoopModeEnum.None),
+			("kf_cross", RutaKfCross, Animation.LoopModeEnum.None),
+			("kf_hook", RutaKfHook, Animation.LoopModeEnum.None),
+			("kf_boxing", RutaKfBoxing, Animation.LoopModeEnum.None),
+			("kf_kick", RutaKfKick, Animation.LoopModeEnum.None),
+			("kf_block", RutaKfBlock, Animation.LoopModeEnum.Linear),
+			("kf_roll", RutaKfRoll, Animation.LoopModeEnum.None),
+			("kf_slide", RutaKfSlide, Animation.LoopModeEnum.Linear),
+			("kf_taunt", RutaKfTaunt, Animation.LoopModeEnum.None),
+			("kf_hit_chest", RutaKfHitChest, Animation.LoopModeEnum.None),
+			("kf_hit_head", RutaKfHitHead, Animation.LoopModeEnum.None),
+			("kf_knockback", RutaKfKnockback, Animation.LoopModeEnum.None),
+		};
+		foreach (var (nombre, ruta, loop) in clips)
+		{
+			if (lib.HasAnimation(nombre) || !ResourceLoader.Exists(ruta)) continue;
+			var anim = ResourceLoader.Load<Animation>(ruta);
+			if (anim != null)
+			{
+				anim.LoopMode = loop;
+				lib.AddAnimation(nombre, anim);
+			}
+		}
 	}
 
 	/// <summary>

@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 /// <summary>
 /// Interfaz in-game de Chat Social + Chats Privados con Invitación + Multimedia (máx 25 MB) + Indicador de Voz Push-to-Talk.
@@ -152,7 +153,7 @@ public partial class ChatSocialUi : CanvasLayer
 	public override void _Input(InputEvent @event)
 	{
 		if (_jugador == null || !GodotObject.IsInstanceValid(_jugador)) return;
-		if (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox) return;
+		if (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ControlTvAbierto) return;
 
 		if (@event is InputEventKey key && key.Pressed && !key.Echo)
 		{
@@ -864,6 +865,36 @@ public partial class ChatSocialUi : CanvasLayer
 				lblTxt.AddThemeFontSizeOverride("font_size", _esMovil ? 15 : 14);
 				lblTxt.AddThemeColorOverride("font_color", new Color(0.96f, 0.98f, 1.0f));
 				vb.AddChild(lblTxt);
+
+				// Detectar enlaces http(s):// compartidos en el chat para verlos directo en Smart TV, navegador o reenviar por WhatsApp
+				var mUrl = Regex.Match(m.Text, @"https?://[^\s<>""]+", RegexOptions.IgnoreCase);
+				if (mUrl.Success)
+				{
+					string urlEncontrada = mUrl.Value.TrimEnd('.', ',', ';', ')', ']');
+					var rowUrlAcc = new HBoxContainer();
+					rowUrlAcc.AddThemeConstantOverride("separation", 6);
+					vb.AddChild(rowUrlAcc);
+
+					var btnTv = CrearBtn("📺 VER EN TV CASA #70", new Color(0.14f, 0.54f, 0.36f), _esMovil ? 32 : 26);
+					btnTv.Pressed += async () =>
+					{
+						if (TvStreamingManager.Instancia != null)
+						{
+							OnEstadoChat("Sintonizando enlace en Smart TV Casa #70...");
+							var (ok, msgTv) = await TvStreamingManager.Instancia.SintonizarCasa70Async("url", urlEncontrada);
+							OnEstadoChat(ok ? $"📺 TV Casa #70: {msgTv}" : $"✖ {msgTv}");
+						}
+					};
+					rowUrlAcc.AddChild(btnTv);
+
+					var btnWeb = CrearBtn("🌐 ABRIR", new Color(0.18f, 0.44f, 0.72f), _esMovil ? 32 : 26);
+					btnWeb.Pressed += () => OS.ShellOpen(urlEncontrada);
+					rowUrlAcc.AddChild(btnWeb);
+
+					var btnWa = CrearBtn("📱 WHATSAPP", new Color(0.10f, 0.56f, 0.28f), _esMovil ? 32 : 26);
+					btnWa.Pressed += () => TvStreamingManager.Instancia?.CompartirEnWhatsApp($"Enlace de {m.SenderName}", urlEncontrada);
+					rowUrlAcc.AddChild(btnWa);
+				}
 			}
 
 			if (m.File != null)

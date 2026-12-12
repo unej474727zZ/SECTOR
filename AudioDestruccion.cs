@@ -63,6 +63,7 @@ public partial class AudioDestruccion : Node
 	private AudioStream _sfxTrueno;
 	private AudioStream _sfxCiudadTrafico;
 	private AudioStream _sfxAvesAmanecer;
+	private AudioStreamWav _sfxNocheGrillos;
 	private AudioStream _sfxLluviaFuerte;
 
 	private struct SfxDiferido
@@ -92,6 +93,7 @@ public partial class AudioDestruccion : Node
 	private AudioStreamPlayer _canalMotorBus;
 	private AudioStreamPlayer _canalCiudadTrafico;
 	private AudioStreamPlayer _canalAvesAmanecer;
+	private AudioStreamPlayer _canalNocheGrillos;
 	private AudioStreamPlayer _canalLluvia;
 	private AudioStreamPlayer _canalLluviaFuerte;
 	private int _canalActual = 0;
@@ -148,6 +150,7 @@ public partial class AudioDestruccion : Node
 		_sfxCarroCalle = CargarLoopWav("res://assets/audio/car_passby_street.wav") ?? _sfxMotorAuto;
 		_sfxCiudadTrafico = CargarLoopWav("res://assets/audio/city_traffic_ambient.wav");
 		_sfxAvesAmanecer = CargarLoopWav("res://assets/audio/dawn_birds_maracay.wav");
+		_sfxNocheGrillos = GenerarAmbienteNocturnoMaracay();
 		_sfxPuertaCarro = CargarAudio("res://assets/audio/car_door_open.wav");
 		_sfxGolpeNpcSuelo = CargarAudio("res://assets/audio/npc_body_thud.wav");
 		_sfxArranqueCarro = CargarAudio("res://assets/audio/car_engine_start.wav");
@@ -303,6 +306,14 @@ public partial class AudioDestruccion : Node
 			VolumeDb = -20.0f
 		};
 		AddChild(_canalAvesAmanecer);
+
+		_canalNocheGrillos = new AudioStreamPlayer
+		{
+			Name = "CanalNocheGrillos",
+			Stream = _sfxNocheGrillos,
+			VolumeDb = -24.0f
+		};
+		AddChild(_canalNocheGrillos);
 	}
 
 	private static AudioStreamWav CargarLoopWav(string ruta)
@@ -313,9 +324,13 @@ public partial class AudioDestruccion : Node
 		{
 			wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
 			wav.LoopBegin = 0;
-			int bytesPerSample = wav.Format == AudioStreamWav.FormatEnum.Format16Bits ? 2 : 1;
-			int ch = wav.Stereo ? 2 : 1;
-			int frames = wav.Data.Length / Math.Max(1, bytesPerSample * ch);
+			int frames = Mathf.RoundToInt((float)(wav.GetLength() * wav.MixRate));
+			if (frames <= 0)
+			{
+				int bytesPerSample = wav.Format == AudioStreamWav.FormatEnum.Format16Bits ? 2 : 1;
+				int ch = wav.Stereo ? 2 : 1;
+				frames = wav.Data.Length / Math.Max(1, bytesPerSample * ch);
+			}
 			if (frames > 0) wav.LoopEnd = frames;
 			return wav;
 		}
@@ -656,33 +671,80 @@ public partial class AudioDestruccion : Node
 
 	public void ActualizarAudioAmbienteCiudad(float horaDecimal, float intensidadLluvia)
 	{
-		// 1. Ambiente urbano abierto y natural de ciudad (brisa, árboles, aves lejanas y tráfico lejano suave)
+		float h = Mathf.PosMod(horaDecimal, 24.0f);
+
+		// 1. Ambiente urbano distante de Maracay (solo tráfico lejano y brisa, SIN aves):
+		//    activo de día (07:00-19:00), baja al anochecer (19:00-22:30) y queda muy suave de madrugada.
 		if (_canalCiudadTrafico != null && _canalCiudadTrafico.Stream != null)
 		{
 			if (!_canalCiudadTrafico.Playing) _canalCiudadTrafico.Play();
-			float actividadDia = (horaDecimal >= 6.5f && horaDecimal <= 21.5f) ? 1.0f : 0.34f;
-			float atenLluvia = Mathf.Clamp(1.0f - intensidadLluvia * 0.55f, 0.32f, 1.0f);
-			_canalCiudadTrafico.VolumeDb = Mathf.Lerp(-21.5f, -9.5f, actividadDia * atenLluvia);
+			float actividadCiudad;
+			if (h >= 7.0f && h <= 19.0f)
+			{
+				actividadCiudad = 1.0f;
+			}
+			else if (h > 19.0f && h < 22.5f)
+			{
+				actividadCiudad = Mathf.Lerp(1.0f, 0.28f, (h - 19.0f) / 3.5f);
+			}
+			else if (h >= 5.5f && h < 7.0f)
+			{
+				actividadCiudad = Mathf.Lerp(0.22f, 1.0f, (h - 5.5f) / 1.5f);
+			}
+			else
+			{
+				actividadCiudad = 0.22f;
+			}
+			float atenLluvia = Mathf.Clamp(1.0f - intensidadLluvia * 0.55f, 0.30f, 1.0f);
+			_canalCiudadTrafico.VolumeDb = Mathf.Lerp(-23.5f, -11.5f, actividadCiudad * atenLluvia);
 		}
 
-		// 2. Aves cantando al amanecer (5:25 AM - 8:40 AM VET, curva suave en campana, callan si llueve fuerte)
+		// 2. Aves de la mañana ESTRICTAMENTE solo al amanecer (5:20 AM - 8:30 AM VET, curva en campana, callan si llueve)
 		if (_canalAvesAmanecer != null && _canalAvesAmanecer.Stream != null)
 		{
 			float factorAmanecer = 0.0f;
-			if (horaDecimal >= 5.40f && horaDecimal <= 8.70f)
+			if (h >= 5.33f && h <= 8.50f)
 			{
-				float t = (horaDecimal - 5.40f) / 3.30f; // 0 -> 1
+				float t = (h - 5.33f) / 3.17f; // 0 -> 1
 				factorAmanecer = Mathf.Sin(t * Mathf.Pi);
 			}
-			factorAmanecer *= Mathf.Clamp(1.0f - intensidadLluvia * 1.45f, 0.0f, 1.0f);
-			if (factorAmanecer <= 0.03f)
+			factorAmanecer *= Mathf.Clamp(1.0f - intensidadLluvia * 1.50f, 0.0f, 1.0f);
+			if (factorAmanecer <= 0.02f)
 			{
 				if (_canalAvesAmanecer.Playing) _canalAvesAmanecer.Stop();
 			}
 			else
 			{
 				if (!_canalAvesAmanecer.Playing) _canalAvesAmanecer.Play();
-				_canalAvesAmanecer.VolumeDb = Mathf.Lerp(-24.0f, -8.5f, factorAmanecer);
+				_canalAvesAmanecer.VolumeDb = Mathf.Lerp(-25.0f, -9.5f, factorAmanecer);
+			}
+		}
+
+		// 3. Ambiente nocturno tropical de Maracay (grillos/brisa nocturna suave: solo de 6:18 PM a 5:24 AM VET)
+		if (_canalNocheGrillos != null && _canalNocheGrillos.Stream != null)
+		{
+			float factorNoche = 0.0f;
+			if (h >= 18.30f && h < 19.20f)
+			{
+				factorNoche = (h - 18.30f) / 0.90f;
+			}
+			else if (h >= 19.20f || h <= 4.85f)
+			{
+				factorNoche = 1.0f;
+			}
+			else if (h > 4.85f && h <= 5.40f)
+			{
+				factorNoche = 1.0f - (h - 4.85f) / 0.55f;
+			}
+			factorNoche *= Mathf.Clamp(1.0f - intensidadLluvia * 1.40f, 0.0f, 1.0f);
+			if (factorNoche <= 0.02f)
+			{
+				if (_canalNocheGrillos.Playing) _canalNocheGrillos.Stop();
+			}
+			else
+			{
+				if (!_canalNocheGrillos.Playing) _canalNocheGrillos.Play();
+				_canalNocheGrillos.VolumeDb = Mathf.Lerp(-27.0f, -15.5f, factorNoche);
 			}
 		}
 	}
@@ -1570,5 +1632,70 @@ public partial class AudioDestruccion : Node
 			s[i] = MathF.Tanh((pop * 1.35f + burst + hiss) * 1.1f);
 		}
 		return CrearWav(s);
+	}
+
+	private static AudioStreamWav GenerarAmbienteNocturnoMaracay()
+	{
+		// Loop nocturno tropical natural (6.0s): grillos distantes rítmicos + suave brisa nocturna (cero aves diurnas)
+		const float dur = 6.0f;
+		int n = (int)(SampleRate * dur);
+		float[] s = new float[n];
+		var rng = new Random(90421);
+		float lp1 = 0.0f;
+		float lp2 = 0.0f;
+
+		for (int i = 0; i < n; i++)
+		{
+			float t = i / (float)SampleRate;
+			float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+			lp1 = lp1 * 0.965f + noise * 0.035f;
+			lp2 = lp2 * 0.88f + lp1 * 0.12f;
+
+			// Brisa nocturna tibia muy suave (ciclos enteros sobre 6s para loop 100% sin saltos)
+			float envBrisa = 0.72f + 0.28f * MathF.Sin(2.0f * MathF.PI * (1.0f / dur) * t);
+			float brisa = lp2 * envBrisa * 0.18f;
+
+			// Grillo 1 (cercano/medio): chirrido rítmico suave cada ~1.0s con 4 pulsos cortos (~4180 Hz)
+			float ciclo1 = t % 1.0f;
+			float g1 = 0.0f;
+			if (ciclo1 < 0.36f)
+			{
+				float pulso = MathF.Sin(MathF.PI * ((ciclo1 * 11.111f) % 1.0f));
+				float envG1 = MathF.Pow(MathF.Max(0.0f, pulso), 2.2f) * MathF.Sin(MathF.PI * (ciclo1 / 0.36f));
+				g1 = (MathF.Sin(2.0f * MathF.PI * 4180.0f * t) * 0.72f
+					+ MathF.Sin(2.0f * MathF.PI * 8360.0f * t) * 0.16f) * envG1 * 0.11f;
+			}
+
+			// Grillo 2 (más lejano, desfasado): cada ~1.5s, 3 pulsos suaves (~3820 Hz)
+			float ciclo2 = (t + 0.58f) % 1.5f;
+			float g2 = 0.0f;
+			if (ciclo2 < 0.28f)
+			{
+				float pulso = MathF.Sin(MathF.PI * ((ciclo2 * 10.714f) % 1.0f));
+				float envG2 = MathF.Pow(MathF.Max(0.0f, pulso), 2.4f) * MathF.Sin(MathF.PI * (ciclo2 / 0.28f));
+				g2 = MathF.Sin(2.0f * MathF.PI * 3820.0f * t) * envG2 * 0.065f;
+			}
+
+			// Coro lejano sutil de insectos nocturnos (trémolo suave ~4550 Hz)
+			float coroEnv = 0.55f + 0.45f * MathF.Sin(2.0f * MathF.PI * (2.0f / dur) * t + 0.9f);
+			float trem = 0.5f + 0.5f * MathF.Sin(2.0f * MathF.PI * 22.0f * t);
+			float coro = MathF.Sin(2.0f * MathF.PI * 4550.0f * t) * trem * coroEnv * 0.022f;
+
+			s[i] = MathF.Tanh((brisa + g1 + g2 + coro) * 1.15f);
+		}
+
+		// Fundido suave en los bordes (150ms) para loop imperceptible
+		int fade = (int)(SampleRate * 0.15f);
+		for (int i = 0; i < fade; i++)
+		{
+			float w = 0.5f * (1.0f - MathF.Cos(MathF.PI * i / (float)fade));
+			s[i] = s[i] * w + s[n - fade + i] * (1.0f - w);
+		}
+
+		var wav = CrearWav(s);
+		wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+		wav.LoopBegin = 0;
+		wav.LoopEnd = n - fade;
+		return wav;
 	}
 }

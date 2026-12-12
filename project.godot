@@ -21,6 +21,7 @@ RedMultijugador="*res://RedMultijugador.cs"
 RadioTranceManager="*res://RadioTranceManager.cs"
 VozLiveManager="*res://VozLiveManager.cs"
 ChatSocialManager="*res://ChatSocialManager.cs"
+TvStreamingManager="*res://TvStreamingManager.cs"
 
 [audio]
 
@@ -33,6 +34,7 @@ project/assembly_name="sector5"
 [physics]
 
 3d/physics_engine="Jolt Physics"
+jolt_physics_3d/limits/max_bodies=65536
 
 [rendering]
 

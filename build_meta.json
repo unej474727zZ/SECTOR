@@ -1,6 +1,6 @@
 {
-  "bin_version": 92,
-  "bin_version_name": "1.91",
-  "pck_version": 91,
-  "changelog": "Autobus con silueta de galgo corriendo (sin texto chino), autos de cochera solo al abrir porton/santamaria (100% garantizados), correccion de colapso en fila de arboles (AABB MultiMesh + colision solo en tronco) y colision OBB solida de postes en vehiculos"
+  "bin_version": 97,
+  "bin_version_name": "1.96",
+  "pck_version": 96,
+  "changelog": "La Hora del Kung Fu (13 animaciones Mixamo/UAL en 7 avatares, combos, Hurricane Kick, bloqueo, roll/slide PC+Android+MP), Minas Grill colision y destructibilidad, inclinacion torso/cintura al apuntar, NPC meme Ezekiel/Tony frente a Minas Grill con audio original en ingles + subtitulos ES, Mad Driver sorpresivo y auto-push GitHub"
 }

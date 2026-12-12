@@ -21,7 +21,7 @@ public partial class MenuArmasHolografico : Control
 	private static readonly Color ColGlassActive = new Color(0.12f, 0.11f, 0.04f, 0.68f);
 
 	private static readonly Vector2 PanelBaseSize = new Vector2(724.0f, 418.0f);
-	private const int WeaponCount = 16;
+	private const int WeaponCount = 18;
 
 	private readonly struct WeaponSpec
 	{
@@ -59,6 +59,8 @@ public partial class MenuArmasHolografico : Control
 		new(13, "RKG-3",     "GRANADA ANTITANQUE RKG-3 EM",    "CARGA HUECA DIRIGIDA  //  CONTRA BLINDADOS","AT-CARGA"),
 		new(14, "SATÉLITE",  "DESIGNADOR ORBITAL SATÉLITE",    "MODO GENERAL TÁCTICO  //  ATAQUE ORBITAL",  "ORBITAL"),
 		new(15, "M18 HUMO",  "GRANADA DE HUMO TÁCTICO M18",    "PANTALLA ESPESA 15m  //  26s COBERTURA",    "TÁCTICA"),
+		new(16, "REVÓLVER",  "REVÓLVER MAGNUM .44",            "CAL. .44 MAGNUM  //  TAMBOR 6 TIROS",       "MAGNUM"),
+		new(17, "KUNG FU",   "LA HORA DEL KUNG FU (PUÑOS)",    "COMBO · PATADA [H] · BLOQ · ROLL [CTRL]",   "MARCIAL"),
 	};
 
 	public static void ObtenerResumenArma(int wIdx, out string corto, out string titulo, out string tag)
@@ -309,18 +311,20 @@ public partial class MenuArmasHolografico : Control
 
 	private static Rect2 ObtenerRectSlot(int idx)
 	{
-		const float slotW = 84.0f;
 		const float slotH = 82.0f;
-		const float gap = 5.0f;
-		if (idx < 8)
+		if (idx < 9)
 		{
-			float totalW = 8.0f * slotW + 7.0f * gap;
+			const float slotW = 75.0f;
+			const float gap = 4.5f;
+			float totalW = 9.0f * slotW + 8.0f * gap;
 			float startX = (PanelBaseSize.X - totalW) * 0.5f;
 			return new Rect2(startX + idx * (slotW + gap), 242.0f, slotW, slotH);
 		}
 		else
 		{
-			int col = idx - 8;
+			const float slotW = 84.0f;
+			const float gap = 5.0f;
+			int col = idx - 9;
 			float totalW = 8.0f * slotW + 7.0f * gap;
 			float startX = (PanelBaseSize.X - totalW) * 0.5f;
 			return new Rect2(startX + col * (slotW + gap), 330.0f, slotW, slotH);
@@ -854,6 +858,16 @@ public partial class MenuArmasHolografico : Control
 				canvas.DrawRect(new Rect2(c + new Vector2(-9, -4) * sc, new Vector2(18, 6) * sc), colAccent, true);
 				canvas.DrawCircle(c + new Vector2(8, -19) * sc, 7.5f * sc, new Color(colAccent.R, colAccent.G, colAccent.B, 0.55f));
 				canvas.DrawCircle(c + new Vector2(18, -22) * sc, 9.5f * sc, new Color(colMain.R, colMain.G, colMain.B, 0.40f));
+				break;
+
+			case 16: // Revólver Magnum .44 (cañón largo, tambor rotatorio, martillo y empuñadura curva)
+				canvas.DrawRect(new Rect2(c + new Vector2(4, -9) * sc, new Vector2(36, 7) * sc), colMain, true);
+				canvas.DrawRect(new Rect2(c + new Vector2(8, -2) * sc, new Vector2(26, 3) * sc), colAccent, true);
+				canvas.DrawRect(new Rect2(c + new Vector2(-14, -9) * sc, new Vector2(18, 12) * sc), colAccent, true);
+				canvas.DrawRect(new Rect2(c + new Vector2(-13, -7) * sc, new Vector2(16, 8) * sc), colMain, false, w * 1.1f);
+				canvas.DrawLine(c + new Vector2(-14, -9) * sc, c + new Vector2(-21, -14) * sc, colAccent, w * 1.5f);
+				canvas.DrawLine(c + new Vector2(-14, 1) * sc, c + new Vector2(-26, 17) * sc, colMain, w * 2.6f);
+				canvas.DrawRect(new Rect2(c + new Vector2(-7, 3) * sc, new Vector2(9, 6) * sc), colMain, false, w);
 				break;
 		}
 	}

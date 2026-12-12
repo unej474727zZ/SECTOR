@@ -845,6 +845,10 @@ public partial class EdificioInterior : Node3D
 		}
 
 		_cascaronEstatico.AddChild(body);
+		if (!PhysicsServer3D.BodyGetSpace(body.GetRid()).IsValid)
+		{
+			TelemetriaLive.Warn("INTERIORES", $"Ed#{reg.Id} CascaronCuerpo sin espacio Jolt activo (revisar max_bodies).");
+		}
 	}
 
 	private void CrearUmbralEntrada(Vector2 posExteriorXZ, Vector3 outNormal, Basis wallBasis, float ancho, float yPiso)
@@ -1804,7 +1808,6 @@ public partial class EdificioInterior : Node3D
 		var matMaceta = new StandardMaterial3D { AlbedoColor = new Color(0.58f, 0.32f, 0.20f), Roughness = 0.82f };
 		var matPlanta = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.48f, 0.18f), Roughness = 0.78f };
 		var matTvMarco = new StandardMaterial3D { AlbedoColor = new Color(0.08f, 0.09f, 0.10f), Roughness = 0.35f };
-		var matTvPantalla = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.56f, 0.22f), EmissionEnabled = true, Emission = new Color(0.14f, 0.50f, 0.22f), EmissionEnergyMultiplier = 1.25f, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
 		var matBrasaCaliente = new StandardMaterial3D
 		{
 			AlbedoColor = new Color(1.0f, 0.38f, 0.06f),
@@ -1836,26 +1839,48 @@ public partial class EdificioInterior : Node3D
 		}
 
 		// 2. Columnas decorativas Minas Grill (marrón + franja verde lima) + macetas con plantas tropicales + pantallas TV
+		// Ahora con PiezaEstructural + BoxShape3D real para colisión y destrucción!
 		float[] colIn = { 7.5f, 15.5f };
 		float[] colLat = { -9.5f, 9.5f };
+		Material matColDanadaMg = _mundo?.Gestor?.MaterialConcretoDanado ?? matMarronCol;
 		foreach (float ci in colIn)
 		{
 			foreach (float cl in colLat)
 			{
 				Vector2 pC = refCentro + dirIn * ci + dirLat * cl;
 				if (!PuntoEnPoligono(pC, fp) || DistanciaMinimaAPerimetro(pC, fp) < 2.2f) continue;
-				var colNodo = new Node3D { Position = new Vector3(pC.X, yPiso, pC.Y), Rotation = new Vector3(0.0f, yawFrente, 0.0f) };
+				var tamCol = new Vector3(0.52f, AltoPiso, 0.52f);
+				var colNodo = new PiezaEstructural
+				{
+					Name = $"ColumnaMinasGrill_{(int)ci}_{(int)cl}",
+					Tipo = TipoPiezaEstructural.Columna,
+					Piso = 0,
+					Hp = 90.0f,
+					HpMax = 90.0f,
+					TamanoAprox = tamCol,
+					ColorBase = matMarronCol.AlbedoColor,
+					MaterialDanado = matColDanadaMg,
+					Position = new Vector3(pC.X, yPiso + AltoPiso * 0.5f, pC.Y),
+					Rotation = new Vector3(0.0f, yawFrente, 0.0f)
+				};
 				contenedorDinamico.AddChild(colNodo);
-				colNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.52f, AltoPiso, 0.52f) }, Position = new Vector3(0.0f, AltoPiso * 0.5f, 0.0f), MaterialOverride = matMarronCol, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-				colNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.56f, 0.24f, 0.56f) }, Position = new Vector3(0.0f, AltoPiso - 0.55f, 0.0f), MaterialOverride = matLimaAcento, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-				// TV colgada en las columnas frontales transmitiendo partido de fútbol/béisbol
+				var mallaCol = new MeshInstance3D { Mesh = new BoxMesh { Size = tamCol }, MaterialOverride = matMarronCol, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+				colNodo.Malla = mallaCol;
+				colNodo.AddChild(mallaCol);
+				colNodo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = tamCol } });
+				colNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.56f, 0.24f, 0.56f) }, Position = new Vector3(0.0f, AltoPiso * 0.5f - 0.55f, 0.0f), MaterialOverride = matLimaAcento, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+				// TV colgada en las columnas frontales: conectada al VPS (Canal 1 PlayStation) solo al entrar y mirarla!
 				if (ci < 10.0f)
 				{
-					colNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.25f, 0.72f, 0.07f) }, Position = new Vector3(0.0f, 2.55f, 0.30f), MaterialOverride = matTvMarco, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-					colNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.16f, 0.62f, 0.02f) }, Position = new Vector3(0.0f, 2.55f, 0.34f), MaterialOverride = matTvPantalla, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+					colNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.25f, 0.72f, 0.07f) }, Position = new Vector3(0.0f, 2.55f - AltoPiso * 0.5f, 0.30f), MaterialOverride = matTvMarco, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+					var tvQuadMg = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(1.16f, 0.62f) }, MaterialOverride = BibliotecaInteriores.MatPantallaTvRuidoCosmico, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+					var tvLiveMg = new TvPantallaLive { Name = "TvMinasGrillLive", Position = new Vector3(0.0f, 2.55f - AltoPiso * 0.5f, 0.338f) };
+					tvLiveMg.AddChild(tvQuadMg);
+					tvLiveMg.Inicializar("playstation", "TV MINAS GRILL · PLAYSTATION", new Vector2(1.16f, 0.62f), esCasa70: false, permiteControlRemoto: false, rangoActivacion: 26.0f, corotoPadre: null, meshExistente: tvQuadMg, crearColliderControl: false);
+					colNodo.AddChild(tvLiveMg);
 				}
 				// Maceta decorativa junto a cada columna
-				Vector3 posMac = new Vector3(0.55f, 0.0f, 0.0f);
+				Vector3 posMac = new Vector3(0.55f, -AltoPiso * 0.5f, 0.0f);
 				colNodo.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.26f, BottomRadius = 0.20f, Height = 0.46f, RadialSegments = 8 }, Position = posMac + Vector3.Up * 0.23f, MaterialOverride = matMaceta, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 				colNodo.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.44f, Height = 0.78f, RadialSegments = 8, Rings = 6 }, Position = posMac + Vector3.Up * 0.78f, MaterialOverride = matPlanta, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 			}
@@ -1934,21 +1959,32 @@ public partial class EdificioInterior : Node3D
 			}
 		}
 
-		// Doble Tablero de Menú iluminado sobre la barra
-		var menuPanel = new Node3D
+		// Doble Tablero de Menú iluminado sobre la barra (ahora destructible con colisión real)
+		var tamMenuMg = new Vector3(5.8f, 1.02f, 0.12f);
+		var menuPanel = new PiezaEstructural
 		{
 			Name = "MenuMinasGrill",
+			Tipo = TipoPiezaEstructural.Baranda,
+			Piso = 0,
+			Hp = 45.0f,
+			HpMax = 45.0f,
+			TamanoAprox = tamMenuMg,
+			ColorBase = new Color(0.11f, 0.09f, 0.08f),
+			MaterialDanado = matColDanadaMg,
 			Position = new Vector3(layout.CajaPedidoXZ.X, yPiso + Mathf.Min(2.58f, AltoPiso - 0.52f), layout.CajaPedidoXZ.Y),
 			Rotation = new Vector3(0.0f, yawFrente, 0.0f)
 		};
 		contenedorDinamico.AddChild(menuPanel);
-		menuPanel.AddChild(new MeshInstance3D
+		var mallaMenu = new MeshInstance3D
 		{
 			Mesh = new BoxMesh { Size = new Vector3(5.8f, 1.02f, 0.09f) },
 			MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.11f, 0.09f, 0.08f), Roughness = 0.62f },
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 			VisibilityRangeEnd = _esMovil ? 32.0f : 72.0f
-		});
+		};
+		menuPanel.Malla = mallaMenu;
+		menuPanel.AddChild(mallaMenu);
+		menuPanel.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = tamMenuMg } });
 		menuPanel.AddChild(new MeshInstance3D
 		{
 			Mesh = new BoxMesh { Size = new Vector3(5.9f, 0.09f, 0.11f) },
@@ -2229,11 +2265,18 @@ public partial class EdificioInterior : Node3D
 				ocupadosPorPiso.Add((hueco.Centro - ejeRun * (halfLen + 1.05f), 1.35f));
 			}
 
-			// 1. Tabique divisor de cuarto con puerta interior de madera real (si el piso tiene holgura y no choca con hueco ni cochera)
+			// Sala VIP dedicada para Tu Casa #70 (id=1): Smart TV 55" en vivo + sofá 3p + sillón sentables + mesita + alfombra + lámpara
+			bool esSalaVipCasa70 = (piso == 0 && reg.Id == 1);
+			if (esSalaVipCasa70)
+			{
+				ConstruirSalaVipCasa70(fp, reg, plan, hueco, zonaCochera, yPiso, ocupadosPorPiso);
+			}
+
+			// 1. Tabique divisor de cuarto con puerta interior de madera real (si el piso tiene holgura y no choca con hueco, cochera ni Sala VIP)
 			(Vector2 a, Vector2 b)? segTabique = null;
 			bool chocaCochera = zonaCochera.HasValue &&
 				DistanciaPuntoASegmento(reg.CentroXZ, zonaCochera.Value.posPuerta, zonaCochera.Value.posPuerta + zonaCochera.Value.dirIn * zonaCochera.Value.fondo) < 2.35f;
-			if (!chocaCochera && reg.Area >= 46.0f && (!hueco.Existe || reg.CentroXZ.DistanceTo(hueco.Centro) > 2.4f))
+			if (!esSalaVipCasa70 && !chocaCochera && reg.Area >= 46.0f && (!hueco.Existe || reg.CentroXZ.DistanceTo(hueco.Centro) > 2.4f))
 			{
 				segTabique = IntentarCrearTabiqueConPuerta(fp, reg, piso, yPiso, hueco, plan, estado, ref idxPuertaInt, out Vector2? puertaIntPos);
 				if (segTabique.HasValue)
@@ -2280,11 +2323,308 @@ public partial class EdificioInterior : Node3D
 						new Vector3(spot.X, yPiso + 0.01f, spot.Y),
 						yaw, spec.Tam, spec.Masa, spec.Hp, _gestor, spec.SubTipoLiviano
 					);
+					// Solo algunos TVs modernos se conectan al VPS (PlayStation / 3D-Freak); los CRT y el resto conservan ruido cósmico!
+					if (spec.Tipo == TipoCoroto.Televisor &&
+						spec.RutaGlb.Contains("televisor_pantalla_plana", StringComparison.OrdinalIgnoreCase) &&
+						((reg.Id + piso) % 2 == 0))
+					{
+						string chTv = ((reg.Id + piso) % 4 == 0) ? "freak3d" : "playstation";
+						string nomTv = chTv == "freak3d" ? "SMART TV · 3D / FREAK" : "SMART TV · PLAYSTATION";
+						Vector2 szPant = new Vector2(spec.Tam.X * 0.968f, spec.Tam.Y * 0.805f);
+						var tvLive = new TvPantallaLive
+						{
+							Name = "TvPantallaPlanaLive",
+							Position = new Vector3(0.0f, spec.Tam.Y * 0.076f, spec.Tam.Z * 0.168f + 0.006f)
+						};
+						tvLive.Inicializar(chTv, nomTv, szPant, esCasa70: false, permiteControlRemoto: false, rangoActivacion: 17.5f, corotoPadre: coroto);
+						coroto.AddChild(tvLive);
+					}
 					_corotos.Add(coroto);
 					corotosColocados++;
 				}
 			}
 		}
+	}
+
+	/// <summary>
+	/// Sala VIP dedicada para Casa #70 (id=1, Calle Aragua):
+	/// - Smart TV de 55" (1.26m x 0.71m) en vivo (canal personalizable 'casa70' por URL + PlayStation + 3D/Freak + Ruido Cósmico)
+	/// - Mueble rack + barra de sonido + lámpara cálida + alfombra + mesita de centro con control remoto
+	/// - Sofá de 3 puestos (3 plazas sentables) + sillón individual (1 plaza sentable) mirando de frente al TV
+	/// </summary>
+	private void ConstruirSalaVipCasa70(
+		Vector2[] fp,
+		Mundo.EdificioRegistro reg,
+		InterioresManager.PlanAccesosEdificio plan,
+		HuecoVertical hueco,
+		(Vector2 posPuerta, Vector2 dirIn, float fondo)? zonaCochera,
+		float yPiso,
+		List<(Vector2 pos, float radio)> ocupadosPorPiso)
+	{
+		if (fp == null || fp.Length < 3) return;
+
+		// Elegir el mejor tramo de pared interior larga libre de puertas, cochera y escalera
+		Vector2 mejorWallPt = Vector2.Zero;
+		Vector2 mejorDirWall = Vector2.Right;
+		Vector2 mejorDirIn = Vector2.Down;
+		float mejorScore = -1e9f;
+
+		int nPts = fp.Length;
+		for (int i = 0; i < nPts; i++)
+		{
+			Vector2 a = fp[i];
+			Vector2 b = fp[(i + 1) % nPts];
+			float len = a.DistanceTo(b);
+			if (len < 4.8f) continue;
+
+			Vector2 dw = (b - a) / len;
+			Vector2 n1 = new Vector2(-dw.Y, dw.X);
+			Vector2 mid = (a + b) * 0.5f;
+			Vector2 din = PuntoEnPoligono(mid + n1 * 0.65f, fp) ? n1 : -n1;
+
+			bool tienePuertaEnArista = false;
+			foreach (var acc in plan.Accesos)
+			{
+				if (acc.IndiceArista == i) { tienePuertaEnArista = true; break; }
+			}
+
+			float[] uCands = { 0.50f, 0.38f, 0.62f, 0.30f, 0.70f };
+			foreach (float u in uCands)
+			{
+				Vector2 wp = a.Lerp(b, u);
+				// Comprobar rectángulo de sala: ±1.75m a lo largo de la pared, 0.45m..3.55m hacia adentro
+				bool cabe = true;
+				float[] sLat = { -1.65f, 0.0f, 1.65f };
+				float[] sDep = { 0.55f, 2.05f, 3.45f };
+				foreach (float sl in sLat)
+				{
+					foreach (float sd in sDep)
+					{
+						Vector2 pTest = wp + dw * sl + din * sd;
+						if (!PuntoEnPoligono(pTest, fp) || DistanciaMinimaAPerimetro(pTest, fp) < 0.36f)
+						{
+							cabe = false;
+							break;
+						}
+					}
+					if (!cabe) break;
+				}
+				if (!cabe) continue;
+
+				Vector2 centroSala = wp + din * 1.95f;
+				float minDistHueco = hueco.Existe ? centroSala.DistanceTo(hueco.Centro) : 8.0f;
+				if (hueco.Existe && minDistHueco < 2.25f) continue;
+
+				float minDistPuerta = 8.0f;
+				foreach (var acc in plan.Accesos)
+				{
+					float dP = centroSala.DistanceTo(acc.PosicionXZ);
+					if (dP < minDistPuerta) minDistPuerta = dP;
+					if ((wp + din * 0.65f).DistanceTo(acc.PosicionXZ) < 1.85f) { cabe = false; break; }
+					if ((wp + din * 3.05f).DistanceTo(acc.PosicionXZ) < 1.55f) { cabe = false; break; }
+				}
+				if (!cabe) continue;
+
+				if (zonaCochera.HasValue)
+				{
+					float dC = DistanciaPuntoASegmento(centroSala, zonaCochera.Value.posPuerta, zonaCochera.Value.posPuerta + zonaCochera.Value.dirIn * zonaCochera.Value.fondo);
+					if (dC < 2.4f) continue;
+				}
+
+				float score = len * 1.4f + minDistHueco * 2.2f + minDistPuerta * 1.6f + (tienePuertaEnArista ? -6.0f : 4.5f) - Mathf.Abs(u - 0.5f) * 3.0f;
+				if (score > mejorScore)
+				{
+					mejorScore = score;
+					mejorWallPt = wp;
+					mejorDirWall = dw;
+					mejorDirIn = din;
+				}
+			}
+		}
+
+		if (mejorScore < -1e8f) return;
+
+		float yawHaciaSala = Mathf.Atan2(mejorDirIn.X, mejorDirIn.Y);
+		float yawHaciaTv = Mathf.Atan2(-mejorDirIn.X, -mejorDirIn.Y);
+
+		var salaRoot = new Node3D { Name = "SalaVipCasa70" };
+		_cascaronEstatico.AddChild(salaRoot);
+
+		// Materiales limpios y cálidos para la sala de Casa #70 (cero sombras ni luces costosas)
+		var matMaderaRack = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.15f, 0.10f), Roughness = 0.62f, Metallic = 0.05f };
+		var matFrenteRack = new StandardMaterial3D { AlbedoColor = new Color(0.11f, 0.12f, 0.14f), Roughness = 0.40f, Metallic = 0.25f };
+		var matMarcoTv = new StandardMaterial3D { AlbedoColor = new Color(0.05f, 0.055f, 0.065f), Roughness = 0.28f, Metallic = 0.35f };
+		var matSoundbar = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.15f, 0.17f), Roughness = 0.45f, Metallic = 0.50f };
+		var matLedRack = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.22f, 0.78f, 1.0f),
+			EmissionEnabled = true,
+			Emission = new Color(0.18f, 0.72f, 1.0f),
+			EmissionEnergyMultiplier = 1.4f,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+		};
+		var matAlfombra = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.20f, 0.27f), Roughness = 0.96f };
+		var matBordeAlfombra = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.56f, 0.38f), Roughness = 0.92f };
+		var matLamparaBase = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.14f, 0.16f), Roughness = 0.38f, Metallic = 0.65f };
+		var matLamparaPantalla = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(1.0f, 0.92f, 0.76f),
+			EmissionEnabled = true,
+			Emission = new Color(1.0f, 0.85f, 0.58f),
+			EmissionEnergyMultiplier = 1.55f,
+			Roughness = 0.85f
+		};
+
+		// 1. Mueble Rack moderno contra la pared + tira LED cálida/cyan + colisión física
+		Vector2 rackXZ = mejorWallPt + mejorDirIn * 0.56f;
+		var rackBody = new StaticBody3D
+		{
+			Name = "RackTvCasa70",
+			Position = new Vector3(rackXZ.X, yPiso, rackXZ.Y),
+			Rotation = new Vector3(0.0f, yawHaciaSala, 0.0f)
+		};
+		rackBody.AddChild(new CollisionShape3D
+		{
+			Position = new Vector3(0.0f, 0.27f, 0.0f),
+			Shape = new BoxShape3D { Size = new Vector3(2.16f, 0.54f, 0.46f) }
+		});
+		rackBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.16f, 0.50f, 0.46f) }, Position = new Vector3(0.0f, 0.27f, 0.0f), MaterialOverride = matMaderaRack, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		rackBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.94f, 0.28f, 0.04f) }, Position = new Vector3(0.0f, 0.24f, 0.225f), MaterialOverride = matFrenteRack, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		rackBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.88f, 0.025f, 0.025f) }, Position = new Vector3(0.0f, 0.04f, 0.235f), MaterialOverride = matLedRack, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		// Barra de sonido sobre el rack
+		rackBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.96f, 0.075f, 0.085f) }, Position = new Vector3(0.0f, 0.56f, 0.10f), MaterialOverride = matSoundbar, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		salaRoot.AddChild(rackBody);
+
+		// 2. Smart TV de 55" (1.26m x 0.71m = ~57" reales) montado a altura de ojos sobre el rack
+		Vector2 tvXZ = mejorWallPt + mejorDirIn * 0.42f;
+		var tvMount = new Node3D
+		{
+			Name = "SmartTv55Casa70",
+			Position = new Vector3(tvXZ.X, yPiso + 1.24f, tvXZ.Y),
+			Rotation = new Vector3(0.0f, yawHaciaSala, 0.0f)
+		};
+		// Chasis fino 55" + soporte pared
+		tvMount.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.32f, 0.26f, 0.14f) }, Position = new Vector3(0.0f, 0.0f, -0.09f), MaterialOverride = matMarcoTv, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		tvMount.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.32f, 0.76f, 0.052f) }, Position = Vector3.Zero, MaterialOverride = matMarcoTv, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		var tvLiveCasa70 = new TvPantallaLive
+		{
+			Name = "TvCasa70Live",
+			Position = new Vector3(0.0f, 0.0f, 0.030f)
+		};
+		tvLiveCasa70.Inicializar(
+			canalId: "casa70",
+			nombreDisplay: "SMART TV 55\" CASA #70",
+			tamPantalla: new Vector2(1.26f, 0.71f),
+			esCasa70: true,
+			permiteControlRemoto: true,
+			rangoActivacion: 16.5f,
+			corotoPadre: null,
+			meshExistente: null,
+			crearColliderControl: true);
+		tvMount.AddChild(tvLiveCasa70);
+		salaRoot.AddChild(tvMount);
+
+		// 3. Alfombra de sala moderna centrada entre el TV y el sofá
+		Vector2 alfXZ = mejorWallPt + mejorDirIn * 2.02f;
+		var alfNodo = new Node3D
+		{
+			Name = "AlfombraSalaCasa70",
+			Position = new Vector3(alfXZ.X, yPiso + 0.012f, alfXZ.Y),
+			Rotation = new Vector3(0.0f, yawHaciaSala, 0.0f)
+		};
+		alfNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.15f, 0.014f, 2.25f) }, MaterialOverride = matBordeAlfombra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		alfNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.96f, 0.018f, 2.06f) }, MaterialOverride = matAlfombra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		salaRoot.AddChild(alfNodo);
+
+		// 4. Mesita de centro + control remoto decorativo encima
+		Vector2 mesaXZ = mejorWallPt + mejorDirIn * 1.92f;
+		var mesaNode = new StaticBody3D
+		{
+			Name = "MesitaCentroCasa70",
+			Position = new Vector3(mesaXZ.X, yPiso + 0.015f, mesaXZ.Y),
+			Rotation = new Vector3(0.0f, yawHaciaSala, 0.0f)
+		};
+		var visMesa = BibliotecaInteriores.InstanciarNormalizado("res://modelos/interiores/corotos/mesita_centro.glb", new Vector3(1.02f, 0.44f, 0.60f));
+		if (visMesa != null) mesaNode.AddChild(visMesa);
+		mesaNode.AddChild(new CollisionShape3D { Position = new Vector3(0.0f, 0.22f, 0.0f), Shape = new BoxShape3D { Size = new Vector3(1.02f, 0.44f, 0.60f) } });
+		// Mini control remoto sobre la mesa
+		mesaNode.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.055f, 0.018f, 0.18f) }, Position = new Vector3(0.18f, 0.45f, 0.04f), RotationDegrees = new Vector3(0.0f, 18.0f, 0.0f), MaterialOverride = matMarcoTv, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		salaRoot.AddChild(mesaNode);
+
+		// 5. Sofá de 3 puestos mirando directo al Smart TV 55" (+Z del GLB es el frente del asiento!) con 3 plazas sentables
+		Vector2 sofaXZ = mejorWallPt + mejorDirIn * 3.02f;
+		var sofaAsiento = new AsientoInteractivo
+		{
+			Position = new Vector3(sofaXZ.X, yPiso + 0.015f, sofaXZ.Y),
+			Rotation = new Vector3(0.0f, yawHaciaTv, 0.0f)
+		};
+		var visSofa = BibliotecaInteriores.InstanciarNormalizado("res://modelos/interiores/corotos/sofa_3puestos.glb", new Vector3(2.08f, 0.90f, 0.88f));
+		if (visSofa != null) sofaAsiento.AddChild(visSofa);
+		// En sit_idle la cadera queda ~0.32m atrás del origen del avatar; poniendo el ancla en Z=+0.32m local del sofá (+Z = frente),
+		// la cadera cae justo al centro del cojín y los pies apoyan limpiamente sobre la alfombra.
+		sofaAsiento.Inicializar(
+			"SOFÁ DE SALA (CASA #70)",
+			new Vector3(2.08f, 0.88f, 0.88f),
+			new Vector3(0.0f, 0.44f, 0.0f),
+			new[]
+			{
+				new AsientoInteractivo.PlazaAsiento(new Vector3(-0.62f, 0.0f, 0.34f), new Vector3(-0.62f, 0.0f, 0.86f)),
+				new AsientoInteractivo.PlazaAsiento(new Vector3(0.00f, 0.0f, 0.34f),  new Vector3(0.00f, 0.0f, 0.86f)),
+				new AsientoInteractivo.PlazaAsiento(new Vector3(0.62f, 0.0f, 0.34f),  new Vector3(0.62f, 0.0f, 0.86f)),
+			},
+			tvLiveCasa70);
+		salaRoot.AddChild(sofaAsiento);
+
+		// 6. Sillón individual a un costado del sofá (si cabe limpio dentro de la pared)
+		Vector2 sillonXZ = mejorWallPt + mejorDirIn * 2.28f + mejorDirWall * 1.56f;
+		if (!PuntoEnPoligono(sillonXZ, fp) || DistanciaMinimaAPerimetro(sillonXZ, fp) < 0.72f)
+		{
+			sillonXZ = mejorWallPt + mejorDirIn * 2.28f - mejorDirWall * 1.56f;
+		}
+		if (PuntoEnPoligono(sillonXZ, fp) && DistanciaMinimaAPerimetro(sillonXZ, fp) >= 0.68f &&
+			(!hueco.Existe || sillonXZ.DistanceTo(hueco.Centro) > 1.75f))
+		{
+			Vector2 dirSillonATv = (tvXZ - sillonXZ).Normalized();
+			float yawSillon = Mathf.Atan2(dirSillonATv.X, dirSillonATv.Y);
+			var sillonAsiento = new AsientoInteractivo
+			{
+				Position = new Vector3(sillonXZ.X, yPiso + 0.015f, sillonXZ.Y),
+				Rotation = new Vector3(0.0f, yawSillon, 0.0f)
+			};
+			var visSillon = BibliotecaInteriores.InstanciarNormalizado("res://modelos/interiores/corotos/sillon_individual.glb", new Vector3(0.92f, 0.90f, 0.86f));
+			if (visSillon != null) sillonAsiento.AddChild(visSillon);
+			sillonAsiento.Inicializar(
+				"SILLÓN DE SALA (CASA #70)",
+				new Vector3(0.92f, 0.88f, 0.86f),
+				new Vector3(0.0f, 0.44f, 0.0f),
+				new[]
+				{
+					new AsientoInteractivo.PlazaAsiento(new Vector3(0.0f, 0.0f, 0.34f), new Vector3(0.0f, 0.0f, 0.85f))
+				},
+				tvLiveCasa70);
+			salaRoot.AddChild(sillonAsiento);
+			ocupadosPorPiso.Add((sillonXZ, 0.95f));
+		}
+
+		// 7. Lámpara de pie cálida junto al mueble del TV (0 OmniLights -> 0 costo GPU)
+		Vector2 lampXZ = mejorWallPt + mejorDirIn * 0.64f - mejorDirWall * 1.42f;
+		if (PuntoEnPoligono(lampXZ, fp) && DistanciaMinimaAPerimetro(lampXZ, fp) >= 0.42f)
+		{
+			var lampNode = new Node3D { Name = "LamparaSalaCasa70", Position = new Vector3(lampXZ.X, yPiso, lampXZ.Y) };
+			lampNode.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.16f, BottomRadius = 0.18f, Height = 0.04f, RadialSegments = 10 }, Position = new Vector3(0.0f, 0.02f, 0.0f), MaterialOverride = matLamparaBase, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			lampNode.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.022f, BottomRadius = 0.026f, Height = 1.48f, RadialSegments = 8 }, Position = new Vector3(0.0f, 0.76f, 0.0f), MaterialOverride = matLamparaBase, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			lampNode.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.14f, BottomRadius = 0.24f, Height = 0.34f, RadialSegments = 12 }, Position = new Vector3(0.0f, 1.56f, 0.0f), MaterialOverride = matLamparaPantalla, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			salaRoot.AddChild(lampNode);
+		}
+
+		// Reservar todo el rectángulo de la sala VIP para que los corotos aleatorios no se encimen
+		ocupadosPorPiso.Add((rackXZ, 1.45f));
+		ocupadosPorPiso.Add((mesaXZ, 1.15f));
+		ocupadosPorPiso.Add((sofaXZ, 1.55f));
+		ocupadosPorPiso.Add((mejorWallPt + mejorDirIn * 1.95f + mejorDirWall * 1.0f, 1.15f));
+		ocupadosPorPiso.Add((mejorWallPt + mejorDirIn * 1.95f - mejorDirWall * 1.0f, 1.15f));
+
+		TelemetriaLive.Info("CASA70", $"Sala VIP Casa #70 construida con Smart TV 55\" en ({tvXZ.X:F1}, {tvXZ.Y:F1}) y sofá 3p en ({sofaXZ.X:F1}, {sofaXZ.Y:F1}).");
 	}
 
 	private (Vector2 a, Vector2 b)? IntentarCrearTabiqueConPuerta(

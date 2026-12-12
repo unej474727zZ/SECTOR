@@ -13,13 +13,16 @@
 | `+` | Acercar zoom óptico universal |
 | `-` | Alejar zoom óptico universal |
 | `Rueda del ratón` | Zoom óptico rápido / altura orbital en Satélite |
-| `E` | Usar / Interactuar (puertas, vehículos, ascensores, tanques de agua, objetos/corotos, accesos del parque) |
+| `E` | Usar / Interactuar (puertas, vehículos, ascensores, tanques de agua, sofás/sentarse, Control Remoto Smart TV 55", objetos/corotos, accesos del parque) |
 
-## 2. Combate, Arsenal (16 Armas) y Mochila
+## 2. Combate, Arsenal (18 Armas + La Hora del Kung Fu) y Mochila
 | Tecla | Función |
 | :--- | :--- |
-| `Clic Izquierdo` | Disparar / Atacar / Lanzar objeto cargado |
-| `Clic Derecho` | Detonar C-4 / Soltar objeto suave / Curar botiquín / MG 12.7 mm (tanque) / Granada (moto) |
+| `Clic Izquierdo` | Disparar / Atacar / Combo de puños Kung Fu (`Jab → Cross → Hook`) / Lanzar objeto cargado |
+| `Clic Derecho` | Bloqueo / Guardia Kung Fu *(mantener)* / Detonar C-4 / Soltar objeto suave / Curar botiquín / MG 12.7 mm (tanque) / Granada (moto) |
+| `H` | Patada Giratoria (`Hurricane Kick`) en modo Kung Fu |
+| `Ctrl` | Esquive rodando (`Roll`) / Barrida (`Slide` corriendo) en modo Kung Fu |
+| `U` | Provocación (`Taunt`) en modo Kung Fu *(a pie)* |
 | `1` | `[01]` Rifle de Asalto M16A2 (5.56 mm) |
 | `2` | `[02]` Pistolas Duales Desert Eagle .50 *(fuera de dron)* |
 | `3` | `[03]` Subfusiles Duales SMG |
@@ -30,10 +33,10 @@
 | `8` | `[08]` Bazuca Doble Twin DShK 12.7 mm *(fuera de dron)* |
 | `9` | `[09]` Pistola de Gancho Táctica (95 m) |
 | `0` | `[10]` Lanzacohetes Antitanque RPG-7 |
-| `G` | Siguiente arma (cicla las 16 armas: incluye ATGM Javelin, C-4, M67, RKG-3, Satélite y M18 Humo) |
-| `[` | Arma anterior (cicla hacia atrás las 16 armas) |
-| `F6` | Abrir / cerrar Menú Holográfico de Arsenal (16 armas) |
-| `R` | Recargar cargador (M16A2 / Dual SMG) |
+| `G` | Siguiente arma (cicla las 18 armas: incluye ATGM Javelin, C-4, M67, RKG-3, Satélite, M18 Humo, Revólver Magnum .44 y Puños Kung Fu) |
+| `[` | Arma anterior (cicla hacia atrás las 18 armas) |
+| `F6` | Abrir / cerrar Menú Holográfico de Arsenal (18 armas) |
+| `R` | Recargar cargador (M16A2 / Dual SMG / Revólver .44) |
 | `Tab` | Abrir / cerrar Mochila Holográfica (4 slots · máx. 8.0 kg; selección con clic) |
 
 ## 3. Dron FPV y Modo Satélite Orbital

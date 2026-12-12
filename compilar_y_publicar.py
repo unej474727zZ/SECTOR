@@ -382,6 +382,7 @@ def main():
     parser.add_argument("--adb", action="store_true", help="Instalar APK en teléfono conectado por ADB")
     parser.add_argument("--android-only", action="store_true", help="Compilar y publicar solo Android (.apk), conservando Windows y patch.pck actuales")
     parser.add_argument("--server", action="store_true", help="Exportar también el Servidor Dedicado Linux (build/server/Sector5_Server.x86_64)")
+    parser.add_argument("--git-push", action="store_true", help="Hacer git add, commit y push automático al repositorio GitHub (origin main)")
     args = parser.parse_args()
 
     godot = find_godot()
@@ -525,6 +526,11 @@ def main():
             run_cmd(["scp", *ssh_opts, chat_srv, f"{VPS_HOST}:/opt/sector5/chat_social_server.py"])
             run_cmd(["ssh", *ssh_opts, VPS_HOST, "systemctl restart sector5-chat && systemctl is-active sector5-chat"])
 
+        tv_srv = os.path.join(PROJECT_DIR, "vps_server", "tv_stream_server.py")
+        if os.path.isfile(tv_srv):
+            run_cmd(["scp", *ssh_opts, tv_srv, f"{VPS_HOST}:/opt/sector5/tv_stream_server.py"])
+            run_cmd(["ssh", *ssh_opts, VPS_HOST, "systemctl restart sector5-tv && systemctl is-active sector5-tv"])
+
         if os.path.isfile(server_bin):
             print("\n[SERVER] Subiendo Servidor Dedicado Sector 5 al VPS (/opt/sector5)...")
             srv_staging = "/opt/sector5/.staging"
@@ -571,6 +577,22 @@ def main():
         if res.returncode == 0:
             subprocess.run(["adb", "shell", "am", "force-stop", "com.maracay.sector5destructible"])
             subprocess.run(["adb", "shell", "monkey", "-p", "com.maracay.sector5destructible", "-c", "android.intent.category.LAUNCHER", "1"])
+
+    if args.git_push and shutil.which("git"):
+        print("\n[GIT] Sincronizando cambios con GitHub (origin main)...")
+        st = subprocess.run(["git", "status", "--porcelain"], cwd=PROJECT_DIR, capture_output=True, text=True)
+        if st.returncode == 0 and st.stdout.strip():
+            commit_msg = f"v{meta['bin_version_name']} (bin={meta['bin_version']}, pck=r{meta['pck_version']}): {meta['changelog'][:120]}"
+            subprocess.run(["git", "add", "-A"], cwd=PROJECT_DIR, check=True)
+            cm = subprocess.run(["git", "commit", "-m", commit_msg], cwd=PROJECT_DIR, capture_output=True, text=True)
+            print(cm.stdout.strip() or cm.stderr.strip())
+        else:
+            print("  [GIT] Sin cambios locales pendientes para commit.")
+        ps = subprocess.run(["git", "push", "origin", "main"], cwd=PROJECT_DIR, capture_output=True, text=True)
+        if ps.returncode == 0:
+            print("  [GIT] Push a GitHub completado correctamente!")
+        else:
+            print(f"  [GIT] Advertencia al hacer push: {ps.stderr.strip()}")
 
 
 if __name__ == "__main__":

@@ -634,6 +634,7 @@ public partial class InterioresManager : Node3D
 		{
 			var reg = interior.Registro;
 			_mundo?.Vehiculos?.NotificarInteriorDescargado(id);
+			interior.GetParent()?.RemoveChild(interior);
 			interior.QueueFree();
 			if (reg != null && !reg.Destruido)
 			{

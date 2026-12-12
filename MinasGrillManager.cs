@@ -778,6 +778,9 @@ public partial class MinasGrillManager : Node3D
 	private EdificioInterior.LayoutMinasGrill _layout;
 	private Label3D _letreroEstado;
 	private Node3D _fachadaRealista;
+	private readonly List<PiezaEstructural> _piezasFachada = new();
+	private readonly List<Node3D> _decoracionesFachada = new();
+	private bool _fachadaColapsada = false;
 
 	private readonly List<MinasGrillNpc> _vigilantes = new();
 	private readonly List<MinasGrillNpc> _personal = new();
@@ -813,8 +816,16 @@ public partial class MinasGrillManager : Node3D
 
 		ConstruirFachadaRealistaMinasGrill();
 
+		// Spawnear NPC interactivo del meme "What's your name? / F*** you, Tony! / Ezekiel!" en la acera de enfrente de Minas Grill
+		Vector2 posAceraEnfrente = ((_layout.EntradaPuertaXZ + _layout.EntradaSecundariaXZ) * 0.5f) + _layout.EntradaNormalExtXZ * 18.5f;
+		float yAceraEnfrente = _mundo != null ? _mundo.ObtenerAlturaSuelo(posAceraEnfrente.X, posAceraEnfrente.Y) + 0.08f : _layout.PisoY;
+		float yawHaciaMinas = Mathf.Atan2(_layout.EntradaNormalExtXZ.X, _layout.EntradaNormalExtXZ.Y);
+		var tonyMeme = new TonyMemeNpc();
+		AddChild(tonyMeme);
+		tonyMeme.Inicializar(_mundo, _jugador, new Vector3(posAceraEnfrente.X, yAceraEnfrente, posAceraEnfrente.Y), yawHaciaMinas);
+
 		TelemetriaLive.Info("MINAS_GRILL",
-			$"Minas Grill realista inicializado (#{_reg.Id}): {_layout.Mesas.Count} mesas (perezosas), fachada Av. Bolívar lista");
+			$"Minas Grill realista inicializado (#{_reg.Id}): {_layout.Mesas.Count} mesas (perezosas), fachada Av. Bolívar + Ezekiel Meme NPC listos");
 	}
 
 	/// <summary>
@@ -896,22 +907,42 @@ public partial class MinasGrillManager : Node3D
 		var matPlanta = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.46f, 0.16f), Roughness = 0.78f };
 		var matTerraza = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.55f, 0.52f), Roughness = 0.88f };
 		var matSombraTecho = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.11f, 0.11f), Roughness = 0.85f };
+		Material matDanado = _mundo?.Gestor?.MaterialBloqueDanado ?? matLadrillo;
 
 		float visDist = _esMovil ? 130.0f : 320.0f;
 
-		void Caja(string nombre, Vector3 pos, Vector3 tam, Material mat, Vector3? rotDeg = null)
+		PiezaEstructural Caja(string nombre, Vector3 pos, Vector3 tam, StandardMaterial3D mat, Vector3? rotDeg = null, float hp = 68.0f, TipoPiezaEstructural tipo = TipoPiezaEstructural.Pared, bool conColision = true)
 		{
-			var mi = new MeshInstance3D
+			var pieza = new PiezaEstructural
 			{
 				Name = nombre,
+				Tipo = tipo,
+				Piso = 0,
+				Hp = hp,
+				HpMax = hp,
+				TamanoAprox = tam,
+				ColorBase = mat != null ? mat.AlbedoColor : Colors.Gray,
+				MaterialDanado = matDanado,
+				Position = pos
+			};
+			if (rotDeg.HasValue) pieza.RotationDegrees = rotDeg.Value;
+			var mi = new MeshInstance3D
+			{
+				Name = nombre + "_Mesh",
 				Mesh = new BoxMesh { Size = tam },
-				Position = pos,
 				MaterialOverride = mat,
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 				VisibilityRangeEnd = visDist
 			};
-			if (rotDeg.HasValue) mi.RotationDegrees = rotDeg.Value;
-			_fachadaRealista.AddChild(mi);
+			pieza.Malla = mi;
+			pieza.AddChild(mi);
+			if (conColision)
+			{
+				pieza.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = tam } });
+			}
+			_fachadaRealista.AddChild(pieza);
+			_piezasFachada.Add(pieza);
+			return pieza;
 		}
 
 		// Función auxiliar para construir cada arco angular tipo chevron (^) verde lima + marrón
@@ -956,17 +987,25 @@ public partial class MinasGrillManager : Node3D
 
 		// 3. PILÓN VERTICAL EMBLEMÁTICO "MINAS GRILL" a la izquierda (igualito a img7!)
 		float xPilon = -halfW + 7.2f;
-		Caja("PilonCuerpoCrema", new Vector3(xPilon, 3.6f, zF + 0.42f), new Vector3(2.35f, 7.6f, 0.58f), matPilonCrema);
-		Caja("PilonBaseLadrillo", new Vector3(xPilon, -hCimiento * 0.5f + 0.25f, zF + 0.46f), new Vector3(2.55f, hCimiento + 0.6f, 0.72f), matLadrillo);
+		var pilonCuerpo = Caja("PilonCuerpoCrema", new Vector3(xPilon, 3.6f, zF + 0.42f), new Vector3(2.35f, 7.6f, 0.58f), matPilonCrema, null, 95.0f, TipoPiezaEstructural.Columna);
+		Caja("PilonBaseLadrillo", new Vector3(xPilon, -hCimiento * 0.5f + 0.25f, zF + 0.46f), new Vector3(2.55f, hCimiento + 0.6f, 0.72f), matLadrillo, null, 85.0f, TipoPiezaEstructural.Columna);
 		for (int ry = 0; ry < 9; ry++)
 		{
-			Caja($"PilonRaya_{ry}", new Vector3(xPilon, 0.7f + ry * 0.72f, zF + 0.72f), new Vector3(2.26f, 0.06f, 0.03f), matRayaCrema);
+			pilonCuerpo.AddChild(new MeshInstance3D
+			{
+				Name = $"PilonRaya_{ry}",
+				Mesh = new BoxMesh { Size = new Vector3(2.26f, 0.06f, 0.03f) },
+				Position = new Vector3(0.0f, (0.7f + ry * 0.72f) - 3.6f, 0.30f),
+				MaterialOverride = matRayaCrema,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = visDist
+			});
 		}
-		_fachadaRealista.AddChild(new Label3D
+		pilonCuerpo.AddChild(new Label3D
 		{
 			Name = "LetreroVerticalMINAS",
 			Text = "M\nI\nN\nA\nS",
-			Position = new Vector3(xPilon, 4.35f, zF + 0.78f),
+			Position = new Vector3(0.0f, 4.35f - 3.6f, 0.36f),
 			PixelSize = 0.0145f,
 			FontSize = 68,
 			LineSpacing = -10.0f,
@@ -975,11 +1014,11 @@ public partial class MinasGrillManager : Node3D
 			OutlineModulate = new Color(0.22f, 0.02f, 0.02f),
 			VisibilityRangeEnd = visDist
 		});
-		_fachadaRealista.AddChild(new Label3D
+		pilonCuerpo.AddChild(new Label3D
 		{
 			Name = "LetreroGRILL",
 			Text = "GRILL",
-			Position = new Vector3(xPilon, 1.15f, zF + 0.78f),
+			Position = new Vector3(0.0f, 1.15f - 3.6f, 0.36f),
 			PixelSize = 0.0115f,
 			FontSize = 48,
 			Modulate = new Color(0.14f, 0.14f, 0.16f),
@@ -999,8 +1038,8 @@ public partial class MinasGrillManager : Node3D
 
 		// Panel marrón central + ROMBO VERDE LIMA icónico + franjas horizontales lima
 		Caja("PanelRomboCentro", new Vector3(0.0f, 5.55f, zF + 0.16f), new Vector3(4.8f, 3.3f, 0.42f), matMarron);
-		Caja("RomboVerdeLima", new Vector3(0.0f, 5.75f, zF + 0.42f), new Vector3(1.65f, 1.65f, 0.24f), matLima, new Vector3(0, 0, 45.0f));
-		Caja("FranjaCentroLima", new Vector3(0.0f, 3.72f, zF + 0.32f), new Vector3(4.9f, 0.72f, 0.36f), matLima);
+		Caja("RomboVerdeLima", new Vector3(0.0f, 5.75f, zF + 0.42f), new Vector3(1.65f, 1.65f, 0.24f), matLima, new Vector3(0, 0, 45.0f), 42.0f);
+		var franjaCentro = Caja("FranjaCentroLima", new Vector3(0.0f, 3.72f, zF + 0.32f), new Vector3(4.9f, 0.72f, 0.36f), matLima, null, 52.0f);
 
 		// 6. ARCO CHEVRON DERECHO PRINCIPAL (gran bahía abierta derecha, x = +3.2 .. +halfW-2.4)
 		ConstruirArcoChevron("ArcoDer", +3.2f, halfW - 2.3f, yHombro: 5.2f, yPico: 7.5f, zFront: zF);
@@ -1013,24 +1052,29 @@ public partial class MinasGrillManager : Node3D
 
 		// 8. Muro jardinera de ladrillo + Reja metálica oscura central (solo frente al bloque central de columnas para dejar ambas bahías 100% abiertas!)
 		float zReja = zF + 1.35f;
-		Caja("JardineraCentralLadrillo", new Vector3(0.0f, 0.22f - hCimiento * 0.35f, zReja), new Vector3(7.6f, 0.58f + hCimiento * 0.7f, 0.48f), matLadrillo);
-		Caja("RejaMarcoSup", new Vector3(0.0f, 2.55f, zReja), new Vector3(7.5f, 0.12f, 0.14f), matMarronOsc);
-		Caja("RejaMarcoInf", new Vector3(0.0f, 0.55f, zReja), new Vector3(7.5f, 0.10f, 0.14f), matMarronOsc);
+		Caja("JardineraCentralLadrillo", new Vector3(0.0f, 0.22f - hCimiento * 0.35f, zReja), new Vector3(7.6f, 0.58f + hCimiento * 0.7f, 0.48f), matLadrillo, null, 60.0f, TipoPiezaEstructural.Baranda);
+		var rejaCompleta = Caja("RejaMarcoSup", new Vector3(0.0f, 1.55f, zReja), new Vector3(7.5f, 2.08f, 0.14f), matMarronOsc, null, 38.0f, TipoPiezaEstructural.Baranda);
+		// Reemplazar la malla sólida de la reja por el marco superior + inferior + barrotes manteniendo el BoxShape3D real
+		if (rejaCompleta.Malla != null) rejaCompleta.Malla.Mesh = new BoxMesh { Size = new Vector3(7.5f, 0.12f, 0.14f) };
+		if (rejaCompleta.Malla != null) rejaCompleta.Malla.Position = new Vector3(0.0f, 1.00f, 0.0f);
+		rejaCompleta.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(7.5f, 0.10f, 0.14f) }, Position = new Vector3(0.0f, -1.00f, 0.0f), MaterialOverride = matMarronOsc, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visDist });
 		for (int rx = -5; rx <= 5; rx++)
 		{
-			Caja($"RejaBarrote_{rx}", new Vector3(rx * 0.72f, 1.55f, zReja), new Vector3(0.08f, 2.05f, 0.08f), matMarronOsc);
+			rejaCompleta.AddChild(new MeshInstance3D { Name = $"RejaBarrote_{rx}", Mesh = new BoxMesh { Size = new Vector3(0.08f, 2.05f, 0.08f) }, Position = new Vector3(rx * 0.72f, 0.0f, 0.0f), MaterialOverride = matMarronOsc, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visDist });
 		}
 		// Arbustos ornamentales verdes junto a la jardinera y el pilón
 		foreach (float xMat in new[] { xPilon - 1.5f, xPilon + 1.5f, -3.4f, -1.6f, +1.6f, +3.4f })
 		{
-			_fachadaRealista.AddChild(new MeshInstance3D
+			var arb = new MeshInstance3D
 			{
 				Mesh = new SphereMesh { Radius = 0.52f, Height = 0.82f, RadialSegments = 7, Rings = 5 },
 				Position = new Vector3(xMat, 0.52f, zReja + 0.36f),
 				MaterialOverride = matPlanta,
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 				VisibilityRangeEnd = visDist
-			});
+			};
+			_fachadaRealista.AddChild(arb);
+			_decoracionesFachada.Add(arb);
 		}
 
 		// 9. Terraza de acceso maciza, amplia y suave (reemplaza la rampa angosta flotante -> cero NPCs trabados!)
@@ -1059,7 +1103,7 @@ public partial class MinasGrillManager : Node3D
 		_letreroEstado = new Label3D
 		{
 			Name = "EstadoHorarioMinasGrill",
-			Position = new Vector3(0.0f, 3.72f, zF + 0.56f),
+			Position = new Vector3(0.0f, 0.0f, 0.24f),
 			Text = "MINAS GRILL · ABIERTO · POLLOS EN BRASA",
 			PixelSize = 0.0056f,
 			FontSize = 30,
@@ -1068,7 +1112,7 @@ public partial class MinasGrillManager : Node3D
 			OutlineModulate = new Color(0.95f, 0.98f, 0.72f),
 			VisibilityRangeEnd = _esMovil ? 48.0f : 110.0f
 		};
-		_fachadaRealista.AddChild(_letreroEstado);
+		franjaCentro.AddChild(_letreroEstado);
 	}
 
 	public Vector3 ObtenerPuntoEsperaExterior()
@@ -1231,6 +1275,7 @@ public partial class MinasGrillManager : Node3D
 
 		if (_reg.Destruido)
 		{
+			ColapsarFachadaMinasGrill();
 			EvacuarTodosEnPanico(new Vector3(_reg.CentroXZ.X, _layout.PisoY, _reg.CentroXZ.Y));
 			return;
 		}
@@ -1514,6 +1559,27 @@ public partial class MinasGrillManager : Node3D
 			LiberarSilla(npc);
 			npc.IniciarRetirada(salida, motivo);
 		}
+	}
+
+	private void ColapsarFachadaMinasGrill()
+	{
+		if (_fachadaColapsada) return;
+		_fachadaColapsada = true;
+		var gestor = _mundo?.Gestor;
+		foreach (var p in _piezasFachada)
+		{
+			if (p != null && IsInstanceValid(p) && !p.Destruida)
+			{
+				Vector3 empuje = new Vector3((float)GD.RandRange(-2.5, 2.5), (float)GD.RandRange(-1.0, 1.5), (float)GD.RandRange(-2.5, 2.5));
+				p.DesprenderPorColapso(gestor, empuje);
+			}
+		}
+		_piezasFachada.Clear();
+		foreach (var d in _decoracionesFachada)
+		{
+			if (d != null && IsInstanceValid(d)) d.QueueFree();
+		}
+		_decoracionesFachada.Clear();
 	}
 
 	private void EvacuarTodosEnPanico(Vector3 epicentro)
