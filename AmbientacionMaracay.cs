@@ -3395,10 +3395,10 @@ void fragment() {
 		AddChild(_nodoPostesConos);
 		AddChild(colPostes);
 
-		// Pool dinámico de OmniLight3D reales en PC (4 postes más cercanos);
-		// en Android GLES3 usamos 0 OmniLight de poste (conos + halos + luminarias emisivas = 100% alumbrado a 28+ FPS)
+		// Pool dinámico de OmniLight3D reales solo en PC con GPU dedicada (4 postes más cercanos);
+		// en Android y GPUs integradas (ej. Intel HD 4600) usamos 0 OmniLight de poste (conos/halos + luminarias emisivas = alumbrado fluido)
 		bool esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
-		int numLuces = esMovil ? 0 : 4;
+		int numLuces = (esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 0 : 4;
 		_poolLucesPostes = new OmniLight3D[numLuces];
 		for (int k = 0; k < _poolLucesPostes.Length; k++)
 		{
@@ -3435,8 +3435,8 @@ void fragment() {
 				}
 			}
 			if (_nodoPostesHalos != null) _nodoPostesHalos.Visible = encendidas;
-			// En móvil omitir los 314 conos volumétricos aditivos (ahorra fuerte overdraw nocturno en Mali-G52; los bulbos emisivos + halos en suelo mantienen el alumbrado cálido)
-			if (_nodoPostesConos != null) _nodoPostesConos.Visible = encendidas && !_esMovil;
+			// En móvil y GPUs integradas (Intel HD) omitir los 314 conos volumétricos aditivos (ahorra fuerte overdraw nocturno)
+			if (_nodoPostesConos != null) _nodoPostesConos.Visible = encendidas && !_esMovil && !GestorGraficosMaracay.EsGpuIntegradaActual;
 			if (!encendidas && _poolLucesPostes != null)
 			{
 				foreach (var l in _poolLucesPostes) if (l != null) l.Visible = false;

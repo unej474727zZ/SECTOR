@@ -686,6 +686,29 @@ public partial class GestorVehiculosUrbanos : Node3D
 				return true;
 			}
 
+			// 1A-bis. Si hay diálogo activo entre el jugador y Ezekiel, detener TODOS los autos (incluso Mad Driver) antes de cruzar ENTRE los dos
+			bool frenarPorDialogo = false;
+			if (TonyMemeNpc.CorridorDialogoActivo)
+			{
+				Vector2 pa = new Vector2(TonyMemeNpc.PuntoDialogoA.X, TonyMemeNpc.PuntoDialogoA.Z);
+				Vector2 pb = new Vector2(TonyMemeNpc.PuntoDialogoB.X, TonyMemeNpc.PuntoDialogoB.Z);
+				Vector2 ab = pb - pa;
+				float abLenSq = ab.LengthSquared();
+				if (abLenSq > 1.0f)
+				{
+					Vector2 puntoAdelante = p2 + new Vector2(frH.X, frH.Z) * 5.0f;
+					float tProj = Mathf.Clamp((puntoAdelante - pa).Dot(ab) / abLenSq, 0.0f, 1.0f);
+					Vector2 masCercano = pa + ab * tProj;
+					float dCorr = p2.DistanceTo(masCercano);
+					if (dCorr < 14.0f && new Vector2(frH.X, frH.Z).Dot((masCercano - p2).Normalized()) > 0.10f)
+					{
+						distObst = Mathf.Min(distObst, Mathf.Max(0.5f, dCorr - 4.2f));
+						porJug = true;
+						frenarPorDialogo = true;
+					}
+				}
+			}
+
 			// 1A. Chequeo geométrico directo contra todos los vehículos activos (incluido Autobús SECTOR ZERO)
 			for (int k = 0; k < todosVeh.Count; k++)
 			{
@@ -793,7 +816,7 @@ public partial class GestorVehiculosUrbanos : Node3D
 
 			if (ag.TimerEvasion > 0.0f) ag.TimerEvasion -= dt;
 			float distParada = porBus ? 8.8f : (porJug ? 7.0f : 5.6f);
-			bool detenerYa = !ag.EsMadDriver && distObst < distParada && !(ag.TimerEvasion > 0.0f && !porBus && !porJug && distObst > 1.8f);
+			bool detenerYa = frenarPorDialogo || (!ag.EsMadDriver && distObst < distParada && !(ag.TimerEvasion > 0.0f && !porBus && !porJug && distObst > 1.8f));
 			ag.PausaRay = detenerYa;
 			ag.BloqueadoPorJugador = porJug && detenerYa;
 

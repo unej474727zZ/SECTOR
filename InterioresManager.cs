@@ -82,9 +82,9 @@ public partial class InterioresManager : Node3D
 		}
 		else if (_esGpuIntegrada)
 		{
-			_maxActivos = 4;
-			_radioHidratar = 22.0f;
-			_radioDescargar = 34.0f;
+			_maxActivos = 2;
+			_radioHidratar = 18.0f;
+			_radioDescargar = 30.0f;
 		}
 		else
 		{

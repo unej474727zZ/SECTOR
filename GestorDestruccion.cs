@@ -2339,7 +2339,7 @@ public partial class GestorDestruccion : Node3D
 		});
 	}
 
-	private bool DanarTanqueAguaDinamico(int id, float dano, Vector3 puntoImpacto, Vector3 dir)
+	public bool DanarTanqueAguaDinamico(int id, float dano, Vector3 puntoImpacto, Vector3 dir)
 	{
 		for (int i = _tanquesAguaFisicos.Count - 1; i >= 0; i--)
 		{

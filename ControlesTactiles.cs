@@ -30,8 +30,8 @@ public partial class ControlesTactiles : Control
 	public bool AutoFireActivo => _autoFireActivo;
 	public bool DisparandoSecundario => _btnSecundarioPresionado;
 	public bool TurboTanque => _btnTurboPresionado || _turboToggle;
-	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr, 3 = Casual (por defecto al iniciar en móvil).</summary>
-	public int ModoMarchaMovil { get; private set; } = 3;
+	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr, 3 = Guardar arma (Casual).</summary>
+	public int ModoMarchaMovil { get; private set; } = 0;
 
 	public void EstablecerModoMarcha(int modo)
 	{
@@ -460,13 +460,13 @@ public partial class ControlesTactiles : Control
 			FontSize = fsMed
 		});
 
-		// SALA debajo de HUD para no invadir el HUD superior izquierdo ni el minimapa/ARMAS
+		// FIGHT (La Hora del Kung Fu ON/OFF) debajo de HUD (reemplaza SALA para acceso inmediato)
 		_botones.Add(new RectBoton
 		{
-			Id = "SALA",
-			Texto = "SALA",
-			ColorFondo = new Color(0.76f, 0.34f, 0.94f, 0.24f),
-			ColorBorde = new Color(0.90f, 0.64f, 1.0f, 0.72f),
+			Id = "FIGHT",
+			Texto = "FIGHT",
+			ColorFondo = new Color(0.88f, 0.24f, 0.14f, 0.28f),
+			ColorBorde = new Color(1.00f, 0.62f, 0.22f, 0.85f),
 			Rect = new Rect2(xHud, yHud + hHud + gap * 0.6f, wHud, 46.0f * _escala),
 			FontSize = fsMed
 		});
@@ -626,6 +626,7 @@ public partial class ControlesTactiles : Control
 		if (btn.Id == "SUBIR_M" || btn.Id == "BAJAR_M")
 			return false;
 		if (btn.Id == "VISTA") return !enVeh && !_jugador.EnModoDron;
+		if (btn.Id == "FIGHT") return !enVeh && !_jugador.EnModoDron && !_jugador.EnAsiento;
 		if (btn.Id == "TANQUE") return !_jugador.EsPartidaVps || _jugador.EnTanque || _jugador.CercaDeTanque;
 		return true;
 	}
@@ -1186,8 +1187,15 @@ public partial class ControlesTactiles : Control
 			}
 			else
 			{
-				ModoMarchaMovil = (ModoMarchaMovil + 1) % 4;
-				if (ModoMarchaMovil == 3) _autoFireActivo = false;
+				if (_jugador != null && _jugador.EnModoCasual)
+				{
+					ModoMarchaMovil = (ModoMarchaMovil + 1) % 3;
+				}
+				else
+				{
+					ModoMarchaMovil = (ModoMarchaMovil + 1) % 4;
+					if (ModoMarchaMovil == 3) _autoFireActivo = false;
+				}
 				_jugador?.NotificarCambioMarchaMovil(ModoMarchaMovil);
 			}
 			QueueRedraw();
@@ -1223,9 +1231,10 @@ public partial class ControlesTactiles : Control
 			QueueRedraw();
 			return;
 		}
-		if (id == "SALA")
+		if (id == "FIGHT")
 		{
-			_jugador.VolverALobbyMovil();
+			_jugador.AlternarModoFight();
+			QueueRedraw();
 			return;
 		}
 		if (id == "CLIMA")
@@ -1377,7 +1386,7 @@ public partial class ControlesTactiles : Control
 				"LOGS" => _feedbackLogsTimer > 0.0f ? "COPIADO!" : btn.Texto,
 				"GFX" => _jugador != null ? _jugador.EtiquetaCalidadGrafica : "GFX",
 				"VISTA" => (_jugador != null && _jugador.EnTerceraPersona) ? "3ªP ⇄ 1ªP" : "1ªP ⇄ 3ªP",
-				"SALA" => "SALA",
+				"FIGHT" => (_jugador != null && _jugador.EnModoKungFu) ? "FIGHT ON" : "FIGHT",
 				"SONAR" => (_jugador != null && !_jugador.SonarListo) ? $"{_jugador.CooldownSonar:F0}s" : "SONAR",
 				"NVG" => (_jugador != null && _jugador.VisionNocturnaActiva) ? "NVG ON" : "NVG",
 				"RADIO" => RadioTranceManager.Instancia != null && RadioTranceManager.Instancia.EstaSonando
@@ -1396,8 +1405,9 @@ public partial class ControlesTactiles : Control
 			};
 
 			bool pulsado = btn.Dedo >= 0;
-			bool esCasualBtn = (btn.Id == "TURBO" && !enVeh && !enDron && ModoMarchaMovil == 3);
+			bool esCasualBtn = (btn.Id == "TURBO" && !enVeh && !enDron && _jugador != null && _jugador.EnModoCasual);
 			bool turboActivo = (btn.Id == "TURBO" && ((enVeh || enDron) ? _turboToggle : (ModoMarchaMovil == 1 || ModoMarchaMovil == 2))) ||
+							   (btn.Id == "FIGHT" && _jugador != null && _jugador.EnModoKungFu) ||
 							   (btn.Id == "VISTA") ||
 							   (btn.Id == "MIC" && _btnMicPresionado) ||
 							   (btn.Id == "CHAT" && ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0) ||
@@ -1453,18 +1463,23 @@ public partial class ControlesTactiles : Control
 
 		bool cargandoObj = !enTanque && !enMoto && _jugador != null && _jugador.CargandoObjeto;
 		bool enKungFu = !enTanque && !enMoto && !cargandoObj && _jugador != null && _jugador.EnModoKungFu;
+		bool enCasual = !enTanque && !enMoto && !cargandoObj && !enKungFu && _jugador != null && _jugador.EnModoCasual;
 		string titulo = cargandoObj
 			? "LANZAR"
 			: (enKungFu
 				? "PUÑO"
-				: (_autoFireActivo
-					? "FUEGO: FIJADO"
-					: (enTanque ? "125mm AUTO" : (enMoto ? "TIRO AUTO" : "FUEGO"))));
+				: (enCasual
+					? "CASUAL"
+					: (_autoFireActivo
+						? "FUEGO: FIJADO"
+						: (enTanque ? "125mm AUTO" : (enMoto ? "TIRO AUTO" : "FUEGO")))));
 		string sub = cargandoObj
 			? $"{_jugador.MasaObjetoCargadoKg:F1} KG"
 			: (enKungFu
 				? "COMBO KUNG FU"
-				: (_autoFireActivo ? "TOCA PARA PARAR" : "DISPARO AUTO"));
+				: (enCasual
+					? "SIN ARMA"
+					: (_autoFireActivo ? "TOCA PARA PARAR" : "DISPARO AUTO")));
 
 		Vector2 ts = font.GetStringSize(titulo, HorizontalAlignment.Left, -1, btn.FontSize);
 		Vector2 p = btn.Rect.Position + new Vector2((btn.Rect.Size.X - ts.X) * 0.5f, btn.Rect.Size.Y * 0.45f + ts.Y * 0.28f);

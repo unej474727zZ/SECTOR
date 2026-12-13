@@ -1028,6 +1028,11 @@ public partial class AvatarRigController : Node3D
 
 	public void EstablecerModoCasual(bool activo)
 	{
+		if (activo)
+		{
+			ModoKungFu = false;
+			BloqueandoKungFu = false;
+		}
 		if (ModoCasual == activo)
 		{
 			ActualizarVisibilidadArmas();
@@ -1274,12 +1279,12 @@ public partial class AvatarRigController : Node3D
 		else
 		{
 			_corriendoAnim = false;
-			CambiarEstadoAnim(ModoKungFu ? "kf_idle" : "idle_stand");
+			CambiarEstadoAnim((ModoKungFu && !ModoCasual) ? "kf_idle" : "idle_stand");
 		}
 
 		bool oneShotActivo = (bool)_animTree.Get("parameters/upper_oneshot/active");
 		bool casualSinRifleUpper = ModoCasual && enSuelo && velLocal.LengthSquared() > 0.0025f &&
-								   (velLocal.Y < -0.10f || Mathf.Abs(velLocal.X) > 0.25f || velLocal.Y > 0.65f);
+								   (velLocal.Y < -0.10f || Mathf.Abs(velLocal.X) > 0.25f || velLocal.Y > 0.52f);
 		float targetUpper = oneShotActivo ? 1.0f : (casualSinRifleUpper ? 0.88f : (enModoSatelite && !ModoCasual ? 0.85f : 0.0f));
 		float curUpper = (float)_animTree.Get("parameters/upper_blend/blend_amount");
 		_animTree.Set("parameters/upper_blend/blend_amount", Mathf.MoveToward(curUpper, targetUpper, 0.35f));

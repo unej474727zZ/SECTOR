@@ -585,7 +585,7 @@ public partial class EnemigoIA : CharacterBody3D
 
 	private bool ComprobarLineaVisionJugador()
 	{
-		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto || _jugador.EnModoDron || _jugador.ModoSandbox || _jugador.EnInspectorSandbox || _jugador.EscondidoEnTanqueAgua)
+		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto || _jugador.EnModoDron || _jugador.ModoSandbox || _jugador.EnInspectorSandbox || _jugador.EscondidoEnTanqueAgua || DialogoMemeUi.EstaAbiertoGlobal)
 			return false;
 		float distSq = GlobalPosition.DistanceSquaredTo(_jugador.GlobalPosition);
 		if (distSq > 170.0f * 170.0f || distSq < 12.0f * 12.0f) return false;
@@ -607,7 +607,7 @@ public partial class EnemigoIA : CharacterBody3D
 
 	private void DispararSniperContraJugador()
 	{
-		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto) return;
+		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto || DialogoMemeUi.EstaAbiertoGlobal) return;
 
 		Vector3 origen = GlobalPosition + new Vector3(0, 1.38f, 0) + (-GlobalTransform.Basis.Z) * 0.55f;
 		Vector3 blancoBase = _jugador.GlobalPosition + new Vector3(0, 1.20f, 0);

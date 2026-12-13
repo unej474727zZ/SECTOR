@@ -3,7 +3,7 @@ using System;
 
 /// <summary>
 /// Pantalla de transición 100% pantalla completa (sin barras de progreso, sin porcentajes ni pie de carga)
-/// con las 20 tecnologías reales usadas para construir Maracay Destructible animadas en mosaico 5x4
+/// con las 30 tecnologías reales usadas para construir Maracay Destructible animadas en mosaico 6x5
 /// mientras Godot carga res://mundo.tscn en segundo plano (LoadThreadedRequest).
 /// </summary>
 public partial class PantallaTransicionTecnologias : CanvasLayer
@@ -28,34 +28,41 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 
 	private static readonly TechTile[] Tecnologias =
 	{
-		// Fila 0 (6 columnas x 4 filas = 24 tecnologías de borde a borde, sin espacios vacíos)
-		new("godot",         "GODOT 4.7",          "3D ENGINE",     new Color(0.28f, 0.55f, 0.75f), new Color(0.055f, 0.095f, 0.145f)),
-		new("csharp",        "C# / .NET 9",        "RUNTIME",       new Color(0.61f, 0.31f, 0.85f), new Color(0.110f, 0.055f, 0.165f)),
-		new("vulkan",        "VULKAN",             "DESKTOP GPU",   new Color(0.88f, 0.20f, 0.25f), new Color(0.165f, 0.045f, 0.065f)),
-		new("gles",          "OPENGLES 3",         "MOBILE GPU",    new Color(0.22f, 0.78f, 0.96f), new Color(0.045f, 0.125f, 0.165f)),
-		new("shaders",       "GLSL SHADERS",       "WATER · SKY",   new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
-		new("android",       "ANDROID NDK",        "ARM64 APK",     new Color(0.24f, 0.86f, 0.52f), new Color(0.045f, 0.140f, 0.080f)),
+		// Fila 0 (6 columnas x 5 filas = 30 tecnologías de borde a borde, sin espacios vacíos)
+		new("godot",         "GODOT 4.7",          "3D ENGINE",       new Color(0.28f, 0.55f, 0.75f), new Color(0.055f, 0.095f, 0.145f)),
+		new("csharp",        "C# / .NET 9",        "RUNTIME",         new Color(0.61f, 0.31f, 0.85f), new Color(0.110f, 0.055f, 0.165f)),
+		new("vulkan",        "VULKAN",             "DESKTOP GPU",     new Color(0.88f, 0.20f, 0.25f), new Color(0.165f, 0.045f, 0.065f)),
+		new("gles",          "OPENGLES 3",         "MOBILE GPU",      new Color(0.22f, 0.78f, 0.96f), new Color(0.045f, 0.125f, 0.165f)),
+		new("shaders",       "GLSL SHADERS",       "WATER · SKY",     new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
+		new("jolt",          "JOLT PHYSICS",       "MASS · IMPACT",   new Color(0.96f, 0.52f, 0.14f), new Color(0.165f, 0.085f, 0.035f)),
 		// Fila 1
-		new("enet",          "ENET UDP",           "MULTIPLAYER",   new Color(1.00f, 0.72f, 0.16f), new Color(0.155f, 0.105f, 0.040f)),
-		new("python",        "PYTHON 3",           "BUILD · MAP",   new Color(0.24f, 0.56f, 0.84f), new Color(0.055f, 0.095f, 0.150f)),
-		new("osm",           "OPENSTREETMAP",      "REAL MARACAY",  new Color(0.49f, 0.81f, 0.38f), new Color(0.070f, 0.130f, 0.060f)),
-		new("shapely",       "SHAPELY",            "POLYGONS 2D",   new Color(0.95f, 0.48f, 0.20f), new Color(0.160f, 0.080f, 0.045f)),
-		new("gltf",          "GLTF 2.0 / GLB",     "3D AVATARS",    new Color(0.55f, 0.78f, 0.25f), new Color(0.090f, 0.135f, 0.045f)),
-		new("kenney",        "KENNEY CC0",         "CITY · GRILL",  new Color(0.98f, 0.78f, 0.20f), new Color(0.155f, 0.120f, 0.040f)),
-		// Fila 2
-		new("quaternius",    "QUATERNIUS",         "3D VEHICLES",   new Color(0.32f, 0.67f, 1.00f), new Color(0.055f, 0.105f, 0.170f)),
-		new("audio",         "OPUS / AUDIO",       "LIVE VOICE",    new Color(0.92f, 0.30f, 0.67f), new Color(0.155f, 0.055f, 0.120f)),
-		new("ffmpeg",        "FFMPEG",             "AUDIO · MEDIA", new Color(0.16f, 0.75f, 0.42f), new Color(0.040f, 0.125f, 0.070f)),
-		new("vps",           "LINUX VPS",          "DEDICATED",     new Color(0.95f, 0.63f, 0.15f), new Color(0.155f, 0.095f, 0.040f)),
-		new("nginx",         "NGINX",              "OTA · CDN",     new Color(0.00f, 0.78f, 0.45f), new Color(0.035f, 0.130f, 0.085f)),
-		new("meteo",         "OPEN-METEO",         "24H WEATHER",   new Color(0.25f, 0.78f, 0.96f), new Color(0.045f, 0.115f, 0.165f)),
-		// Fila 3 (GitHub + Suite IA y Orquestación)
-		new("github",        "GITHUB",             "SOURCE · CI",   new Color(0.75f, 0.78f, 0.88f), new Color(0.085f, 0.095f, 0.135f)),
-		new("antigravity",   "ANTIGRAVITY",        "AGENTIC IDE",   new Color(0.30f, 0.88f, 1.00f), new Color(0.045f, 0.125f, 0.180f)),
-		new("gemini_carbon", "GEMINI 4 CARBON",    "CORE MODEL",    new Color(0.68f, 0.76f, 0.92f), new Color(0.080f, 0.095f, 0.145f)),
-		new("gemini_neon",   "GEMINI 4 NEON",      "NEON ENGINE",   new Color(1.00f, 0.24f, 0.78f), new Color(0.175f, 0.045f, 0.135f)),
-		new("gemini_hydro",  "GEMINI 4 HIDRÓGENO", "ATOMIC CORE",   new Color(0.22f, 0.96f, 0.92f), new Color(0.040f, 0.145f, 0.155f)),
-		new("orchestrator",  "ORCHESTRATOR",       "MULTI-AGENT",   new Color(1.00f, 0.78f, 0.24f), new Color(0.160f, 0.110f, 0.040f)),
+		new("android",       "ANDROID NDK",        "ARM64 APK",       new Color(0.24f, 0.86f, 0.52f), new Color(0.045f, 0.140f, 0.080f)),
+		new("enet",          "ENET UDP",           "MULTIPLAYER",     new Color(1.00f, 0.72f, 0.16f), new Color(0.155f, 0.105f, 0.040f)),
+		new("python",        "PYTHON 3",           "BUILD · MAP",     new Color(0.24f, 0.56f, 0.84f), new Color(0.055f, 0.095f, 0.150f)),
+		new("osm",           "OPENSTREETMAP",      "REAL MARACAY",    new Color(0.49f, 0.81f, 0.38f), new Color(0.070f, 0.130f, 0.060f)),
+		new("shapely",       "SHAPELY",            "POLYGONS 2D",     new Color(0.95f, 0.48f, 0.20f), new Color(0.160f, 0.080f, 0.045f)),
+		new("gltf",          "GLTF 2.0 / GLB",     "3D AVATARS",      new Color(0.55f, 0.78f, 0.25f), new Color(0.090f, 0.135f, 0.045f)),
+		// Fila 2 (3D, Animación, Kung Fu e IK)
+		new("kenney",        "KENNEY CC0",         "CITY · GRILL",    new Color(0.98f, 0.78f, 0.20f), new Color(0.155f, 0.120f, 0.040f)),
+		new("quaternius",    "QUATERNIUS",         "3D VEHICLES",     new Color(0.32f, 0.67f, 1.00f), new Color(0.055f, 0.105f, 0.170f)),
+		new("mixamo",        "MIXAMO FBX",         "KUNG FU · ANIMS", new Color(1.00f, 0.36f, 0.24f), new Color(0.170f, 0.055f, 0.045f)),
+		new("humanoid_ik",   "HUMANOID IK",        "2H · SPINE PITCH",new Color(0.40f, 0.94f, 0.78f), new Color(0.045f, 0.145f, 0.125f)),
+		new("audio",         "OPUS / ADPCM",       "LIVE VOICE",      new Color(0.92f, 0.30f, 0.67f), new Color(0.155f, 0.055f, 0.120f)),
+		new("dsp_audio",     "DSP AUDIO 3D",       "SPATIAL · SFX",   new Color(0.96f, 0.64f, 0.92f), new Color(0.145f, 0.075f, 0.145f)),
+		// Fila 3 (Streaming TV, VPS, Redes y Clima)
+		new("ffmpeg",        "FFMPEG",             "AUDIO · VIDEO",   new Color(0.16f, 0.75f, 0.42f), new Color(0.040f, 0.125f, 0.070f)),
+		new("ytdlp",         "YT-DLP",             "LIVE TV STREAM",  new Color(1.00f, 0.22f, 0.30f), new Color(0.170f, 0.040f, 0.060f)),
+		new("deno",          "DENO",               "JS RUNTIME",      new Color(0.84f, 0.92f, 1.00f), new Color(0.080f, 0.095f, 0.130f)),
+		new("vps",           "LINUX VPS",          "DEDICATED",       new Color(0.95f, 0.63f, 0.15f), new Color(0.155f, 0.095f, 0.040f)),
+		new("nginx",         "NGINX",              "OTA · RELAY",     new Color(0.00f, 0.78f, 0.45f), new Color(0.035f, 0.130f, 0.085f)),
+		new("meteo",         "OPEN-METEO",         "24H WEATHER",     new Color(0.25f, 0.78f, 0.96f), new Color(0.045f, 0.115f, 0.165f)),
+		// Fila 4 (GitHub + Suite IA y Orquestación)
+		new("github",        "GITHUB",             "SOURCE · CI",     new Color(0.75f, 0.78f, 0.88f), new Color(0.085f, 0.095f, 0.135f)),
+		new("antigravity",   "ANTIGRAVITY",        "AGENTIC IDE",     new Color(0.30f, 0.88f, 1.00f), new Color(0.045f, 0.125f, 0.180f)),
+		new("gemini_carbon", "GEMINI 4 CARBON",    "CORE MODEL",      new Color(0.68f, 0.76f, 0.92f), new Color(0.080f, 0.095f, 0.145f)),
+		new("gemini_neon",   "GEMINI 4 NEON",      "NEON ENGINE",     new Color(1.00f, 0.24f, 0.78f), new Color(0.175f, 0.045f, 0.135f)),
+		new("gemini_hydro",  "GEMINI 4 HIDRÓGENO", "ATOMIC CORE",     new Color(0.22f, 0.96f, 0.92f), new Color(0.040f, 0.145f, 0.155f)),
+		new("orchestrator",  "ORCHESTRATOR",       "MULTI-AGENT",     new Color(1.00f, 0.78f, 0.24f), new Color(0.160f, 0.110f, 0.040f)),
 	};
 
 	private string _escenaDestino = "res://mundo.tscn";
@@ -134,11 +141,11 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		_lienzo.DrawRect(new Rect2(Vector2.Zero, vp), new Color(0.02f, 0.03f, 0.06f, 1.0f), true);
 
 		const int cols = 6;
-		const int rows = 4;
+		const int rows = 5;
 		float gap = Mathf.Clamp(Mathf.Min(vp.X, vp.Y) * 0.0040f, 2.0f, 5.0f);
 		float tileW = (vp.X - gap * (cols + 1)) / cols;
 		float tileH = (vp.Y - gap * (rows + 1)) / rows;
-		float escalaTile = Mathf.Min(tileW / 215.0f, tileH / 165.0f);
+		float escalaTile = Mathf.Min(tileW / 215.0f, tileH / 140.0f);
 
 		// Onda diagonal neón recorriendo toda la pantalla en bucle suave
 		float phase = _tiempo * 2.4f;
@@ -540,6 +547,84 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 				c.DrawCircle(elec, r * 0.14f, Colors.White);
 				c.DrawCircle(p, r * 0.30f, acc);
 				DibujarTextoCentrado(c, font, p, "H", Mathf.Max(12, Mathf.RoundToInt(r * 0.62f)), Colors.White);
+				break;
+			}
+			case "jolt":
+			{
+				// Rayo físico + bloques colisionando (Jolt 3D)
+				DibujarPoligonoRegular(c, p, r * 0.80f, 6, Mathf.Pi / 6.0f, acc, false, lw);
+				var bolt = new Vector2[]
+				{
+					p + new Vector2(r * 0.12f, -r * 0.56f),
+					p + new Vector2(-r * 0.28f, r * 0.06f),
+					p + new Vector2(r * 0.04f, r * 0.06f),
+					p + new Vector2(-r * 0.14f, r * 0.58f),
+					p + new Vector2(r * 0.30f, -r * 0.08f),
+					p + new Vector2(-r * 0.02f, -r * 0.08f)
+				};
+				c.DrawColoredPolygon(bolt, bright);
+				break;
+			}
+			case "mixamo":
+			{
+				// Silueta marcial dinámica (patada / puño Kung Fu)
+				c.DrawCircle(p + new Vector2(-r * 0.08f, -r * 0.46f), r * 0.18f, bright);
+				c.DrawLine(p + new Vector2(-r * 0.06f, -r * 0.26f), p + new Vector2(-r * 0.04f, r * 0.18f), bright, lw * 1.3f);
+				c.DrawLine(p + new Vector2(-r * 0.06f, -r * 0.12f), p + new Vector2(r * 0.52f, -r * 0.26f), acc, lw * 1.15f);
+				c.DrawLine(p + new Vector2(-r * 0.06f, -r * 0.12f), p + new Vector2(-r * 0.48f, r * 0.08f), acc, lw * 1.15f);
+				c.DrawLine(p + new Vector2(-r * 0.04f, r * 0.18f), p + new Vector2(-r * 0.34f, r * 0.62f), bright, lw * 1.2f);
+				c.DrawLine(p + new Vector2(-r * 0.04f, r * 0.18f), p + new Vector2(r * 0.56f, r * 0.32f), Colors.White, lw * 1.25f);
+				break;
+			}
+			case "humanoid_ik":
+			{
+				// Cadena IK de columna/brazos con nodos articulares
+				Vector2[] jts =
+				{
+					p + new Vector2(0, r * 0.52f),
+					p + new Vector2(0, r * 0.10f),
+					p + new Vector2(0, -r * 0.28f),
+					p + new Vector2(-r * 0.46f, -r * 0.18f),
+					p + new Vector2(r * 0.46f, -r * 0.18f),
+					p + new Vector2(0, -r * 0.58f)
+				};
+				c.DrawLine(jts[0], jts[1], acc, lw);
+				c.DrawLine(jts[1], jts[2], acc, lw);
+				c.DrawLine(jts[2], jts[5], acc, lw);
+				c.DrawLine(jts[2], jts[3], bright, lw);
+				c.DrawLine(jts[2], jts[4], bright, lw);
+				foreach (var jt in jts) c.DrawCircle(jt, r * 0.12f, Colors.White);
+				break;
+			}
+			case "ytdlp":
+			{
+				// Pantalla TV + botón Play de streaming en vivo
+				c.DrawRect(new Rect2(p - new Vector2(r * 0.72f, r * 0.50f), new Vector2(r * 1.44f, r * 1.00f)), acc, false, lw * 1.2f);
+				var playTri = new Vector2[]
+				{
+					p + new Vector2(-r * 0.22f, -r * 0.30f),
+					p + new Vector2(r * 0.36f, 0.0f),
+					p + new Vector2(-r * 0.22f, r * 0.30f)
+				};
+				c.DrawColoredPolygon(playTri, Colors.White);
+				break;
+			}
+			case "deno":
+			{
+				// Emblema circular estilo Deno con anillo limpio
+				c.DrawCircle(p, r * 0.72f, acc);
+				c.DrawCircle(p, r * 0.54f, dark);
+				DibujarTextoCentrado(c, font, p, "JS", Mathf.Max(11, Mathf.RoundToInt(r * 0.58f)), Colors.White);
+				break;
+			}
+			case "dsp_audio":
+			{
+				// Ondas espaciales 3D de audio
+				for (int i = -2; i <= 2; i++)
+				{
+					float h = r * (0.28f + 0.44f * Mathf.Abs(Mathf.Sin(t * 2.6f + i * 0.85f)));
+					c.DrawLine(p + new Vector2(i * r * 0.24f, -h), p + new Vector2(i * r * 0.24f, h), i == 0 ? Colors.White : bright, lw * 1.25f);
+				}
 				break;
 			}
 			case "orchestrator":

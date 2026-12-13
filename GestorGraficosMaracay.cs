@@ -163,7 +163,7 @@ public sealed class GestorGraficosMaracay
 			{
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.44f : (EsGpuDedicada ? 0.95f : 0.82f));
+				AplicarEscalaResolucion(vp, EsMovil ? 0.42f : (EsGpuDedicada ? 0.95f : 0.62f));
 			}
 			AplicarEfectosForwardPlus(env, ssao: false, ssil: false, sdfgi: false, glow: false, volFog: false, radSize: Sky.RadianceSizeEnum.Size64);
 		}
@@ -188,7 +188,7 @@ public sealed class GestorGraficosMaracay
 			{
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : 1.0f);
+				AplicarEscalaResolucion(vp, EsMovil ? 0.48f : (EsGpuDedicada ? 1.0f : 0.78f));
 			}
 			AplicarEfectosForwardPlus(env,
 				ssao: EsForwardPlus,

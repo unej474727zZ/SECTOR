@@ -10,6 +10,10 @@ using System.Collections.Generic;
 /// </summary>
 public partial class TonyMemeNpc : CharacterBody3D
 {
+	public static bool CorridorDialogoActivo { get; private set; } = false;
+	public static Vector3 PuntoDialogoA { get; private set; } = Vector3.Zero;
+	public static Vector3 PuntoDialogoB { get; private set; } = Vector3.Zero;
+
 	private enum EstadoMeme
 	{
 		Esperando = 0,
@@ -32,8 +36,8 @@ public partial class TonyMemeNpc : CharacterBody3D
 	private int _pasoDialogo = 0;
 	private float _hp = 180.0f;
 	private const float HpMax = 180.0f;
+	private bool _noqueadoDefinitivo = false;
 	private float _cooldownReinicio = 0.0f;
-	private float _timerRespawn = 0.0f;
 	private float _timerRespuestaPendiente = 0.0f;
 	private Action _accionPendiente;
 	private float _cooldownGolpeNpc = 0.0f;
@@ -180,7 +184,11 @@ public partial class TonyMemeNpc : CharacterBody3D
 	private void Noquear()
 	{
 		_estado = EstadoMeme.Noqueado;
-		_timerRespawn = 45.0f;
+		_noqueadoDefinitivo = true;
+		CorridorDialogoActivo = false;
+		_accionPendiente = null;
+		_timerRespuestaPendiente = 0.0f;
+		_jugador?.LimpiarEnfoqueDialogo();
 		_ui?.Cerrar(invocarCallback: false);
 		_rig?.EstablecerModoKungFu(false);
 		_rig?.ActualizarMovimiento(Vector2.Zero, true, false, false, 0.0f, muerto: true);
@@ -194,9 +202,12 @@ public partial class TonyMemeNpc : CharacterBody3D
 
 	private void IniciarPeleaKungFu()
 	{
+		if (_noqueadoDefinitivo) return;
 		_estado = EstadoMeme.PeleandoKungFu;
+		CorridorDialogoActivo = false;
 		_accionPendiente = null;
 		_timerRespuestaPendiente = 0.0f;
+		_jugador?.LimpiarEnfoqueDialogo();
 		_ui?.Cerrar(invocarCallback: false);
 		_rig?.EstablecerModoCasual(false);
 		_rig?.EstablecerModoKungFu(true);
@@ -413,6 +424,7 @@ public partial class TonyMemeNpc : CharacterBody3D
 	{
 		if (i == 1) { CancelarDialogo(); return; }
 		if (i == 2) { IniciarPeleaKungFu(); return; }
+		_jugador?.EnfocarObjetivoDialogo(GlobalPosition + Vector3.Up * 1.45f);
 		_ui.MostrarSubtituloSolo("TÚ (TONY)", "HELLO?!", "¿ALÓ?!");
 		ProgramarDespues(ReproducirVozJugador("p_hello") + 0.15f, () => AbrirPasoDialogo(1));
 	}
@@ -499,10 +511,91 @@ public partial class TonyMemeNpc : CharacterBody3D
 	{
 		_accionPendiente = null;
 		_timerRespuestaPendiente = 0.0f;
+		CorridorDialogoActivo = false;
+		_jugador?.LimpiarEnfoqueDialogo();
+		if (DialogoMemeUi.EstaAbiertoGlobal) _ui?.Cerrar(invocarCallback: false);
+		if (_noqueadoDefinitivo) return;
 		_estado = EstadoMeme.Esperando;
-		_cooldownReinicio = 35.0f;
+		_cooldownReinicio = 45.0f;
 		ReproducirVozNpc("04_fuck_you_npc");
 		_rig?.ReproducirAccionKungFu("kf_taunt", 1.8f);
+	}
+
+	/// <summary>
+	/// Verifica línea de visión 100% despejada al aire libre entre Ezekiel y el jugador (sin paredes, columnas ni carros en medio).
+	/// </summary>
+	private bool TieneLineaVisualDespejada()
+	{
+		var space = GetWorld3D()?.DirectSpaceState;
+		if (space == null || _jugador == null || !IsInstanceValid(_jugador)) return false;
+		var excl = new Godot.Collections.Array<Rid> { GetRid(), _jugador.GetRid() };
+		foreach (float h in new[] { 1.55f, 1.05f })
+		{
+			Vector3 a = GlobalPosition + Vector3.Up * h;
+			Vector3 b = _jugador.GlobalPosition + Vector3.Up * h;
+			var rq = PhysicsRayQueryParameters3D.Create(a, b);
+			rq.CollisionMask = uint.MaxValue;
+			rq.Exclude = excl;
+			var hit = space.IntersectRay(rq);
+			if (hit.Count > 0) return false;
+		}
+		return true;
+	}
+
+	/// <summary>
+	/// Durante el diálogo, despeja únicamente el pasillo visual ENTRE Ezekiel y el jugador
+	/// desplazando a los lados a cualquier peatón o vehículo que hubiera quedado atravesado en medio.
+	/// </summary>
+	private void DespejarEntreEzekielYJugador()
+	{
+		var space = GetWorld3D()?.DirectSpaceState;
+		if (space == null || _jugador == null || !IsInstanceValid(_jugador)) return;
+
+		Vector3 a = GlobalPosition;
+		Vector3 b = _jugador.GlobalPosition;
+		Vector2 a2 = new Vector2(a.X, a.Z);
+		Vector2 b2 = new Vector2(b.X, b.Z);
+		Vector2 seg = b2 - a2;
+		float segLen = seg.Length();
+		if (segLen < 2.2f) return;
+		Vector2 dir = seg / segLen;
+		Vector2 perp = new Vector2(-dir.Y, dir.X);
+
+		Vector3 mid = (a + b) * 0.5f + Vector3.Up * 1.15f;
+		var q = new PhysicsShapeQueryParameters3D
+		{
+			Shape = new BoxShape3D { Size = new Vector3(4.6f, 2.6f, Mathf.Max(1.0f, segLen - 1.6f)) },
+			Transform = new Transform3D(Basis.LookingAt(new Vector3(dir.X, 0.0f, dir.Y), Vector3.Up), mid),
+			CollideWithBodies = true,
+			CollideWithAreas = false,
+			CollisionMask = uint.MaxValue,
+			Exclude = new Godot.Collections.Array<Rid> { GetRid(), _jugador.GetRid() }
+		};
+		var hits = space.IntersectShape(q, 16);
+		foreach (var d in hits)
+		{
+			if (!d.ContainsKey("collider")) continue;
+			var col = d["collider"].AsGodotObject();
+			if (col is VehiculoUrbano veh && !veh.OcupadoPorJugador && !veh.Destruido)
+			{
+				Vector2 vp = new Vector2(veh.GlobalPosition.X, veh.GlobalPosition.Z);
+				float side = (vp - a2).Dot(perp) >= 0.0f ? 1.0f : -1.0f;
+				Vector3 off = new Vector3(perp.X * side * 6.5f, 0.0f, perp.Y * side * 6.5f);
+				veh.GlobalPosition += off;
+				veh.LinearVelocity = Vector3.Zero;
+			}
+			else if (col is CharacterBody3D npc && (npc is CivilPanico || npc is MinasGrillNpc || npc is EnemigoIA))
+			{
+				Vector2 np = new Vector2(npc.GlobalPosition.X, npc.GlobalPosition.Z);
+				float side = (np - a2).Dot(perp) >= 0.0f ? 1.0f : -1.0f;
+				npc.GlobalPosition += new Vector3(perp.X * side * 3.8f, 0.0f, perp.Y * side * 3.8f);
+			}
+		}
+	}
+
+	public override void _ExitTree()
+	{
+		CorridorDialogoActivo = false;
 	}
 
 	public override void _PhysicsProcess(double delta)
@@ -525,29 +618,38 @@ public partial class TonyMemeNpc : CharacterBody3D
 		if (_cooldownGolpeNpc > 0.0f) _cooldownGolpeNpc = Mathf.Max(0.0f, _cooldownGolpeNpc - dt);
 		if (_staggerTimer > 0.0f) _staggerTimer = Mathf.Max(0.0f, _staggerTimer - dt);
 
-		if (_estado == EstadoMeme.Noqueado)
+		if (_estado == EstadoMeme.Noqueado || _noqueadoDefinitivo)
 		{
-			_timerRespawn -= dt;
-			if (_timerRespawn <= 0.0f)
+			// Una vez noqueado, permanece derrotado y jamás vuelve a interrumpir con el diálogo
+			CorridorDialogoActivo = false;
+			if (!IsOnFloor())
 			{
-				_hp = HpMax;
-				_estado = EstadoMeme.Esperando;
-				_cooldownReinicio = 12.0f;
-				GlobalPosition = _posAceraBase;
-				Rotation = new Vector3(0.0f, _yawBase, 0.0f);
-				_rig?.EstablecerModoCasual(true);
-				_rig?.EstablecerModoKungFu(false);
-				ActualizarEtiquetaHp();
+				Velocity += Vector3.Down * 18.0f * dt;
+				MoveAndSlide();
 			}
 			return;
 		}
 
-		// Gravedad
-		if (!IsOnFloor()) Velocity += Vector3.Down * 18.0f * dt;
-
 		Vector3 deltaJug = _jugador.GlobalPosition - GlobalPosition;
 		Vector2 deltaXZ = new Vector2(deltaJug.X, deltaJug.Z);
 		float dist = deltaXZ.Length();
+
+		// Optimización FPS (PC/Android): LOD por distancia y hibernación del rig cuando el jugador está lejos de Minas Grill
+		if (_estado == EstadoMeme.Esperando && dist > 78.0f)
+		{
+			if (_rig != null && _rig.Visible) _rig.Visible = false;
+			if (_etiqueta != null && _etiqueta.Visible) _etiqueta.Visible = false;
+			return;
+		}
+		if (_rig != null)
+		{
+			if (!_rig.Visible) _rig.Visible = true;
+			_rig.EstablecerLodDistancia(dist);
+		}
+		if (_etiqueta != null && !_etiqueta.Visible) _etiqueta.Visible = true;
+
+		// Gravedad
+		if (!IsOnFloor()) Velocity += Vector3.Down * 18.0f * dt;
 
 		if (_estado == EstadoMeme.Esperando)
 		{
@@ -561,16 +663,21 @@ public partial class TonyMemeNpc : CharacterBody3D
 			}
 			_rig?.ActualizarMovimiento(Vector2.Zero, IsOnFloor(), false, false, 0.0f, false);
 
-			// Cuando el jugador pasa frente a Minas Grill / Av. Bolívar a ~28m, Ezekiel le grita desde la acera de enfrente!
-			if (_cooldownReinicio <= 0.0f && dist <= 29.0f && dist >= 3.5f &&
-				!_jugador.EstaMuerto && !_jugador.EnVehiculo && !_jugador.EnModoDron &&
-				!_jugador.ChatAbierto && !_jugador.ControlTvAbierto && !DialogoMemeUi.EstaAbiertoGlobal)
+			// Solo grita cuando el jugador está al aire libre con línea de visión 100% despejada (jamás dentro de Minas Grill ni detrás de muros/carros!)
+			if (_cooldownReinicio <= 0.0f && dist <= 27.0f && dist >= 4.0f &&
+				!_jugador.EstaMuerto && !_jugador.EnVehiculo && !_jugador.EnModoDron && !_jugador.EnAsiento &&
+				!_jugador.ChatAbierto && !_jugador.ControlTvAbierto && !DialogoMemeUi.EstaAbiertoGlobal &&
+				TieneLineaVisualDespejada())
 			{
 				AbrirPasoDialogo(0);
 			}
 		}
 		else if (_estado == EstadoMeme.Dialogo)
 		{
+			CorridorDialogoActivo = true;
+			PuntoDialogoA = GlobalPosition;
+			PuntoDialogoB = _jugador.GlobalPosition;
+			DespejarEntreEzekielYJugador();
 			Velocity = new Vector3(0.0f, Velocity.Y, 0.0f);
 			MoveAndSlide();
 			if (deltaXZ.LengthSquared() > 0.1f)
@@ -581,6 +688,7 @@ public partial class TonyMemeNpc : CharacterBody3D
 			_rig?.ActualizarMovimiento(Vector2.Zero, IsOnFloor(), false, false, 0.0f, false);
 			if (dist > 48.0f || _jugador.EstaMuerto)
 			{
+				_jugador?.LimpiarEnfoqueDialogo();
 				_ui?.Cerrar(invocarCallback: false);
 				CancelarDialogo();
 			}

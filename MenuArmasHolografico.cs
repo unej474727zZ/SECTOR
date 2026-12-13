@@ -21,7 +21,7 @@ public partial class MenuArmasHolografico : Control
 	private static readonly Color ColGlassActive = new Color(0.12f, 0.11f, 0.04f, 0.68f);
 
 	private static readonly Vector2 PanelBaseSize = new Vector2(724.0f, 418.0f);
-	private const int WeaponCount = 18;
+	private const int WeaponCount = 17;
 
 	private readonly struct WeaponSpec
 	{
@@ -60,7 +60,6 @@ public partial class MenuArmasHolografico : Control
 		new(14, "SATÉLITE",  "DESIGNADOR ORBITAL SATÉLITE",    "MODO GENERAL TÁCTICO  //  ATAQUE ORBITAL",  "ORBITAL"),
 		new(15, "M18 HUMO",  "GRANADA DE HUMO TÁCTICO M18",    "PANTALLA ESPESA 15m  //  26s COBERTURA",    "TÁCTICA"),
 		new(16, "REVÓLVER",  "REVÓLVER MAGNUM .44",            "CAL. .44 MAGNUM  //  TAMBOR 6 TIROS",       "MAGNUM"),
-		new(17, "KUNG FU",   "LA HORA DEL KUNG FU (PUÑOS)",    "COMBO · PATADA [H] · BLOQ · ROLL [CTRL]",   "MARCIAL"),
 	};
 
 	public static void ObtenerResumenArma(int wIdx, out string corto, out string titulo, out string tag)
@@ -72,20 +71,7 @@ public partial class MenuArmasHolografico : Control
 		tag = sp.Tag;
 	}
 
-	public static string ObtenerTeclaArma(int wIdx) => Mathf.PosMod(wIdx, Specs.Length) switch
-	{
-		0 => "1",
-		1 => "2",
-		2 => "3",
-		3 => "4",
-		4 => "5",
-		5 => "6",
-		6 => "7",
-		7 => "8",
-		8 => "9",
-		9 => "0",
-		_ => "G"
-	};
+	public static string ObtenerTeclaArma(int wIdx) => "G / F6";
 
 	private Jugador _jugador;
 	private bool _esMovil;

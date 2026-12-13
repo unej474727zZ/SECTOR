@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 public partial class Jugador : CharacterBody3D
 {
-	private const int TotalArmas = 18;
+	private const int TotalArmas = 17;
 
 	private enum ArmaTipo
 	{
@@ -24,8 +24,7 @@ public partial class Jugador : CharacterBody3D
 		GranadaAt = 13,
 		Satelite = 14,
 		GranadaHumo = 15,
-		Revolver = 16,
-		KungFu = 17
+		Revolver = 16
 	}
 
 	public enum ModoMarchaPie
@@ -54,9 +53,9 @@ public partial class Jugador : CharacterBody3D
 	public float EstaminaMax { get; private set; } = 100.0f;
 	public bool AgotadoEstamina { get; private set; } = false;
 	public ModoMarchaPie MarchaActual { get; private set; } = ModoMarchaPie.Casual;
-	public bool ModoCasualActivo => (_tactil != null && _tactil.Activo) ? (_tactil.ModoMarchaMovil == 3) : (_modoMarchaPc == ModoMarchaPie.Casual);
-	public bool EnModoCasual => !EnVehiculo && !_modoDron && ModoCasualActivo;
-	public bool EnModoKungFu => !EnVehiculo && !_modoDron && !EnAsiento && !CargandoObjeto && (EnModoCasual || _armaActual == ArmaTipo.KungFu);
+	public bool ModoCasualActivo => _sinArmaCasual && !_modoFightActivo;
+	public bool EnModoCasual => !EnVehiculo && !_modoDron && _sinArmaCasual && !_modoFightActivo;
+	public bool EnModoKungFu => !EnVehiculo && !_modoDron && !EnAsiento && !CargandoObjeto && _modoFightActivo;
 	public bool BloqueandoKungFu => EnModoKungFu && _kfBloqueando;
 	public bool DialogoMemeAbierto => DialogoMemeUi.EstaAbiertoGlobal;
 	public bool EnModoDron => _modoDron;
@@ -177,7 +176,50 @@ public partial class Jugador : CharacterBody3D
 	private Panel _barraEstaminaContenedor;
 	private ColorRect _barraEstaminaRelleno;
 	private Label _lblEstadoFisico;
-	private ModoMarchaPie _modoMarchaPc = ModoMarchaPie.Casual;
+	private bool _sinArmaCasual = true;
+	private bool _modoFightActivo = false;
+	private ModoMarchaPie _modoMarchaPc = ModoMarchaPie.Caminar;
+
+	public void AlternarModoFight()
+	{
+		if (EstaMuerto || EnVehiculo || _modoDron || EnAsiento) return;
+		_modoFightActivo = !_modoFightActivo;
+		if (_modoFightActivo)
+		{
+			CancelarGrapple();
+			_tactil?.DesactivarAutoFire();
+			if (CargandoObjeto) SoltarObjetoSuave(silencioso: true);
+			_avatarRig?.EstablecerModoCasual(false);
+			_avatarRig?.EstablecerModoKungFu(true);
+			if (_pivoteArma != null) _pivoteArma.Visible = false;
+			_combate?.MostrarAlerta(_esMovil
+				? "FIGHT ACTIVO — ¡LA HORA DEL KUNG FU!"
+				: "FIGHT ACTIVO [K] — [Clic Izq] Combo · [Clic Der] Bloq · [H] Patada · [Ctrl] Esquive · [U] Taunt", 2.8f);
+		}
+		else
+		{
+			_kfBloqueando = false;
+			_kfBloqueoMovil = false;
+			_avatarRig?.EstablecerModoKungFu(false);
+			AplicarEstadoModoCasual();
+			if (!_sinArmaCasual) _avatarRig?.EquiparArma((int)_armaActual);
+			_combate?.MostrarAlerta("MODO FIGHT DESACTIVADO", 1.8f);
+		}
+		_tactil?.QueueRedraw();
+	}
+	private bool _enfoqueDialogoActivo = false;
+	private Vector3 _objetivoDialogoPos = Vector3.Zero;
+
+	public void EnfocarObjetivoDialogo(Vector3 posObjetivo)
+	{
+		_enfoqueDialogoActivo = true;
+		_objetivoDialogoPos = posObjetivo;
+	}
+
+	public void LimpiarEnfoqueDialogo()
+	{
+		_enfoqueDialogoActivo = false;
+	}
 	private float _fatigaProfunda = 0.0f;
 	private float _delayRecuperacion = 0.0f;
 	private float _metrosEscaleraAcum = 0.0f;
@@ -400,9 +442,10 @@ public partial class Jugador : CharacterBody3D
 		_inspectorSandbox.Inicializar(this, _esMovil);
 		AddChild(_inspectorSandbox);
 		SeleccionarArma(ArmaTipo.M16A2, salirDeCasual: false);
-		_modoMarchaPc = ModoMarchaPie.Casual;
-		_tactil?.EstablecerModoMarcha(3);
-		MarchaActual = ModoMarchaPie.Casual;
+		_sinArmaCasual = true;
+		_modoMarchaPc = ModoMarchaPie.Caminar;
+		_tactil?.EstablecerModoMarcha(0);
+		MarchaActual = ModoMarchaPie.Caminar;
 		AplicarEstadoModoCasual();
 		if (!_esMovil)
 		{
@@ -755,7 +798,7 @@ public partial class Jugador : CharacterBody3D
 
 	public void RecibirDano(float dano, Vector3 origenDisparo = default)
 	{
-		if (EstaMuerto || ModoSandbox || _modoDron || EnTanque || EnInspectorSandbox) return;
+		if (EstaMuerto || ModoSandbox || _modoDron || EnTanque || EnInspectorSandbox || DialogoMemeAbierto) return;
 		if (_kfIframesTimer > 0.0f) return;
 		if (_kfBloqueando && EnModoKungFu)
 		{
@@ -846,7 +889,7 @@ public partial class Jugador : CharacterBody3D
 	/// </summary>
 	public void AplicarCalorFuego(float calor, float dt, Vector3 origenFuego, string fuente)
 	{
-		if (EstaMuerto || ModoSandbox || _modoDron || EnTanque || EnInspectorSandbox || calor <= 0.08f) return;
+		if (EstaMuerto || ModoSandbox || _modoDron || EnTanque || EnInspectorSandbox || DialogoMemeAbierto || calor <= 0.08f) return;
 
 		_tiempoEnFuego += dt * Mathf.Clamp(calor, 0.45f, 1.90f);
 		float tasaDano = (13.0f + 19.0f * calor + Mathf.Min(_tiempoEnFuego, 4.5f) * 7.5f);
@@ -869,7 +912,7 @@ public partial class Jugador : CharacterBody3D
 
 	public void RecibirDanoQuemadura(float dano, Vector3 origen, string motivo, bool silencioso = false)
 	{
-		if (EstaMuerto || ModoSandbox || _modoDron || EnTanque || EnInspectorSandbox || dano <= 0.0f) return;
+		if (EstaMuerto || ModoSandbox || _modoDron || EnTanque || EnInspectorSandbox || DialogoMemeAbierto || dano <= 0.0f) return;
 
 		Salud = Mathf.Max(0.0f, Salud - dano);
 		_danoQuemaduraAcum += dano;
@@ -1620,12 +1663,12 @@ public partial class Jugador : CharacterBody3D
 		AsegurarAccion("trotar_hold", Key.Alt);
 		ReemplazarAccion("hablar_voz", Key.Shift);
 		ReemplazarAccion("canal_voz", Key.F7);
-		ReemplazarAccion("dron_subir", Key.Key8);
-		ReemplazarAccion("dron_bajar", Key.Key2);
+		ReemplazarAccion("dron_subir", Key.Kp8);
+		ReemplazarAccion("dron_bajar", Key.Kp2);
 		ReemplazarAccion("alternar_dron", Key.F); // Dron únicamente en F
 		AsegurarAccion("recargar", Key.R);
 		ReemplazarAccion("alternar_sombras", Key.J);
-		AsegurarAccion("alternar_combate", Key.K);
+		ReemplazarAccion("alternar_fight", Key.K);
 		ReemplazarAccion("alternar_marcadores", Key.L);
 		AsegurarAccion("alternar_hud", Key.H);
 		ReemplazarAccion("kf_patada", Key.H);
@@ -1644,17 +1687,7 @@ public partial class Jugador : CharacterBody3D
 		AsegurarAccion("pulso_sonar", Key.X);
 		AsegurarAccion("vision_nocturna", Key.I);
 
-		// Armas en teclado (1..0, G / ] / [ para ciclar las 15) y Mapa en M / TAB
-		AsegurarAccion("arma_1", Key.Key1);
-		AsegurarAccion("arma_2", Key.Key2);
-		AsegurarAccion("arma_3", Key.Key3);
-		AsegurarAccion("arma_4", Key.Key4);
-		AsegurarAccion("arma_5", Key.Key5);
-		AsegurarAccion("arma_6", Key.Key6);
-		AsegurarAccion("arma_7", Key.Key7);
-		AsegurarAccion("arma_8", Key.Key8);
-		AsegurarAccion("arma_9", Key.Key9);
-		AsegurarAccion("arma_0", Key.Key0);
+		// Armas en teclado únicamente con G / [ y Menú Holográfico F6 (sin teclas numéricas 1..0)
 		ReemplazarAccion("siguiente_arma", Key.G);
 		ReemplazarAccion("anterior_arma", Key.Bracketleft);
 		ReemplazarAccion("alternar_mapa", Key.M);
@@ -1896,23 +1929,38 @@ public partial class Jugador : CharacterBody3D
 
 	public void NotificarCambioMarchaMovil(int modo)
 	{
+		if (modo == 3)
+		{
+			_sinArmaCasual = true;
+			_tactil?.EstablecerModoMarcha(0);
+			AplicarEstadoModoCasual();
+			_combate?.MostrarAlerta("MODO CASUAL — Sin arma (puedes caminar, trotar y correr)", 2.2f);
+			return;
+		}
 		AplicarEstadoModoCasual();
+		string sufijo = _sinArmaCasual ? " (Sin arma)" : "";
 		string msg = modo switch
 		{
-			3 => "MODO CASUAL — Sin arma, caminata tranquila",
-			2 => "MODO CORRER — Velocidad máxima",
-			1 => "MODO TROTE — Ritmo intermedio",
-			_ => "MODO CAMINAR — Arma equipada"
+			2 => $"MODO CORRER{sufijo} — Velocidad máxima",
+			1 => $"MODO TROTE{sufijo} — Ritmo intermedio",
+			_ => $"MODO CAMINAR{sufijo}"
 		};
 		_combate?.MostrarAlerta(msg, 2.0f);
 	}
 
 	private void SeleccionarArma(ArmaTipo arma, bool salirDeCasual = true)
 	{
-		if (salirDeCasual && ModoCasualActivo)
+		if (salirDeCasual && _modoFightActivo)
 		{
-			_modoMarchaPc = ModoMarchaPie.Caminar;
-			_tactil?.EstablecerModoMarcha(0);
+			_modoFightActivo = false;
+			_kfBloqueando = false;
+			_kfBloqueoMovil = false;
+			_avatarRig?.EstablecerModoKungFu(false);
+		}
+		if (salirDeCasual && _sinArmaCasual)
+		{
+			_sinArmaCasual = false;
+			if (_modoMarchaPc == ModoMarchaPie.Casual) _modoMarchaPc = ModoMarchaPie.Caminar;
 			AplicarEstadoModoCasual();
 		}
 		if (CargandoObjeto)
@@ -2691,7 +2739,7 @@ public partial class Jugador : CharacterBody3D
 				return;
 			}
 
-			if (EscondidoEnTanqueAgua || EnAsiento) return;
+			if (EscondidoEnTanqueAgua || EnAsiento || DialogoMemeAbierto) return;
 			if (MenuArmasAbierto)
 			{
 				if (mouseBtn.ButtonIndex == MouseButton.Left)
@@ -2829,11 +2877,25 @@ public partial class Jugador : CharacterBody3D
 			return;
 		}
 
-		if (ChatAbierto || ControlTvAbierto)
+		if (ChatAbierto || ControlTvAbierto || DialogoMemeAbierto)
 		{
 			Velocity = Vector3.Zero;
 			VozLiveManager.Instancia?.EstablecerPttPresionado(false);
 			_gestor?.Audio?.ActualizarAudioDron(false, 0.0f);
+			if (DialogoMemeAbierto && _enfoqueDialogoActivo)
+			{
+				Vector3 dObj = _objetivoDialogoPos - (GlobalPosition + Vector3.Up * 1.50f);
+				float distH = new Vector2(dObj.X, dObj.Z).Length();
+				if (distH > 0.15f)
+				{
+					float targetYaw = Mathf.Atan2(-dObj.X, -dObj.Z);
+					Rotation = new Vector3(0.0f, Mathf.LerpAngle(Rotation.Y, targetYaw, Mathf.Clamp(dt * 9.0f, 0.0f, 1.0f)), 0.0f);
+					float targetPitch = Mathf.Clamp(Mathf.Atan2(dObj.Y, distH), Mathf.DegToRad(-40.0f), Mathf.DegToRad(40.0f));
+					_pitchCamaraRad = Mathf.Lerp(_pitchCamaraRad, targetPitch, Mathf.Clamp(dt * 9.0f, 0.0f, 1.0f));
+					if (_camara != null) _camara.Rotation = new Vector3(_pitchCamaraRad, 0.0f, 0.0f);
+				}
+				_avatarRig?.ActualizarMovimiento(Vector2.Zero, IsOnFloor(), false, false, _pitchCamaraRad, EstaMuerto);
+			}
 			return;
 		}
 
@@ -2887,13 +2949,7 @@ public partial class Jugador : CharacterBody3D
 		{
 			if (!_esMovil)
 			{
-				if (Input.IsActionJustPressed("arma_1")) { _mundo?.ModoGeneral?.Desactivar(); SeleccionarArma(ArmaTipo.M16A2); }
-				else if (Input.IsActionJustPressed("arma_2")) { _mundo?.ModoGeneral?.Desactivar(); SeleccionarArma(ArmaTipo.DualDesertEagle); }
-				else if (Input.IsActionJustPressed("arma_3")) { _mundo?.ModoGeneral?.Desactivar(); SeleccionarArma(ArmaTipo.DualSmgs); }
-				else if (Input.IsActionJustPressed("arma_4")) { _mundo?.ModoGeneral?.Desactivar(); SeleccionarArma(ArmaTipo.Sniper50Cal); }
-				else if (Input.IsActionJustPressed("arma_5")) { _mundo?.ModoGeneral?.Desactivar(); SeleccionarArma(ArmaTipo.Minigun); }
-				else if (Input.IsActionJustPressed("arma_6")) { _mundo?.ModoGeneral?.Desactivar(); SeleccionarArma(ArmaTipo.Flamethrower); }
-				else if (Input.IsActionJustPressed("siguiente_arma")) { _mundo?.ModoGeneral?.Desactivar(); SeleccionarArma(ArmaTipo.M16A2); }
+				if (Input.IsActionJustPressed("siguiente_arma")) { _mundo?.ModoGeneral?.Desactivar(); SeleccionarArma(ArmaTipo.M16A2); }
 			}
 			_gestor?.Audio?.ActualizarAudioDron(false, 0.0f);
 			return;
@@ -3130,22 +3186,48 @@ public partial class Jugador : CharacterBody3D
 		}
 		else if (!_esMovil && Input.IsActionJustPressed("alternar_trote"))
 		{
-			_modoMarchaPc = _modoMarchaPc switch
+			if (_sinArmaCasual)
 			{
-				ModoMarchaPie.Casual => ModoMarchaPie.Caminar,
-				ModoMarchaPie.Caminar => ModoMarchaPie.Trote,
-				ModoMarchaPie.Trote => ModoMarchaPie.Correr,
-				_ => ModoMarchaPie.Casual
-			};
-			AplicarEstadoModoCasual();
-			string msgMarcha = _modoMarchaPc switch
+				_modoMarchaPc = _modoMarchaPc switch
+				{
+					ModoMarchaPie.Caminar => ModoMarchaPie.Trote,
+					ModoMarchaPie.Trote => ModoMarchaPie.Correr,
+					_ => ModoMarchaPie.Caminar
+				};
+				AplicarEstadoModoCasual();
+				string msgCasual = _modoMarchaPc switch
+				{
+					ModoMarchaPie.Trote => "MODO CASUAL [C] — Trotando sin armas",
+					ModoMarchaPie.Correr => "MODO CASUAL [C] — Corriendo sin armas",
+					_ => "MODO CASUAL [C] — Caminando sin armas"
+				};
+				_combate?.MostrarAlerta(msgCasual, 2.2f);
+			}
+			else
 			{
-				ModoMarchaPie.Casual => "MODO CASUAL [C] — Sin armas, caminata tranquila",
-				ModoMarchaPie.Caminar => "MODO CAMINAR [C] — Arma equipada, sin cansancio en plano",
-				ModoMarchaPie.Trote => "MODO TROTE [C] — Ritmo intermedio (menos cansancio que correr)",
-				_ => "MODO CORRER [C] — Velocidad máxima"
-			};
-			_combate?.MostrarAlerta(msgMarcha, 2.2f);
+				if (_modoMarchaPc == ModoMarchaPie.Correr)
+				{
+					_sinArmaCasual = true;
+					_modoMarchaPc = ModoMarchaPie.Caminar;
+					AplicarEstadoModoCasual();
+					_combate?.MostrarAlerta("MODO CASUAL [C] — Arma guardada (camina, trota o corre libre)", 2.2f);
+				}
+				else
+				{
+					_modoMarchaPc = _modoMarchaPc switch
+					{
+						ModoMarchaPie.Caminar => ModoMarchaPie.Trote,
+						_ => ModoMarchaPie.Correr
+					};
+					AplicarEstadoModoCasual();
+					string msgMarcha = _modoMarchaPc switch
+					{
+						ModoMarchaPie.Trote => "MODO TROTE [C] — Ritmo intermedio",
+						_ => "MODO CORRER [C] — Velocidad máxima"
+					};
+					_combate?.MostrarAlerta(msgMarcha, 2.2f);
+				}
+			}
 		}
 
 		bool frenandoVeh = (_tactil != null && _tactil.Activo && _tactil.FrenandoVehiculo) ||
@@ -3309,19 +3391,11 @@ public partial class Jugador : CharacterBody3D
 			}
 		}
 
-		if (!SelectorTransmisionAbierto)
+		if (!_esMovil && !_modoDron && Input.IsActionJustPressed("alternar_fight"))
 		{
-			if (Input.IsActionJustPressed("arma_1")) SeleccionarArma(ArmaTipo.M16A2);
-			if (Input.IsActionJustPressed("arma_2") && !_modoDron) SeleccionarArma(ArmaTipo.DualDesertEagle);
-			if (Input.IsActionJustPressed("arma_3")) SeleccionarArma(ArmaTipo.DualSmgs);
+			AlternarModoFight();
 		}
-		if (Input.IsActionJustPressed("arma_4")) SeleccionarArma(ArmaTipo.Sniper50Cal);
-		if (Input.IsActionJustPressed("arma_5")) SeleccionarArma(ArmaTipo.Minigun);
-		if (Input.IsActionJustPressed("arma_6")) SeleccionarArma(ArmaTipo.Flamethrower);
-		if (Input.IsActionJustPressed("arma_7")) SeleccionarArma(ArmaTipo.Chainsaw);
-		if (Input.IsActionJustPressed("arma_8") && !_modoDron) SeleccionarArma(ArmaTipo.TwinDshk);
-		if (Input.IsActionJustPressed("arma_9")) SeleccionarArma(ArmaTipo.GrappleGun);
-		if (Input.IsActionJustPressed("arma_0")) SeleccionarArma(ArmaTipo.Rpg);
+
 		if (Input.IsActionJustPressed("siguiente_arma")) SeleccionarArma((ArmaTipo)(((int)_armaActual + 1) % TotalArmas));
 		if (Input.IsActionJustPressed("anterior_arma")) SeleccionarArma((ArmaTipo)Mathf.PosMod((int)_armaActual - 1, TotalArmas));
 
@@ -3362,7 +3436,7 @@ public partial class Jugador : CharacterBody3D
 
 		_cooldownDisparo = Mathf.Max(0.0f, _cooldownDisparo - dt);
 		ActualizarKungFu(dt);
-		bool bloqueadoPorCargaOMochila = CargandoObjeto || MenuMochilaAbierto || EnModoCasual || _armaActual == ArmaTipo.KungFu;
+		bool bloqueadoPorCargaOMochila = CargandoObjeto || MenuMochilaAbierto || EnModoCasual || EnModoKungFu;
 		bool disparandoPc = !bloqueadoPorCargaOMochila && Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsMouseButtonPressed(MouseButton.Left);
 		bool disparandoMovil = !bloqueadoPorCargaOMochila && _tactil != null && _tactil.Activo && _tactil.Disparando;
 		if (disparandoPc && EsArmaContinua(_armaActual) &&
@@ -5329,7 +5403,7 @@ public partial class Jugador : CharacterBody3D
 				Rotation.Y,
 				_pitchCamaraRad,
 				velBlend,
-				EnModoCasual ? (byte)255 : (byte)_armaActual,
+				EnModoKungFu ? (byte)254 : (EnModoCasual ? (byte)255 : (byte)_armaActual),
 				flags
 			);
 		}
@@ -5615,15 +5689,14 @@ public partial class Jugador : CharacterBody3D
 		bool moviendo = magInput > 0.05f;
 		dir = moviendo ? dir.Normalized() : Vector3.Zero;
 
-		// Determinar marcha solicitada (Casual / Caminar / Trote / Correr) respetando agotamiento real
-		ModoMarchaPie marchaDeseada = ModoCasualActivo ? ModoMarchaPie.Casual : ModoMarchaPie.Caminar;
+		// Determinar marcha solicitada (Caminar / Trote / Correr — funciona tanto CON arma como en MODO CASUAL sin arma!)
+		ModoMarchaPie marchaDeseada = ModoMarchaPie.Caminar;
 		if (moviendo)
 		{
 			if (_tactil != null && _tactil.Activo)
 			{
 				int mm = _tactil.ModoMarchaMovil;
-				if (mm == 3) marchaDeseada = ModoMarchaPie.Casual;
-				else if (mm == 2 && magInput > 0.65f) marchaDeseada = ModoMarchaPie.Correr;
+				if (mm == 2 && magInput > 0.65f) marchaDeseada = ModoMarchaPie.Correr;
 				else if ((mm == 1 || mm == 2) && magInput > 0.45f) marchaDeseada = ModoMarchaPie.Trote;
 				else marchaDeseada = ModoMarchaPie.Caminar;
 			}
@@ -5631,20 +5704,20 @@ public partial class Jugador : CharacterBody3D
 			{
 				if (Input.IsActionPressed("correr")) marchaDeseada = ModoMarchaPie.Correr;
 				else if (Input.IsActionPressed("trotar_hold")) marchaDeseada = ModoMarchaPie.Trote;
-				else marchaDeseada = _modoMarchaPc;
+				else marchaDeseada = _modoMarchaPc == ModoMarchaPie.Casual ? ModoMarchaPie.Caminar : _modoMarchaPc;
 			}
 		}
 
 		if (AgotadoEstamina && (marchaDeseada == ModoMarchaPie.Correr || marchaDeseada == ModoMarchaPie.Trote))
 		{
-			marchaDeseada = ModoCasualActivo ? ModoMarchaPie.Casual : ModoMarchaPie.Caminar;
+			marchaDeseada = ModoMarchaPie.Caminar;
 		}
 		// Con objeto pesado (>= 7.5 kg, ej. bombona de 18 kg) no se puede esprintar
 		if (CargandoObjeto && _objetoCargado.Mass >= 7.5f && marchaDeseada == ModoMarchaPie.Correr)
 		{
 			marchaDeseada = ModoMarchaPie.Caminar;
 		}
-		MarchaActual = moviendo ? marchaDeseada : (ModoCasualActivo ? ModoMarchaPie.Casual : ModoMarchaPie.Caminar);
+		MarchaActual = moviendo ? marchaDeseada : ModoMarchaPie.Caminar;
 
 		// Calcular pendiente real del terreno/escalera en la dirección de avance
 		Vector3 floorN = enSueloAhora ? GetFloorNormal() : Vector3.Up;
@@ -5997,29 +6070,36 @@ public partial class Jugador : CharacterBody3D
 	{
 		if (!enSuelo || !moviendo || velHoriz < 1.15f)
 		{
-			_timerPasoPie = 0.0f;
+			_timerPasoPie = -1.0f;
 			return;
 		}
+		// Sincronizado exactamente con el ciclo real de humanoid_combat.res:
+		// walk = 1.333s @ 0.96x -> 0.694s por pisada | rifle_run = 0.733s @ 0.80x -> 0.458s | @ 1.15x -> 0.319s
 		float intervalo = MarchaActual switch
 		{
-			ModoMarchaPie.Correr => 0.27f,
-			ModoMarchaPie.Trote => 0.36f,
-			ModoMarchaPie.Casual => 0.56f,
-			_ => 0.48f
+			ModoMarchaPie.Correr => 0.319f,
+			ModoMarchaPie.Trote => 0.458f,
+			ModoMarchaPie.Casual => 0.694f,
+			_ => 0.694f
 		};
+		if (_timerPasoPie < 0.0f)
+		{
+			// Alinear primera pisada al apoyar el primer pie tras empezar a caminar
+			_timerPasoPie = intervalo * 0.52f;
+		}
 		// En cuestas o lodo donde baja la velocidad real, espaciar proporcionalmente las pisadas
 		float velRef = MarchaActual switch
 		{
 			ModoMarchaPie.Correr => VelocidadCorrer,
 			ModoMarchaPie.Trote => VelocidadTrote,
-			ModoMarchaPie.Casual => VelocidadCasual,
+			ModoMarchaPie.Casual => VelocidadCaminar,
 			_ => VelocidadCaminar
 		};
 		float ratioVel = Mathf.Clamp(velHoriz / Mathf.Max(1.0f, velRef), 0.55f, 1.25f);
 		_timerPasoPie += dt * ratioVel;
 		if (_timerPasoPie >= intervalo)
 		{
-			_timerPasoPie = 0.0f;
+			_timerPasoPie -= intervalo;
 			int ritmoAudio = MarchaActual == ModoMarchaPie.Casual ? 0 : (int)MarchaActual;
 			_gestor?.Audio?.ReproducirPasoPie(ritmoAudio, (int)_superficieActual.Tipo, _enEscalera);
 		}
@@ -6216,13 +6296,21 @@ public partial class Jugador : CharacterBody3D
 					? $"  |  ♪ TRANCE: {RadioTranceManager.Instancia.CanalActual.ToUpperInvariant()}"
 					: "";
 
-				if (EnModoCasual)
+				if (EnModoKungFu)
+				{
+					string vistaTxt = (!_esMovil && !_modoDron) ? (_terceraPersona ? "  |  [V] VISTA: 3ªP" : "  |  [V] VISTA: 1ªP") : "";
+					_armaLabel.Text = _esMovil
+						? $"FIGHT · LA HORA DEL KUNG FU{radioTxt}"
+						: $"FIGHT [K] · KUNG FU  |  [Clic Izq] Combo · [Clic Der] Bloq · [H] Patada · [Ctrl] Esquive · [U] Taunt{radioTxt}{vistaTxt}";
+				}
+				else if (EnModoCasual)
 				{
 					string vistaTxt = (!_esMovil && !_modoDron) ? (_terceraPersona ? "  |  [V] VISTA: 3ªP" : "  |  [V] VISTA: 1ªP") : "";
 					string c4Extra = c4Plantados > 0 ? (_esMovil ? $"  |  C4: {c4Plantados}" : $"\nC4 plantadas: {c4Plantados} (Clic Der para detonar)") : "";
+					string marchaStr = MarchaActual == ModoMarchaPie.Correr ? "CORRIENDO" : (MarchaActual == ModoMarchaPie.Trote ? "TROTANDO" : "CAMINANDO");
 					_armaLabel.Text = _esMovil
-						? $"KUNG FU / CASUAL (Puños){radioTxt}{c4Extra}"
-						: $"KUNG FU / CASUAL  |  [Clic Izq] Combo · [Clic Der] Bloq · [H] Patada · [Ctrl] Esquive · [U] Taunt{radioTxt}{vistaTxt}{c4Extra}";
+						? $"MODO CASUAL ({marchaStr} · Sin arma){radioTxt}{c4Extra}"
+						: $"MODO CASUAL ({marchaStr} · Sin arma)  |  [K] Fight/Kung Fu  |  [C/Alt/Q] Marcha{radioTxt}{vistaTxt}{c4Extra}";
 				}
 				else
 				{
@@ -6246,29 +6334,27 @@ public partial class Jugador : CharacterBody3D
 						ArmaTipo.Satelite => $"SATÉLITE TÁCTICO",
 						ArmaTipo.GranadaHumo => $"M18 HUMO (15m · 26s)  |  ∞",
 						ArmaTipo.Revolver => $"REVÓLVER .44 MAGNUM  |  88 DMG",
-						ArmaTipo.KungFu => $"LA HORA DEL KUNG FU  |  PUÑOS · PATADA · BLOQ",
 						_ => ""
 					}
 					: _armaActual switch
 					{
-						ArmaTipo.M16A2 => $"[1] M16A2 5.56mm  |  Balas: {munFusil}",
-						ArmaTipo.DualDesertEagle => $"[2] DUAL DESERT EAGLE .50  |  Alto Impacto",
-						ArmaTipo.DualSmgs => $"[3] DUAL SMGs  |  Cadencia Alta: {munFusil}",
-						ArmaTipo.Sniper50Cal => $"[4] SNIPER .50 CAL (Rueda=Zoom 9x)  |  ∞",
-						ArmaTipo.Minigun => $"[5] MINIGUN M134 ROTATIVA  |  ∞",
-						ArmaTipo.Flamethrower => $"[6] LANZALLAMAS TÁCTICO  |  ∞",
-						ArmaTipo.Chainsaw => $"[7] MOTOSIERRA INDUSTRIAL  |  Demolición/Melee",
-						ArmaTipo.TwinDshk => $"[8] TWIN DShK 12.7mm PESADA  |  Doble Cañón",
-						ArmaTipo.GrappleGun => _grappleActivo ? "[9] GANCHO ENGANCHADO — [Espacio] Soltar" : "[9] PISTOLA GANCHO TÁCTICA (95m)",
-						ArmaTipo.Rpg => $"[0] RPG-7 HEAT  |  Cohetes: {munRpg}",
-						ArmaTipo.Atgm => $"[G/]] MISIL JAVELIN ATGM (Top-Attack Tándem)  |  ∞",
-						ArmaTipo.C4 => $"[G/]] MINA C-4 (8kg)  |  Disp: {munC4}  |  Plantadas: {c4Plantados} (Clic Der)",
-						ArmaTipo.Granada => $"[G/]] M67 FRAG (Orugas/Escotilla/Motor)  |  ∞",
-						ArmaTipo.GranadaAt => $"[G/]] RKG-3 ANTITANQUE (HEAT + Paracaídas)  |  ∞",
-						ArmaTipo.Satelite => $"[G/]] SATÉLITE TÁCTICO  |  [Clic Izq] Vista Orbital",
-						ArmaTipo.GranadaHumo => $"[G/]] M18 HUMO TÁCTICO (15m · 26s · Bloquea IA)  |  ∞",
-						ArmaTipo.Revolver => $"[G/]] REVÓLVER MAGNUM .44 (2 Manos · 88 DMG)  |  ∞",
-						ArmaTipo.KungFu => $"[G/]] KUNG FU  |  [Clic Izq] Combo · [Clic Der] Bloq · [H] Patada · [Ctrl] Esquive · [U] Taunt",
+						ArmaTipo.M16A2 => $"[G/F6] M16A2 5.56mm  |  Balas: {munFusil}",
+						ArmaTipo.DualDesertEagle => $"[G/F6] DUAL DESERT EAGLE .50  |  Alto Impacto",
+						ArmaTipo.DualSmgs => $"[G/F6] DUAL SMGs  |  Cadencia Alta: {munFusil}",
+						ArmaTipo.Sniper50Cal => $"[G/F6] SNIPER .50 CAL (Rueda=Zoom 9x)  |  ∞",
+						ArmaTipo.Minigun => $"[G/F6] MINIGUN M134 ROTATIVA  |  ∞",
+						ArmaTipo.Flamethrower => $"[G/F6] LANZALLAMAS TÁCTICO  |  ∞",
+						ArmaTipo.Chainsaw => $"[G/F6] MOTOSIERRA INDUSTRIAL  |  Demolición/Melee",
+						ArmaTipo.TwinDshk => $"[G/F6] TWIN DShK 12.7mm PESADA  |  Doble Cañón",
+						ArmaTipo.GrappleGun => _grappleActivo ? "[G/F6] GANCHO ENGANCHADO — [Espacio] Soltar" : "[G/F6] PISTOLA GANCHO TÁCTICA (95m)",
+						ArmaTipo.Rpg => $"[G/F6] RPG-7 HEAT  |  Cohetes: {munRpg}",
+						ArmaTipo.Atgm => $"[G/F6] MISIL JAVELIN ATGM (Top-Attack Tándem)  |  ∞",
+						ArmaTipo.C4 => $"[G/F6] MINA C-4 (8kg)  |  Disp: {munC4}  |  Plantadas: {c4Plantados} (Clic Der)",
+						ArmaTipo.Granada => $"[G/F6] M67 FRAG (Orugas/Escotilla/Motor)  |  ∞",
+						ArmaTipo.GranadaAt => $"[G/F6] RKG-3 ANTITANQUE (HEAT + Paracaídas)  |  ∞",
+						ArmaTipo.Satelite => $"[G/F6] SATÉLITE TÁCTICO  |  [Clic Izq] Vista Orbital",
+						ArmaTipo.GranadaHumo => $"[G/F6] M18 HUMO TÁCTICO (15m · 26s · Bloquea IA)  |  ∞",
+						ArmaTipo.Revolver => $"[G/F6] REVÓLVER MAGNUM .44 (2 Manos · 88 DMG)  |  ∞",
 						_ => ""
 					};
 				descArma += radioTxt;
@@ -6609,7 +6695,7 @@ public partial class Jugador : CharacterBody3D
 			}
 			else if (_modoDron)
 			{
-				_lblAtajosPc.Text = "[1-0/G/F6] 17 Armas [8] Subir [2] Bajar [Q] Turbo [+/-] Zoom [Izq] Atacar [N] Clima [F] Salir";
+				_lblAtajosPc.Text = "[G/F6] 17 Armas [Num8] Subir [Num2] Bajar [Q] Turbo [+/-] Zoom [Izq] Atacar [N] Clima [F] Salir";
 			}
 			else
 			{
@@ -6617,7 +6703,7 @@ public partial class Jugador : CharacterBody3D
 				string redStr = (RedMultijugador.Instancia != null && RedMultijugador.Instancia.EsMultijugadorActivo)
 					? $" | Sala:{RedMultijugador.Instancia.TotalJugadoresConectados}"
 					: "";
-				_lblAtajosPc.Text = $"[1-0/G/F6] 18 Armas{usarStr} [C] Casual/KungFu [Tab] Mochila({_mochila.Count}/4) [M] Mapa [N] Clima [Y] Moto [Q] Correr [V] 1ª/3ª [Shift] Voz [F] Dron [P] Sala{redStr}";
+				_lblAtajosPc.Text = $"[G/F6] 17 Armas{usarStr} [Tab] Mochila [M] Mapa [N] Clima [Y] Moto [V] 1ª/3ª [Shift] Voz [F] Dron{redStr}";
 			}
 		}
 	}
@@ -6849,22 +6935,25 @@ public partial class Jugador : CharacterBody3D
 		Vector3 fwd = -GlobalTransform.Basis.Z;
 		fwd.Y = 0.0f;
 		fwd = fwd.LengthSquared() > 0.001f ? fwd.Normalized() : Vector3.Forward;
-		Vector3 centroHit = GlobalPosition + Vector3.Up * 1.15f + fwd * (alcance * 0.58f);
+		Vector3 centroHit = GlobalPosition + Vector3.Up * 1.15f + fwd * (alcance * 0.56f);
 
+		var excl = new Godot.Collections.Array<Rid> { GetRid() };
 		var q = new PhysicsShapeQueryParameters3D
 		{
-			Shape = new SphereShape3D { Radius = alcance * 0.62f },
+			Shape = new SphereShape3D { Radius = alcance * 0.60f },
 			Transform = new Transform3D(Basis.Identity, centroHit),
 			CollideWithBodies = true,
 			CollideWithAreas = false,
-			CollisionMask = uint.MaxValue
+			CollisionMask = uint.MaxValue,
+			Exclude = excl
 		};
-		q.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
 
-		var hits = space.IntersectShape(q, 16);
-		int golpeados = 0;
+		var hits = space.IntersectShape(q, 20);
+		int golpeadosBlandos = 0;
+		bool golpeoAlgo = false;
 		var yaProcesados = new HashSet<ulong>();
 
+		// 1. Evaluar objetivos dinámicos, NPCs, vidrios, puertas, tanques de agua y corotos dentro del volumen de impacto
 		foreach (var dict in hits)
 		{
 			if (!dict.ContainsKey("collider")) continue;
@@ -6879,42 +6968,193 @@ public partial class Jugador : CharacterBody3D
 			if (nodo is EnemigoIA enemigo)
 			{
 				enemigo.RecibirDano(dano, pObj, imp, esExplosion: esPesado);
-				golpeados++;
+				golpeadosBlandos++;
+				golpeoAlgo = true;
 			}
 			else if (nodo is CivilPanico civil)
 			{
 				civil.RecibirDano(dano, pObj, imp, esExplosion: esPesado);
-				golpeados++;
+				golpeadosBlandos++;
+				golpeoAlgo = true;
 			}
 			else if (nodo is MinasGrillNpc mgNpc)
 			{
 				mgNpc.RecibirDano(dano, pObj, imp, esExplosion: esPesado);
-				golpeados++;
+				golpeadosBlandos++;
+				golpeoAlgo = true;
 			}
 			else if (nodo is TonyMemeNpc tony)
 			{
 				tony.RecibirGolpeKungFu(dano, imp, esPesado, esCabeza);
-				golpeados++;
+				golpeadosBlandos++;
+				golpeoAlgo = true;
 			}
 			else if (nodo is JugadorRemoto remoto && !remoto.EstaMuerto)
 			{
 				RedMultijugador.Instancia?.NotificarDanoAPeer(remoto.PeerId, dano);
 				remoto.EjecutarAccionKungFu(esPesado ? "kf_knockback" : (esCabeza ? "kf_hit_head" : "kf_hit_chest"), esPesado ? 0.80f : 0.42f);
-				golpeados++;
+				golpeadosBlandos++;
+				golpeoAlgo = true;
 			}
-			else if (nodo is CorotoReactivo coroto)
+			else if (nodo is VidrioRompible vidrio && !vidrio.Roto)
 			{
-				coroto.ApplyCentralImpulse(imp * 2.2f);
-				golpeados++;
+				// Vidrio se quiebra al instante por la energía del golpe; puño desnudo puede raspar levemente
+				vidrio.RecibirDano(esPesado ? 45.0f : 28.0f, centroHit, fwd, _gestor);
+				if (!esPesado) RecibirDanoAutoImpactoFisico(2.0f, "¡ROMPISTE EL VIDRIO A PUÑO LIMPIO! (-2 HP)", leve: true);
+				golpeadosBlandos++;
+				golpeoAlgo = true;
+			}
+			else if (nodo is CorotoReactivo coroto && !coroto.Destruido)
+			{
+				// Física real según masa: objetos livianos salen disparados, muebles medianos se rompen, neveras pesadas resisten
+				float masa = Mathf.Max(1.2f, coroto.Mass);
+				float factorImp = esPesado ? 3.4f : 2.1f;
+				coroto.ApplyCentralImpulse(imp * factorImp);
+				coroto.RecibirImpacto(dano * (esPesado ? 1.25f : 0.85f), centroHit, fwd, _gestor);
+				if (masa >= 42.0f && coroto.Tipo == TipoCoroto.Electrodomestico && !esPesado)
+				{
+					RecibirDanoAutoImpactoFisico(3.0f, "¡GOLPEASTE METAL PESADO! (-3 HP)", leve: true);
+				}
+				golpeadosBlandos++;
+				golpeoAlgo = true;
+			}
+			else if (nodo.HasMeta("tanque_agua_dinamico_id") && _gestor != null)
+			{
+				int tid = (int)nodo.GetMeta("tanque_agua_dinamico_id");
+				bool rompio = _gestor.DanarTanqueAguaDinamico(tid, esPesado ? 52.0f : 30.0f, centroHit, fwd);
+				if (nodo is RigidBody3D rbTq) rbTq.ApplyCentralImpulse(imp * 3.8f);
+				MostrarConfirmacionImpacto(rompio);
+				golpeadosBlandos++;
+				golpeoAlgo = true;
+			}
+			else
+			{
+				var puerta = PuertaInteractiva.ResolverDesdeCollider(nodo);
+				if (puerta != null)
+				{
+					bool arranco = puerta.RecibirDano(esPesado ? 42.0f : 22.0f, centroHit, fwd * (esPesado ? 7.0f : 3.5f), _gestor);
+					_gestor?.CrearPuffVfx(centroHit, -fwd * 1.2f + Vector3.Up * 0.4f, 0.16f, 0.55f, 0.28f, new Color(0.82f, 0.68f, 0.48f, 0.82f), false);
+					MostrarConfirmacionImpacto(arranco);
+					golpeadosBlandos++;
+					golpeoAlgo = true;
+				}
 			}
 		}
 
-		if (golpeados > 0)
+		// 2. Raycast frontal preciso (pecho y cintura) para tanques de agua estáticos de azotea, vehículos, blindados y paredes duras
+		float[] alturasRay = { 1.12f, 0.72f };
+		bool procesoDuro = false;
+		foreach (float hRay in alturasRay)
+		{
+			if (procesoDuro) break;
+			Vector3 ori = GlobalPosition + Vector3.Up * hRay;
+			Vector3 fin = ori + fwd * (alcance + 0.15f);
+			var rq = PhysicsRayQueryParameters3D.Create(ori, fin);
+			rq.CollisionMask = uint.MaxValue;
+			rq.Exclude = excl;
+			var rhit = space.IntersectRay(rq);
+			if (rhit.Count == 0 || rhit["collider"].Obj is not Node col) continue;
+
+			Vector3 hitPos = rhit["position"].AsVector3();
+			Vector3 hitNorm = rhit["normal"].AsVector3();
+			Vector3 imp = (fwd * empuje) + Vector3.Up * (esPesado ? 2.4f : 0.9f);
+
+			// Ignorar pisos planos al lanzar un golpe horizontal
+			if (col.HasMeta("is_road_surface") || hitNorm.Y > 0.75f) continue;
+
+			// 2A. Tanque de agua plástico en azotea (como el azul de la azotea -> el tanque sale perdiendo!)
+			if (col.HasMeta("is_tanques_techo_ambient") && _mundo?.Ambientacion != null)
+			{
+				bool rompio = _mundo.Ambientacion.DanarTanqueTechoEnPunto(hitPos, esPesado ? 58.0f : 34.0f, fwd, _gestor);
+				MostrarConfirmacionImpacto(rompio);
+				golpeadosBlandos++;
+				golpeoAlgo = true;
+				procesoDuro = true;
+				break;
+			}
+			// 2B. Vidrio rompible detectado por rayo frontal
+			if (col is VidrioRompible vidRay && !vidRay.Roto)
+			{
+				vidRay.RecibirDano(esPesado ? 45.0f : 28.0f, hitPos, fwd, _gestor);
+				if (!esPesado) RecibirDanoAutoImpactoFisico(2.0f, "¡ROMPISTE EL VIDRIO A PUÑO LIMPIO! (-2 HP)", leve: true);
+				golpeadosBlandos++;
+				golpeoAlgo = true;
+				procesoDuro = true;
+				break;
+			}
+			// 2C. Si ya conectamos un objetivo blando/mueble/tanque de agua, no castigar al jugador por la pared de atrás
+			if (golpeadosBlandos > 0) continue;
+
+			// 2D. Vehículos, motos y Tanque T-72 (física de masa/dureza metálica)
+			if (col is TanqueT72)
+			{
+				_gestor?.CrearPuffVfx(hitPos + hitNorm * 0.05f, hitNorm * 2.2f, 0.14f, 0.45f, 0.24f, new Color(1.0f, 0.84f, 0.32f, 0.92f), true);
+				float autoDmg = esPesado ? 14.0f : 9.0f;
+				RecibirDanoAutoImpactoFisico(autoDmg, $"¡GOLPEASTE BLINDAJE DE ACERO T-72! (-{(int)autoDmg} HP)", leve: false);
+				golpeoAlgo = true;
+				procesoDuro = true;
+			}
+			else if (col is VehiculoUrbano veh)
+			{
+				veh.ApplyImpulse(imp * (esPesado ? 36.0f : 18.0f), hitPos - veh.GlobalPosition);
+				veh.RecibirDano(esPesado ? 16.0f : 8.0f, hitPos, imp, VehiculoUrbano.TipoDanoVehiculo.Choque, _gestor);
+				_gestor?.CrearPuffVfx(hitPos + hitNorm * 0.05f, hitNorm * 1.8f, 0.14f, 0.45f, 0.25f, new Color(1.0f, 0.78f, 0.35f, 0.85f), true);
+				float autoDmg = esPesado ? 7.0f : 4.0f;
+				RecibirDanoAutoImpactoFisico(autoDmg, $"¡GOLPEASTE CARROCERÍA METÁLICA! (-{(int)autoDmg} HP)", leve: true);
+				golpeoAlgo = true;
+				procesoDuro = true;
+			}
+			else if (col is MotoUrbana moto)
+			{
+				moto.RecibirDano(esPesado ? 24.0f : 12.0f, hitPos, imp * 1.6f, MotoUrbana.TipoDanoMoto.Choque, desdeRed: false);
+				float autoDmg = esPesado ? 3.0f : 2.0f;
+				RecibirDanoAutoImpactoFisico(autoDmg, $"¡GOLPEASTE METAL DE MOTO! (-{(int)autoDmg} HP)", leve: true);
+				golpeoAlgo = true;
+				procesoDuro = true;
+			}
+			else if (col is PiezaEstructural pieza)
+			{
+				// Pared de concreto/bloque: rasguño mínimo al bloque y dolor real al jugador por golpear concreto!
+				pieza.RecibirDano(esPesado ? 10.0f : 4.0f, hitPos, fwd * 2.0f, _gestor, evaluarColapso: true);
+				_gestor?.CrearPuffVfx(hitPos + hitNorm * 0.06f, hitNorm * 1.6f + Vector3.Up * 0.4f, 0.16f, 0.55f, 0.30f, new Color(0.76f, 0.70f, 0.62f, 0.78f), false);
+				float autoDmg = esPesado ? 10.0f : 6.0f;
+				RecibirDanoAutoImpactoFisico(autoDmg, $"¡GOLPEASTE CONCRETO PURO! (-{(int)autoDmg} HP)", leve: false);
+				golpeoAlgo = true;
+				procesoDuro = true;
+			}
+			else if (col is StaticBody3D)
+			{
+				// Cualquier otra pared, caseta de concreto, columna o muro sólido
+				_gestor?.CrearPuffVfx(hitPos + hitNorm * 0.06f, hitNorm * 1.6f + Vector3.Up * 0.4f, 0.16f, 0.55f, 0.30f, new Color(0.76f, 0.70f, 0.62f, 0.78f), false);
+				float autoDmg = esPesado ? 9.0f : 5.0f;
+				RecibirDanoAutoImpactoFisico(autoDmg, $"¡GOLPEASTE UNA SUPERFICIE MUY DURA! (-{(int)autoDmg} HP)", leve: false);
+				golpeoAlgo = true;
+				procesoDuro = true;
+			}
+		}
+
+		if (golpeoAlgo)
 		{
 			AplicarSacudida(esPesado ? 0.24f : 0.11f);
-			if (esPesado) _kfHitstopTimer = 0.045f;
+			if (esPesado && golpeadosBlandos > 0) _kfHitstopTimer = 0.045f;
 			ReproducirSfxKungFu(esImpacto: true, pesado: esPesado);
 		}
+	}
+
+	private void RecibirDanoAutoImpactoFisico(float dano, string mensaje, bool leve)
+	{
+		if (EstaMuerto || ModoSandbox) return;
+		Salud = Mathf.Max(1.0f, Salud - dano); // Un golpe contra la pared te lastima fuerte sin matarte instantáneamente si estás a 1 HP
+		ActualizarBarraSaludSuperior();
+		_tiempoSinDano = 0.0f;
+		_flashDano = Mathf.Clamp(_flashDano + (leve ? 0.22f : 0.45f), 0.0f, 0.75f);
+		AplicarSacudida(leve ? 0.14f : 0.28f);
+		_gestor?.Audio?.ReproducirDanoJugador();
+		if (!leve)
+		{
+			_avatarRig?.ReproducirAccionKungFu("kf_hit_chest", 0.35f);
+		}
+		_combate?.MostrarAlerta(mensaje, 2.0f);
 	}
 
 	private void ReproducirSfxKungFu(bool esImpacto, bool pesado)

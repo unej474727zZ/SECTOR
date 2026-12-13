@@ -192,7 +192,7 @@ public partial class JugadorRemoto : CharacterBody3D
 		{
 			_armaActual = armaId;
 			bool esCasual = (_armaActual == 255);
-			bool esKungFu = (_armaActual == 17);
+			bool esKungFu = (_armaActual == 254);
 			_rig?.EstablecerModoCasual(esCasual);
 			_rig?.EstablecerModoKungFu(esKungFu);
 			if (!esCasual && !esKungFu) _rig?.EquiparArma(_armaActual);
