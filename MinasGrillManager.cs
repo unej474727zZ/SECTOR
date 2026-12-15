@@ -571,6 +571,10 @@ public partial class MinasGrillNpc : CharacterBody3D
 	public void EntrarEnPanico(Vector3 origenPeligro)
 	{
 		if (Muerto || Eliminado) return;
+		if (Estado != EstadoNpc.Panico)
+		{
+			_mundo?.Gestor?.Audio?.ReproducirPanicoMultitud(0.90f, GlobalPosition);
+		}
 		_colaTareas.Clear();
 		Estado = EstadoNpc.Panico;
 		ActividadActual = "¡Huyendo en pánico!";
@@ -611,6 +615,15 @@ public partial class MinasGrillNpc : CharacterBody3D
 	public override void _PhysicsProcess(double delta)
 	{
 		if (Eliminado) return;
+		// Dormir simulación física de clientes/mesoneros de Minas Grill cuando el jugador está lejos (> 70m) -> ahorra Jolt CPU
+		if (!Muerto && Estado != EstadoNpc.Panico && _mundo != null)
+		{
+			var jugRef = _mundo.GetNodeOrNull<Node3D>("Jugador");
+			if (jugRef != null && jugRef.GlobalPosition.DistanceSquaredTo(GlobalPosition) > 70.0f * 70.0f)
+			{
+				return;
+			}
+		}
 		float dt = (float)delta;
 		_faseAnim += dt * (Estado == EstadoNpc.Panico ? 14.0f : 6.2f);
 

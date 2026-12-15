@@ -3,7 +3,7 @@ using System;
 
 /// <summary>
 /// Pantalla de transición 100% pantalla completa (sin barras de progreso, sin porcentajes ni pie de carga)
-/// con las 30 tecnologías reales usadas para construir Maracay Destructible animadas en mosaico 6x5
+/// con las 35 tecnologías reales usadas para construir Maracay Destructible animadas en mosaico 7x5
 /// mientras Godot carga res://mundo.tscn en segundo plano (LoadThreadedRequest).
 /// </summary>
 public partial class PantallaTransicionTecnologias : CanvasLayer
@@ -28,35 +28,40 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 
 	private static readonly TechTile[] Tecnologias =
 	{
-		// Fila 0 (6 columnas x 5 filas = 30 tecnologías de borde a borde, sin espacios vacíos)
+		// Fila 0 (7 columnas x 5 filas = 35 tecnologías de borde a borde, sin espacios vacíos)
 		new("godot",         "GODOT 4.7",          "3D ENGINE",       new Color(0.28f, 0.55f, 0.75f), new Color(0.055f, 0.095f, 0.145f)),
 		new("csharp",        "C# / .NET 9",        "RUNTIME",         new Color(0.61f, 0.31f, 0.85f), new Color(0.110f, 0.055f, 0.165f)),
 		new("vulkan",        "VULKAN",             "DESKTOP GPU",     new Color(0.88f, 0.20f, 0.25f), new Color(0.165f, 0.045f, 0.065f)),
 		new("gles",          "OPENGLES 3",         "MOBILE GPU",      new Color(0.22f, 0.78f, 0.96f), new Color(0.045f, 0.125f, 0.165f)),
 		new("shaders",       "GLSL SHADERS",       "WATER · SKY",     new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
 		new("jolt",          "JOLT PHYSICS",       "MASS · IMPACT",   new Color(0.96f, 0.52f, 0.14f), new Color(0.165f, 0.085f, 0.035f)),
-		// Fila 1
 		new("android",       "ANDROID NDK",        "ARM64 APK",       new Color(0.24f, 0.86f, 0.52f), new Color(0.045f, 0.140f, 0.080f)),
+		// Fila 1
 		new("enet",          "ENET UDP",           "MULTIPLAYER",     new Color(1.00f, 0.72f, 0.16f), new Color(0.155f, 0.105f, 0.040f)),
 		new("python",        "PYTHON 3",           "BUILD · MAP",     new Color(0.24f, 0.56f, 0.84f), new Color(0.055f, 0.095f, 0.150f)),
 		new("osm",           "OPENSTREETMAP",      "REAL MARACAY",    new Color(0.49f, 0.81f, 0.38f), new Color(0.070f, 0.130f, 0.060f)),
 		new("shapely",       "SHAPELY",            "POLYGONS 2D",     new Color(0.95f, 0.48f, 0.20f), new Color(0.160f, 0.080f, 0.045f)),
 		new("gltf",          "GLTF 2.0 / GLB",     "3D AVATARS",      new Color(0.55f, 0.78f, 0.25f), new Color(0.090f, 0.135f, 0.045f)),
-		// Fila 2 (3D, Animación, Kung Fu e IK)
 		new("kenney",        "KENNEY CC0",         "CITY · GRILL",    new Color(0.98f, 0.78f, 0.20f), new Color(0.155f, 0.120f, 0.040f)),
 		new("quaternius",    "QUATERNIUS",         "3D VEHICLES",     new Color(0.32f, 0.67f, 1.00f), new Color(0.055f, 0.105f, 0.170f)),
+		// Fila 2
 		new("mixamo",        "MIXAMO FBX",         "KUNG FU · ANIMS", new Color(1.00f, 0.36f, 0.24f), new Color(0.170f, 0.055f, 0.045f)),
 		new("humanoid_ik",   "HUMANOID IK",        "2H · SPINE PITCH",new Color(0.40f, 0.94f, 0.78f), new Color(0.045f, 0.145f, 0.125f)),
 		new("audio",         "OPUS / ADPCM",       "LIVE VOICE",      new Color(0.92f, 0.30f, 0.67f), new Color(0.155f, 0.055f, 0.120f)),
 		new("dsp_audio",     "DSP AUDIO 3D",       "SPATIAL · SFX",   new Color(0.96f, 0.64f, 0.92f), new Color(0.145f, 0.075f, 0.145f)),
-		// Fila 3 (Streaming TV, VPS, Redes y Clima)
 		new("ffmpeg",        "FFMPEG",             "AUDIO · VIDEO",   new Color(0.16f, 0.75f, 0.42f), new Color(0.040f, 0.125f, 0.070f)),
 		new("ytdlp",         "YT-DLP",             "LIVE TV STREAM",  new Color(1.00f, 0.22f, 0.30f), new Color(0.170f, 0.040f, 0.060f)),
 		new("deno",          "DENO",               "JS RUNTIME",      new Color(0.84f, 0.92f, 1.00f), new Color(0.080f, 0.095f, 0.130f)),
+		// Fila 3 (VPS, Clima y Astronomía Real en Vivo)
 		new("vps",           "LINUX VPS",          "DEDICATED",       new Color(0.95f, 0.63f, 0.15f), new Color(0.155f, 0.095f, 0.040f)),
 		new("nginx",         "NGINX",              "OTA · RELAY",     new Color(0.00f, 0.78f, 0.45f), new Color(0.035f, 0.130f, 0.085f)),
 		new("meteo",         "OPEN-METEO",         "24H WEATHER",     new Color(0.25f, 0.78f, 0.96f), new Color(0.045f, 0.115f, 0.165f)),
-		// Fila 4 (GitHub + Suite IA y Orquestación)
+		new("iss_api",       "WHERETHEISS API",    "LIVE ISS ORBIT",  new Color(0.28f, 0.90f, 1.00f), new Color(0.040f, 0.125f, 0.175f)),
+		new("nasa_3d",       "NASA 3D ISS",        "SPACE STATION",   new Color(1.00f, 0.80f, 0.24f), new Color(0.150f, 0.110f, 0.040f)),
+		new("pyephem",       "PYEPHEM VSOP87",     "PLANETS · MOON",  new Color(0.98f, 0.70f, 0.34f), new Color(0.165f, 0.095f, 0.045f)),
+		new("hipparcos",     "HIPPARCOS BSC5",     "1,198 REAL STARS",new Color(0.66f, 0.86f, 1.00f), new Color(0.055f, 0.105f, 0.180f)),
+		// Fila 4 (Cielo Profundo + GitHub + Suite IA y Orquestación)
+		new("messier",       "MESSIER / NGC",      "DEEP SKY · DSO",  new Color(0.92f, 0.48f, 0.96f), new Color(0.155f, 0.055f, 0.165f)),
 		new("github",        "GITHUB",             "SOURCE · CI",     new Color(0.75f, 0.78f, 0.88f), new Color(0.085f, 0.095f, 0.135f)),
 		new("antigravity",   "ANTIGRAVITY",        "AGENTIC IDE",     new Color(0.30f, 0.88f, 1.00f), new Color(0.045f, 0.125f, 0.180f)),
 		new("gemini_carbon", "GEMINI 4 CARBON",    "CORE MODEL",      new Color(0.68f, 0.76f, 0.92f), new Color(0.080f, 0.095f, 0.145f)),
@@ -140,12 +145,12 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		Font font = ThemeDB.FallbackFont;
 		_lienzo.DrawRect(new Rect2(Vector2.Zero, vp), new Color(0.02f, 0.03f, 0.06f, 1.0f), true);
 
-		const int cols = 6;
+		const int cols = 7;
 		const int rows = 5;
 		float gap = Mathf.Clamp(Mathf.Min(vp.X, vp.Y) * 0.0040f, 2.0f, 5.0f);
 		float tileW = (vp.X - gap * (cols + 1)) / cols;
 		float tileH = (vp.Y - gap * (rows + 1)) / rows;
-		float escalaTile = Mathf.Min(tileW / 215.0f, tileH / 140.0f);
+		float escalaTile = Mathf.Min(tileW / 195.0f, tileH / 145.0f);
 
 		// Onda diagonal neón recorriendo toda la pantalla en bucle suave
 		float phase = _tiempo * 2.4f;
@@ -624,6 +629,102 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 				{
 					float h = r * (0.28f + 0.44f * Mathf.Abs(Mathf.Sin(t * 2.6f + i * 0.85f)));
 					c.DrawLine(p + new Vector2(i * r * 0.24f, -h), p + new Vector2(i * r * 0.24f, h), i == 0 ? Colors.White : bright, lw * 1.25f);
+				}
+				break;
+			}
+			case "iss_api":
+			{
+				// Tierra + órbita elíptica inclinada 51.6° + satélite en movimiento con pulso de telemetría
+				c.DrawCircle(p, r * 0.42f, new Color(0.12f, 0.44f, 0.72f, 0.95f));
+				c.DrawArc(p, r * 0.42f, 0.0f, Mathf.Tau, 24, bright, lw * 0.85f);
+				var orbPts = new Vector2[33];
+				for (int i = 0; i <= 32; i++)
+				{
+					float a = Mathf.Tau * i / 32.0f;
+					Vector2 q = new Vector2(Mathf.Cos(a) * r * 0.88f, Mathf.Sin(a) * r * 0.36f);
+					float rot = -0.52f;
+					orbPts[i] = p + new Vector2(q.X * Mathf.Cos(rot) - q.Y * Mathf.Sin(rot), q.X * Mathf.Sin(rot) + q.Y * Mathf.Cos(rot));
+				}
+				c.DrawPolyline(orbPts, acc, lw);
+				float aSat = t * 1.45f;
+				Vector2 qS = new Vector2(Mathf.Cos(aSat) * r * 0.88f, Mathf.Sin(aSat) * r * 0.36f);
+				Vector2 satPos = p + new Vector2(qS.X * Mathf.Cos(-0.52f) - qS.Y * Mathf.Sin(-0.52f), qS.X * Mathf.Sin(-0.52f) + qS.Y * Mathf.Cos(-0.52f));
+				c.DrawCircle(satPos, r * 0.14f, Colors.White);
+				c.DrawArc(satPos, r * (0.22f + 0.08f * Mathf.Sin(t * 4.0f)), 0.0f, Mathf.Tau, 14, bright, lw * 0.8f);
+				break;
+			}
+			case "nasa_3d":
+			{
+				// Silueta icónica de la ISS: viga central, módulos presurizados y 4 pares de paneles solares dorados
+				c.DrawLine(p + new Vector2(-r * 0.84f, 0), p + new Vector2(r * 0.84f, 0), Colors.White, lw * 1.3f);
+				c.DrawLine(p + new Vector2(0, -r * 0.36f), p + new Vector2(0, r * 0.36f), Colors.White, lw * 1.6f);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.16f, -r * 0.14f), new Vector2(r * 0.32f, r * 0.28f)), bright, true);
+				float[] xWings = { -0.70f, -0.46f, 0.46f, 0.70f };
+				foreach (float xw in xWings)
+				{
+					c.DrawRect(new Rect2(p + new Vector2(r * (xw - 0.08f), -r * 0.64f), new Vector2(r * 0.16f, r * 0.54f)), acc, true);
+					c.DrawRect(new Rect2(p + new Vector2(r * (xw - 0.08f), r * 0.10f), new Vector2(r * 0.16f, r * 0.54f)), acc, true);
+				}
+				break;
+			}
+			case "pyephem":
+			{
+				// Planeta Saturno con anillo inclinado + luna orbitando
+				c.DrawCircle(p, r * 0.42f, acc);
+				var ringPts = new Vector2[25];
+				for (int i = 0; i <= 24; i++)
+				{
+					float a = Mathf.Tau * i / 24.0f;
+					Vector2 q = new Vector2(Mathf.Cos(a) * r * 0.88f, Mathf.Sin(a) * r * 0.26f);
+					float rot = -0.35f;
+					ringPts[i] = p + new Vector2(q.X * Mathf.Cos(rot) - q.Y * Mathf.Sin(rot), q.X * Mathf.Sin(rot) + q.Y * Mathf.Cos(rot));
+				}
+				c.DrawPolyline(ringPts, Colors.White, lw * 1.1f);
+				float aM = t * 1.3f;
+				c.DrawCircle(p + new Vector2(Mathf.Cos(aM) * r * 0.74f, Mathf.Sin(aM) * r * 0.56f), r * 0.11f, bright);
+				break;
+			}
+			case "hipparcos":
+			{
+				// Constelación real (Orión / estrellas espectrales conectadas)
+				Vector2[] pts =
+				{
+					p + new Vector2(-r * 0.52f, -r * 0.58f),
+					p + new Vector2(r * 0.44f, -r * 0.48f),
+					p + new Vector2(-r * 0.24f, 0.0f),
+					p + new Vector2(0.0f, -r * 0.04f),
+					p + new Vector2(r * 0.24f, -r * 0.08f),
+					p + new Vector2(-r * 0.40f, r * 0.56f),
+					p + new Vector2(r * 0.50f, r * 0.52f)
+				};
+				c.DrawLine(pts[0], pts[2], new Color(acc.R, acc.G, acc.B, 0.55f), lw * 0.7f);
+				c.DrawLine(pts[1], pts[4], new Color(acc.R, acc.G, acc.B, 0.55f), lw * 0.7f);
+				c.DrawLine(pts[2], pts[4], new Color(acc.R, acc.G, acc.B, 0.70f), lw * 0.85f);
+				c.DrawLine(pts[2], pts[5], new Color(acc.R, acc.G, acc.B, 0.55f), lw * 0.7f);
+				c.DrawLine(pts[4], pts[6], new Color(acc.R, acc.G, acc.B, 0.55f), lw * 0.7f);
+				for (int i = 0; i < pts.Length; i++)
+				{
+					Color sc = i == 0 ? new Color(1.0f, 0.62f, 0.40f) : (i == 6 ? new Color(0.66f, 0.84f, 1.0f) : Colors.White);
+					c.DrawCircle(pts[i], r * (i == 0 || i == 6 ? 0.13f : 0.09f), sc);
+				}
+				break;
+			}
+			case "messier":
+			{
+				// Galaxia espiral / nebulosa de cielo profundo con brazos giratorios
+				c.DrawCircle(p, r * 0.24f, Colors.White);
+				c.DrawCircle(p, r * 0.48f, new Color(acc.R, acc.G, acc.B, 0.34f));
+				for (int arm = 0; arm < 2; arm++)
+				{
+					var sp = new Vector2[16];
+					for (int i = 0; i < 16; i++)
+					{
+						float f = i / 15.0f;
+						float a = t * 0.6f + arm * Mathf.Pi + f * 3.1f;
+						float rad = r * (0.14f + f * 0.72f);
+						sp[i] = p + new Vector2(Mathf.Cos(a) * rad, Mathf.Sin(a) * rad * 0.62f);
+					}
+					c.DrawPolyline(sp, arm == 0 ? bright : acc, lw);
 				}
 				break;
 			}

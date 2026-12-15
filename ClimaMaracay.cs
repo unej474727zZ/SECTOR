@@ -35,15 +35,26 @@ public partial class ClimaMaracay : Node3D
 	public float VientoKmh { get; private set; } = 6.0f;
 	public string DescripcionClima { get; private set; } = "Sincronizando...";
 	public float FactorOscuridad { get; private set; } = 0.0f; // 0 = pleno día, 1 = noche cerrada
-	public bool LucesAutomaticasActivas => FactorOscuridad >= 0.34f || IntensidadLluvia >= 0.35f;
+	public bool LucesAutomaticasActivas => (FactorOscuridad >= 0.34f || IntensidadLluvia >= 0.35f) && !ApagonElectricoActivo;
 	public bool EsModoReal => _modoPreview == 0;
+	public ClimaExtremoMaracay Extremo { get; private set; }
+	public float NivelInundacion => Extremo?.NivelInundacion ?? 0.0f;
+	public float IntensidadGranizo => Extremo?.IntensidadGranizo ?? 0.0f;
+	public float IntensidadNieblaExtrema => Extremo?.IntensidadNiebla ?? 0.0f;
+	public bool ClimaExtremoActivo => Extremo != null && Extremo.EstaActivo;
+	public bool TornadoActivo => Extremo != null && Extremo.TornadoActivo;
+	public bool ApagonElectricoActivo => Extremo != null && Extremo.ApagonElectricoActivo;
 	public string EtiquetaModoPreview => _modoPreview switch
 	{
 		1 => "DÍA SOLEADO",
 		2 => "ATARDECER",
 		3 => "NOCHE",
 		4 => "LLUVIA NOCTURNA",
-		_ => "REAL 24H"
+		5 => "TORMENTA ELÉCTRICA",
+		6 => "HURACÁN + INUNDACIÓN",
+		7 => "TORNADO EF-4",
+		8 => "APOCALIPSIS CLIMÁTICO",
+		_ => ClimaExtremoActivo ? $"REAL 24H · {Extremo.DescripcionEstado.ToUpperInvariant()}" : "REAL 24H"
 	};
 	public string EtiquetaCortaMovil => _modoPreview switch
 	{
@@ -51,7 +62,11 @@ public partial class ClimaMaracay : Node3D
 		2 => "TARDE",
 		3 => "NOCHE",
 		4 => "LLUVIA",
-		_ => "REAL"
+		5 => "RAYOS",
+		6 => "HURACÁN",
+		7 => "TORNADO",
+		8 => "EXTREMO",
+		_ => ClimaExtremoActivo ? "EXT!" : "REAL"
 	};
 
 	private sealed class ClimaDto
@@ -76,12 +91,15 @@ public partial class ClimaMaracay : Node3D
 
 	private MeshInstance3D _capaNubes;
 	private ShaderMaterial _matNubes;
+	private ImageTexture _texNubes;
 
 	private MultiMeshInstance3D _lluviaNodo;
 	private MultiMesh _mmLluvia;
 	private const int NumGotas = 220;
 	private Vector3[] _gotasOffset = new Vector3[NumGotas];
 	private float[] _gotasVel = new float[NumGotas];
+	private readonly List<Mundo.EdificioRegistro> _edificiosTechoCache = new();
+	private float _acumCacheTecho = 9.0f;
 
 	private readonly List<ShaderMaterial> _matsAsfalto = new();
 	private readonly List<ShaderMaterial> _matsFachada = new();
@@ -103,7 +121,9 @@ public partial class ClimaMaracay : Node3D
 	private float _acumSkyUpdate = 99.0f;
 	private float _acumRelampago = 6.0f;
 	private float _flashRelampago = 0.0f;
-	private int _modoPreview = 0; // 0 = Real 24h (ciclo solar real Maracay UTC-4), 1 = Día Soleado, 2 = Atardecer, 3 = Noche, 4 = Lluvia Nocturna (permanente hasta que el jugador cambie)
+	private float _vientoRealKmh = 6.0f;
+	private bool _ultimoApagon = false;
+	private int _modoPreview = 0; // 0=Real24h (+eventos sorpresivos), 1=Día, 2=Atardecer, 3=Noche, 4=Lluvia Nocturna, 5=Tormenta Eléctrica, 6=Huracán+Inundación, 7=Tornado EF-4, 8=Apocalipsis
 	private bool _forzarSkyUpdate = true;
 	private bool _sombraPausadaNoche = false;
 	private bool _esMovil = false;
@@ -120,10 +140,11 @@ public partial class ClimaMaracay : Node3D
 
 		if (_worldEnv?.Environment != null)
 		{
-			if (_esMovil)
+			bool esGpuIntegrada = _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
+			if (esGpuIntegrada)
 			{
-				// En GPU móvil GLES3, usar luz ambiental por color directo evita hornear cubemaps HDR (RGBAFloat)
-				// y elimina muestreos de IBL en cada píxel de edificios/asfalto (+8..12 FPS)
+				// En GPU móvil GLES3 e integradas (Intel HD 4600 ANGLE), usar luz ambiental por color directo evita hornear
+				// cubemaps HDR y elimina muestreos de IBL en cada píxel de edificios/asfalto (+8..15 FPS sin perder el look)
 				_worldEnv.Environment.AmbientLightSource = Godot.Environment.AmbientSource.Color;
 				_worldEnv.Environment.ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled;
 			}
@@ -141,6 +162,10 @@ public partial class ClimaMaracay : Node3D
 
 		ConstruirNubesLigeras();
 		ConstruirLluviaLigera();
+
+		Extremo = new ClimaExtremoMaracay();
+		AddChild(Extremo);
+		Extremo.Inicializar(_mundo, this, _texNubes, _esMovil);
 
 		// Calcular inmediatamente hora real local (UTC-4 Venezuela) antes de que responda el VPS
 		ActualizarHoraDesdeReloj();
@@ -162,13 +187,28 @@ public partial class ClimaMaracay : Node3D
 
 	public void AlternarModoPreview()
 	{
-		_modoPreview = (_modoPreview + 1) % 5;
+		_modoPreview = (_modoPreview + 1) % 9;
+		SincronizarModoExtremoManual();
 		ActualizarHoraDesdeReloj();
 		_forzarSkyUpdate = true;
 		_acumSkyUpdate = 99.0f;
 		_acumShaderEnv = 0.25f;
 		_ultimoTop = new Color(-1, -1, -1);
 		AplicarAmbiente(0.016f);
+	}
+
+	private void SincronizarModoExtremoManual()
+	{
+		if (Extremo == null) return;
+		var tipo = _modoPreview switch
+		{
+			5 => ClimaExtremoMaracay.TipoClimaExtremo.TormentaElectrica,
+			6 => ClimaExtremoMaracay.TipoClimaExtremo.HuracanInundacion,
+			7 => ClimaExtremoMaracay.TipoClimaExtremo.TornadoEf4,
+			8 => ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal,
+			_ => ClimaExtremoMaracay.TipoClimaExtremo.Ninguno
+		};
+		Extremo.EstablecerTipo(tipo, esSorpresivo: false);
 	}
 
 	public void ForzarActualizacionIluminacion()
@@ -183,8 +223,9 @@ public partial class ClimaMaracay : Node3D
 		var shader = ResourceLoader.Load<Shader>("res://shaders/nubes_maracay.gdshader");
 		if (shader == null) return;
 
+		_texNubes = CrearTexturaNubesSeamless();
 		_matNubes = new ShaderMaterial { Shader = shader };
-		_matNubes.SetShaderParameter("tex_nubes", CrearTexturaNubesSeamless());
+		_matNubes.SetShaderParameter("tex_nubes", _texNubes);
 		_matNubes.SetShaderParameter("cobertura", 0.20f);
 		_capaNubes = new MeshInstance3D
 		{
@@ -322,6 +363,7 @@ public partial class ClimaMaracay : Node3D
 		_amanecer = dto.AmanecerDecimal > 4.0f ? dto.AmanecerDecimal : 6.40f;
 		_atardecer = dto.AtardecerDecimal > 16.0f ? dto.AtardecerDecimal : 18.10f;
 		TemperaturaC = dto.TemperaturaC;
+		_vientoRealKmh = dto.VientoKmh;
 		VientoKmh = dto.VientoKmh;
 		_nubosidadReal = Mathf.Clamp(dto.NubosidadPct / 100.0f, 0.0f, 1.0f);
 		_weatherCodeReal = dto.WeatherCode;
@@ -367,10 +409,14 @@ public partial class ClimaMaracay : Node3D
 
 	private void ActualizarHoraDesdeReloj()
 	{
-		if (_modoPreview == 1) { HoraDecimal = 13.00f; Nubosidad = 0.22f; IntensidadLluvia = 0.0f; DescripcionClima = "Día Soleado"; return; }
-		if (_modoPreview == 2) { HoraDecimal = 18.08f; Nubosidad = 0.45f; IntensidadLluvia = 0.0f; DescripcionClima = "Atardecer"; return; }
-		if (_modoPreview == 3) { HoraDecimal = 21.50f; Nubosidad = 0.28f; IntensidadLluvia = 0.0f; DescripcionClima = "Noche"; return; }
-		if (_modoPreview == 4) { HoraDecimal = 20.40f; Nubosidad = 0.92f; IntensidadLluvia = 0.85f; DescripcionClima = "Tormenta"; return; }
+		if (_modoPreview == 1) { HoraDecimal = 13.00f; Nubosidad = 0.22f; IntensidadLluvia = 0.0f; VientoKmh = 8.0f; DescripcionClima = "Día Soleado"; return; }
+		if (_modoPreview == 2) { HoraDecimal = 18.08f; Nubosidad = 0.45f; IntensidadLluvia = 0.0f; VientoKmh = 10.0f; DescripcionClima = "Atardecer"; return; }
+		if (_modoPreview == 3) { HoraDecimal = 21.50f; Nubosidad = 0.28f; IntensidadLluvia = 0.0f; VientoKmh = 6.0f; DescripcionClima = "Noche"; return; }
+		if (_modoPreview == 4) { HoraDecimal = 20.40f; Nubosidad = 0.92f; IntensidadLluvia = 0.85f; VientoKmh = 26.0f; DescripcionClima = "Tormenta"; return; }
+		if (_modoPreview == 5) { HoraDecimal = 19.60f; Nubosidad = 0.98f; IntensidadLluvia = 0.95f; VientoKmh = Mathf.Max(48.0f, Extremo?.VientoKmhExtra ?? 52.0f); DescripcionClima = "Tormenta Eléctrica Extrema"; return; }
+		if (_modoPreview == 6) { HoraDecimal = 16.40f; Nubosidad = 1.00f; IntensidadLluvia = 1.00f; VientoKmh = Mathf.Max(96.0f, Extremo?.VientoKmhExtra ?? 112.0f); DescripcionClima = "Huracán · Granizo · Inundación"; return; }
+		if (_modoPreview == 7) { HoraDecimal = 17.10f; Nubosidad = 0.96f; IntensidadLluvia = 0.58f; VientoKmh = Mathf.Max(118.0f, Extremo?.VientoKmhExtra ?? 128.0f); DescripcionClima = "Tornado EF-4"; return; }
+		if (_modoPreview == 8) { HoraDecimal = 18.45f; Nubosidad = 1.00f; IntensidadLluvia = 1.00f; VientoKmh = Mathf.Max(136.0f, Extremo?.VientoKmhExtra ?? 148.0f); DescripcionClima = "Apocalipsis Climático"; return; }
 
 		int offsetSec = -14400; // Venezuela UTC-4
 		lock (_lock)
@@ -382,7 +428,18 @@ public partial class ClimaMaracay : Node3D
 		HoraDecimal = (float)(localMaracay.Hour + localMaracay.Minute / 60.0 + localMaracay.Second / 3600.0);
 		Nubosidad = _nubosidadReal;
 		IntensidadLluvia = _lluviaReal;
+		VientoKmh = _vientoRealKmh;
 		DescripcionClima = _descReal;
+
+		// Si hay evento sorpresivo de Extreme Weather activo en modo REAL 24H, superponer sus parámetros
+		if (Extremo != null && Extremo.EstaActivo)
+		{
+			Nubosidad = Mathf.Max(Nubosidad, 0.94f);
+			float lluviaExt = Extremo.TipoActivo == ClimaExtremoMaracay.TipoClimaExtremo.TornadoEf4 ? 0.55f : 0.96f;
+			IntensidadLluvia = Mathf.Max(IntensidadLluvia, lluviaExt);
+			VientoKmh = Mathf.Max(VientoKmh, Extremo.VientoKmhExtra);
+			DescripcionClima = Extremo.DescripcionEstado;
+		}
 	}
 
 	public override void _Process(double delta)
@@ -434,9 +491,9 @@ public partial class ClimaMaracay : Node3D
 		FactorOscuridad = Mathf.Clamp(1.0f - luzDia, 0.0f, 1.0f);
 
 		// Humedad física persistente del asfalto: se empapa al llover y seca gradualmente con el sol/calor
-		if (_modoPreview == 4 && HumedadSuperficie < 0.82f)
+		if ((_modoPreview == 4 || ClimaExtremoActivo) && HumedadSuperficie < 0.90f)
 		{
-			HumedadSuperficie = Mathf.MoveToward(HumedadSuperficie, 0.88f, dt * 1.6f);
+			HumedadSuperficie = Mathf.MoveToward(HumedadSuperficie, 0.96f, dt * 1.6f);
 		}
 		else if (_modoPreview == 1 && IntensidadLluvia <= 0.01f)
 		{
@@ -453,8 +510,8 @@ public partial class ClimaMaracay : Node3D
 			HumedadSuperficie = Mathf.MoveToward(HumedadSuperficie, 0.0f, dt * tasaSecado);
 		}
 
-		// Relámpagos si hay tormenta real (WMO 95..99 en modo Real 24h) o modo Lluvia Nocturna
-		bool hayTormenta = (_modoPreview == 4) || (_modoPreview == 0 && _weatherCodeReal >= 95 && IntensidadLluvia > 0.35f);
+		// Relámpagos si hay tormenta real (WMO 95..99 en modo Real 24h) o modo Lluvia Nocturna (en Extreme Weather los rayos 3D generan el flash)
+		bool hayTormenta = (_modoPreview == 4) || (_modoPreview == 0 && !ClimaExtremoActivo && _weatherCodeReal >= 95 && IntensidadLluvia > 0.35f);
 		if (hayTormenta)
 		{
 			_acumRelampago -= dt;
@@ -470,14 +527,20 @@ public partial class ClimaMaracay : Node3D
 			_flashRelampago = Mathf.MoveToward(_flashRelampago, 0.0f, dt * 3.8f);
 		}
 
+		// Actualizar motor de Extreme Weather (rayos 3D, granizo, inundación, tornado, viento)
+		Color horRef = _ultimoHor.R >= 0.0f ? _ultimoHor : new Color(0.28f, 0.33f, 0.38f);
+		Extremo?.Actualizar(dt, _modoPreview == 0, luzDia, horRef);
+		float flashTotal = Mathf.Max(_flashRelampago, Extremo?.FlashRelampagoExtra ?? 0.0f);
+		float nieblaExt = IntensidadNieblaExtrema;
+
 		// 2. Luz direccional + Cielo procedural: actualizar solo cada 15s (o al cambiar modo/clima/relámpago)
 		// para evitar que Godot re-hornee el cubemap HDR del cielo en cada frame (mantiene 30 FPS móvil / 60 FPS PC)
 		_acumSkyUpdate += dt;
-		bool actualizarSkyYSol = _forzarSkyUpdate || _acumSkyUpdate >= 15.0f || _flashRelampago > 0.01f;
+		bool actualizarSkyYSol = _forzarSkyUpdate || _acumSkyUpdate >= 15.0f || flashTotal > 0.01f;
 		if (actualizarSkyYSol)
 		{
 			_forzarSkyUpdate = false;
-			if (_flashRelampago <= 0.01f) _acumSkyUpdate = 0.0f;
+			if (flashTotal <= 0.01f) _acumSkyUpdate = 0.0f;
 
 			bool conSombras = _sol != null && _sol.ShadowEnabled;
 			if (_sol != null)
@@ -496,13 +559,13 @@ public partial class ClimaMaracay : Node3D
 					Color colCrep = new Color(1.0f, 0.56f, 0.26f);
 					_sol.LightColor = colDia.Lerp(colCrep, crepusculo * 0.85f);
 					float energiaDia = conSombras ? 1.56f : 1.38f;
-					_sol.LightEnergy = Mathf.Lerp(0.30f, energiaDia, luzDia) * atenuacionClima + _flashRelampago * 1.4f;
+					_sol.LightEnergy = Mathf.Lerp(0.30f, energiaDia, luzDia) * atenuacionClima + flashTotal * 1.65f;
 				}
 				else
 				{
 					_sol.RotationDegrees = new Vector3(-42.0f, -35.0f, 0.0f);
 					_sol.LightColor = new Color(0.58f, 0.72f, 0.98f);
-					_sol.LightEnergy = 0.34f * (1.0f - IntensidadLluvia * 0.30f) + _flashRelampago * 1.8f;
+					_sol.LightEnergy = 0.34f * (1.0f - IntensidadLluvia * 0.30f) + flashTotal * 2.1f;
 					// En móvil de noche cerrada la luz lunar es tenue: omitir el shadow pass ahorra +30% GPU sin cambio visual
 					if (_esMovil && _sol.ShadowEnabled)
 					{
@@ -522,15 +585,17 @@ public partial class ClimaMaracay : Node3D
 			Color top = cieloTopNoche.Lerp(cieloTopDia, luzDia).Lerp(cieloTopCrep, crepusculo * 0.78f);
 			Color hor = cieloHorNoche.Lerp(cieloHorDia, luzDia).Lerp(cieloHorCrep, crepusculo * 0.88f);
 
-			Color grisTormenta = new Color(0.26f, 0.30f, 0.36f) * Mathf.Lerp(0.26f, 1.0f, luzDia);
-			float pesoGris = Mathf.Clamp(Nubosidad * 0.45f + IntensidadLluvia * 0.50f, 0.0f, 0.82f);
+			Color grisTormenta = TornadoActivo
+				? new Color(0.16f, 0.24f, 0.23f) * Mathf.Lerp(0.34f, 1.0f, luzDia)
+				: new Color(0.26f, 0.30f, 0.36f) * Mathf.Lerp(0.26f, 1.0f, luzDia);
+			float pesoGris = Mathf.Clamp(Nubosidad * 0.45f + IntensidadLluvia * 0.50f + nieblaExt * 0.35f, 0.0f, 0.92f);
 			top = top.Lerp(grisTormenta, pesoGris);
 			hor = hor.Lerp(grisTormenta * 1.15f, pesoGris);
 
-			if (_flashRelampago > 0.05f)
+			if (flashTotal > 0.05f)
 			{
-				top = top.Lerp(new Color(0.75f, 0.84f, 1.0f), _flashRelampago * 0.65f);
-				hor = hor.Lerp(new Color(0.85f, 0.90f, 1.0f), _flashRelampago * 0.65f);
+				top = top.Lerp(new Color(0.78f, 0.87f, 1.0f), flashTotal * 0.72f);
+				hor = hor.Lerp(new Color(0.88f, 0.93f, 1.0f), flashTotal * 0.72f);
 			}
 
 			if (_skyMat != null)
@@ -538,7 +603,7 @@ public partial class ClimaMaracay : Node3D
 				float deltaCol =
 					Mathf.Abs(top.R - _ultimoTop.R) + Mathf.Abs(top.G - _ultimoTop.G) + Mathf.Abs(top.B - _ultimoTop.B) +
 					Mathf.Abs(hor.R - _ultimoHor.R) + Mathf.Abs(hor.G - _ultimoHor.G) + Mathf.Abs(hor.B - _ultimoHor.B);
-				if (deltaCol > 0.015f || _flashRelampago > 0.05f)
+				if (deltaCol > 0.015f || flashTotal > 0.05f)
 				{
 					_ultimoTop = top;
 					_ultimoHor = hor;
@@ -557,23 +622,27 @@ public partial class ClimaMaracay : Node3D
 				env.AmbientLightColor = ambNoche.Lerp(ambDia, luzDia).Lerp(new Color(0.95f, 0.64f, 0.42f), crepusculo * 0.55f);
 				float ambDiaE = conSombras ? 0.44f : 0.58f;
 				float ambNocheE = conSombras ? 0.38f : 0.45f;
-				env.AmbientLightEnergy = Mathf.Lerp(ambNocheE, ambDiaE, luzDia) * Mathf.Lerp(1.0f, 0.78f, IntensidadLluvia) + _flashRelampago * 0.45f;
+				env.AmbientLightEnergy = Mathf.Lerp(ambNocheE, ambDiaE, luzDia) * Mathf.Lerp(1.0f, 0.72f, IntensidadLluvia) + flashTotal * 0.55f;
 				env.FogLightColor = hor;
-				env.FogDensity = Mathf.Lerp(0.00034f, 0.0022f, Mathf.Clamp(IntensidadLluvia * 0.85f + FactorOscuridad * 0.20f, 0.0f, 1.0f));
+				float fogBase = Mathf.Lerp(0.00034f, 0.0022f, Mathf.Clamp(IntensidadLluvia * 0.85f + FactorOscuridad * 0.20f, 0.0f, 1.0f));
+				env.FogDensity = fogBase + nieblaExt * 0.0115f;
 				if (env.VolumetricFogEnabled)
 				{
 					env.VolumetricFogAlbedo = hor.Lerp(Colors.White, 0.28f);
-					env.VolumetricFogDensity = Mathf.Lerp(0.0032f, 0.016f, Mathf.Clamp(IntensidadLluvia * 0.80f + Nubosidad * 0.25f, 0.0f, 1.0f));
+					env.VolumetricFogDensity = Mathf.Lerp(0.0032f, 0.016f, Mathf.Clamp(IntensidadLluvia * 0.80f + Nubosidad * 0.25f, 0.0f, 1.0f)) + nieblaExt * 0.022f;
 				}
 			}
 		}
 
-		// 4. Sincronizar materiales de edificios (ventanas iluminadas de noche), asfalto (mojado), postes y audio ambiente (cada 0.25s)
+		// 4. Sincronizar materiales de edificios (ventanas iluminadas de noche), asfalto (mojado), postes, niebla y audio ambiente (cada 0.25s o al cambiar apagón)
 		_acumShaderEnv += dt;
-		if (_acumShaderEnv >= 0.25f)
+		bool cambioApagon = ApagonElectricoActivo != _ultimoApagon;
+		if (_acumShaderEnv >= 0.25f || cambioApagon)
 		{
 			_acumShaderEnv = 0.0f;
+			_ultimoApagon = ApagonElectricoActivo;
 			float factorVentanas = Mathf.Clamp((FactorOscuridad - 0.25f) / 0.45f, 0.0f, 1.0f);
+			if (ApagonElectricoActivo) factorVentanas *= 0.12f;
 			foreach (var sm in _matsFachada)
 			{
 				sm?.SetShaderParameter("factor_noche", factorVentanas);
@@ -582,16 +651,74 @@ public partial class ClimaMaracay : Node3D
 			{
 				sm?.SetShaderParameter("humedad_lluvia", HumedadSuperficie);
 			}
+			if (_worldEnv?.Environment != null)
+			{
+				var env = _worldEnv.Environment;
+				float fogBase = Mathf.Lerp(0.00034f, 0.0022f, Mathf.Clamp(IntensidadLluvia * 0.85f + FactorOscuridad * 0.20f, 0.0f, 1.0f));
+				env.FogDensity = fogBase + nieblaExt * 0.0115f;
+				if (env.VolumetricFogEnabled)
+				{
+					env.VolumetricFogDensity = Mathf.Lerp(0.0032f, 0.016f, Mathf.Clamp(IntensidadLluvia * 0.80f + Nubosidad * 0.25f, 0.0f, 1.0f)) + nieblaExt * 0.022f;
+				}
+			}
 			_mundo?.Ambientacion?.ActualizarLucesPostes(LucesAutomaticasActivas, FactorOscuridad, GetViewport()?.GetCamera3D());
 			_mundo?.Gestor?.Audio?.ActualizarAudioLluvia(IntensidadLluvia);
 			_mundo?.Gestor?.Audio?.ActualizarAudioAmbienteCiudad(HoraDecimal, IntensidadLluvia);
 		}
 	}
 
+	/// <summary>
+	/// Comprueba ultra-rápido (AABB + polígono 2D) si un punto 3D está bajo techo/dentro de un edificio intacto,
+	/// impidiendo que la lluvia, el granizo o las ráfagas de viento atraviesen techos y paredes interiores.
+	/// </summary>
+	public bool PuntoBajoTechoEdificio(Vector3 posWorld)
+	{
+		for (int i = 0; i < _edificiosTechoCache.Count; i++)
+		{
+			var ed = _edificiosTechoCache[i];
+			if (ed.Destruido) continue;
+			if (posWorld.Y > ed.TopY + 0.65f) continue;
+			if (posWorld.X < ed.MinX - 0.35f || posWorld.X > ed.MaxX + 0.35f ||
+				posWorld.Z < ed.MinZ - 0.35f || posWorld.Z > ed.MaxZ + 0.35f) continue;
+			if (PuntoEnPoligonoXZ(posWorld.X, posWorld.Z, ed.Footprint))
+				return true;
+		}
+		return false;
+	}
+
+	private static bool PuntoEnPoligonoXZ(float x, float z, Vector2[] poly)
+	{
+		if (poly == null || poly.Length < 3) return true;
+		bool dentro = false;
+		int j = poly.Length - 1;
+		for (int i = 0; i < poly.Length; i++)
+		{
+			float xi = poly[i].X, zi = poly[i].Y;
+			float xj = poly[j].X, zj = poly[j].Y;
+			bool cruza = ((zi > z) != (zj > z)) &&
+						 (x < (xj - xi) * (z - zi) / (zj - zi + 1e-6f) + xi);
+			if (cruza) dentro = !dentro;
+			j = i;
+		}
+		return dentro;
+	}
+
 	private void ActualizarNubesYLluvia(float dt)
 	{
 		var cam = GetViewport()?.GetCamera3D();
 		Vector3 camPos = cam != null ? cam.GlobalPosition : Vector3.Zero;
+
+		// Actualizar caché ligera de edificios intactos cercanos (para bloquear lluvia/granizo/viento dentro de casas)
+		_acumCacheTecho += dt;
+		if (_acumCacheTecho >= 0.35f && _mundo != null)
+		{
+			_acumCacheTecho = 0.0f;
+			_edificiosTechoCache.Clear();
+			foreach (var ed in _mundo.ObtenerEdificiosCercanosEnChunks(camPos, 28.0f))
+			{
+				if (!ed.Destruido) _edificiosTechoCache.Add(ed);
+			}
+		}
 
 		// 1. Nubes ligeras siguiendo a la cámara en XZ (ocultas al atardecer/noche en móvil para ahorrar fill-rate Mali-G52)
 		if (_capaNubes != null && _matNubes != null)
@@ -630,7 +757,7 @@ public partial class ClimaMaracay : Node3D
 			if (lloviendo)
 			{
 				int activas = Mathf.Clamp((int)(NumGotas * Mathf.Clamp(IntensidadLluvia + 0.25f, 0.25f, 1.0f)), 40, NumGotas);
-				float inclinacionViento = Mathf.Clamp(VientoKmh * 0.006f, 0.03f, 0.24f);
+				float inclinacionViento = Mathf.Clamp(VientoKmh * 0.0055f, 0.03f, 0.52f);
 				Basis bGota = Basis.FromEuler(new Vector3(0.0f, 0.0f, inclinacionViento));
 				Transform3D oculta = new Transform3D(Basis.Identity.Scaled(Vector3.One * 0.001f), new Vector3(0, -500, 0));
 
@@ -647,7 +774,15 @@ public partial class ClimaMaracay : Node3D
 					if (off.Y < -3.0f) off.Y += 18.0f;
 					if (off.X > 17.0f) off.X -= 34.0f;
 					_gotasOffset[i] = off;
-					_mmLluvia.SetInstanceTransform(i, new Transform3D(bGota, camPos + off));
+					Vector3 posGota = camPos + off;
+					if (PuntoBajoTechoEdificio(posGota))
+					{
+						_mmLluvia.SetInstanceTransform(i, oculta);
+					}
+					else
+					{
+						_mmLluvia.SetInstanceTransform(i, new Transform3D(bGota, posGota));
+					}
 				}
 			}
 		}

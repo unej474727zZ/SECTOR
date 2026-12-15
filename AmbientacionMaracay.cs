@@ -66,6 +66,7 @@ public partial class AmbientacionMaracay : Node3D
 		public Vector3 Pos = Vector3.Zero;
 		public float Yaw = 0.0f;
 		public float Hp = 55.0f;
+		public bool VidriosRotos;
 		public bool Ardiendo;
 		public bool Explotado;
 		public float MechaExplosion;
@@ -122,6 +123,8 @@ public partial class AmbientacionMaracay : Node3D
 		public Vector3 Pos;
 		public float Escala;
 		public Color Color;
+		public bool EsAzul;
+		public bool TieneBotiquinOculto;
 		public float Hp = 28.0f;
 		public bool Retirado;
 		public CollisionShape3D ColTanque;
@@ -241,6 +244,9 @@ public partial class AmbientacionMaracay : Node3D
 	private float _cooldownAudioPanico = 0.0f;
 	private float _acumLimpiezaCiviles = 0.0f;
 	private readonly List<StandardMaterial3D> _matsCanopyLuz = new();
+	private ShaderMaterial _matCopaArbol;
+	private ShaderMaterial _matCopaPalma;
+	private float _ultimoVientoFollaje = -1.0f;
 
 	private const int CableSegs = 8;
 	private const int CableLineas = 3;
@@ -306,6 +312,7 @@ public partial class AmbientacionMaracay : Node3D
 		List<Mundo.GasStationDto> gasStations = null)
 	{
 		Name = "Ambientacion_Maracay";
+		_mundoRef = GetParent() as Mundo;
 		_esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
 		if (arboles != null && arboles.Count > 0) ConstruirArboles(arboles);
 		if (postes != null && postes.Count > 0) ConstruirPostes(postes);
@@ -340,6 +347,68 @@ public partial class AmbientacionMaracay : Node3D
 
 		AplicarDanoACarro(mejor, dano, 0.85f);
 		return true;
+	}
+
+	public bool DanarCarroMelee(Vector3 punto, Vector3 normal, bool esPalanca, GestorDestruccion gestor, out bool rompioVidrio)
+	{
+		rompioVidrio = false;
+		_gestorPendiente = gestor;
+		CarroEstado mejor = null;
+		float mejorSq = 3.2f * 3.2f;
+		foreach (var c in _carros)
+		{
+			if (c.Explotado) continue;
+			float dSq = (c.Pos + Vector3.Up * 0.7f).DistanceSquaredTo(punto);
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = c;
+			}
+		}
+		if (mejor == null) return false;
+
+		// Vidrios y parabrisas (zona superior de la cabina): cuchillo o palanca los revientan al primer golpe
+		if (!mejor.VidriosRotos && (punto.Y - mejor.Pos.Y) >= 0.72f && normal.Y < 0.85f)
+		{
+			mejor.VidriosRotos = true;
+			rompioVidrio = true;
+			gestor?.Audio?.ReproducirVidrioRoto(punto);
+			Vector3 dirExp = (normal + Vector3.Up * 0.45f).Normalized();
+			gestor?.CrearPuffVfx(punto, dirExp * 2.1f, 0.16f, 0.74f, 0.34f, new Color(0.80f, 0.92f, 1.0f, 0.80f), false);
+			_mmCarrosCabinas?.SetInstanceColor(mejor.Indice, new Color(0.05f, 0.06f, 0.08f));
+			return false;
+		}
+
+		// Cuchillo sobre carrocería metálica estacionada: jamás incendia ni explota el carro
+		if (!esPalanca)
+		{
+			return false;
+		}
+
+		// Palanca: abolla progresivamente y tras ~5 golpes duros inutiliza el carro (sin bola de fuego)
+		mejor.Hp -= 12.0f;
+		float frac = Mathf.Clamp(mejor.Hp / 55.0f, 0.0f, 1.0f);
+		_mmCarrosCuerpos?.SetInstanceColor(mejor.Indice, new Color(0.14f, 0.13f, 0.13f).Lerp(new Color(0.32f, 0.28f, 0.26f), frac));
+
+		if (mejor.Hp <= 0.0f)
+		{
+			mejor.Explotado = true;
+			mejor.Ardiendo = false;
+			mejor.VidriosRotos = true;
+			CarrosExplotados++;
+			if (mejor.ColCarro != null && IsInstanceValid(mejor.ColCarro))
+			{
+				mejor.ColCarro.Disabled = true;
+				mejor.ColCarro.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+			}
+			Basis rot = Basis.FromEuler(new Vector3(0.0f, mejor.Yaw, 0.0f));
+			_mmCarrosCuerpos?.SetInstanceTransform(mejor.Indice, new Transform3D(rot.Scaled(new Vector3(1.02f, 0.78f, 0.96f)), mejor.Pos + new Vector3(0, 0.38f, 0)));
+			_mmCarrosCuerpos?.SetInstanceColor(mejor.Indice, new Color(0.11f, 0.11f, 0.12f));
+			_mmCarrosCabinas?.SetInstanceTransform(mejor.Indice, new Transform3D(Basis.Identity.Scaled(Vector3.Zero), mejor.Pos));
+			gestor?.CrearPuffVfx(mejor.Pos + Vector3.Up * 0.9f, Vector3.Up * 2.2f, 0.35f, 1.35f, 0.85f, new Color(0.18f, 0.18f, 0.20f, 0.76f), false);
+			return true;
+		}
+		return false;
 	}
 
 	public bool DanarArbolEnPunto(Vector3 punto, float dano, GestorDestruccion gestor)
@@ -944,6 +1013,20 @@ public partial class AmbientacionMaracay : Node3D
 		escala = t.Escala;
 		edificioId = t.EdificioId;
 		return true;
+	}
+
+	public bool TanqueTieneBotiquinOculto(int indiceTanque)
+	{
+		if (indiceTanque < 0 || indiceTanque >= _tanquesTecho.Count) return false;
+		var t = _tanquesTecho[indiceTanque];
+		return t != null && !t.Retirado && t.EsAzul && t.TieneBotiquinOculto;
+	}
+
+	public void ConsumirBotiquinDeTanque(int indiceTanque)
+	{
+		if (indiceTanque < 0 || indiceTanque >= _tanquesTecho.Count) return;
+		var t = _tanquesTecho[indiceTanque];
+		if (t != null) t.TieneBotiquinOculto = false;
 	}
 
 	private static float DistanciaMinimaAPerimetroRoof(Vector2 p, Vector2[] fp)
@@ -1995,6 +2078,20 @@ public partial class AmbientacionMaracay : Node3D
 			}
 		}
 
+		if (enNivelCalle)
+		{
+			float nivelInund = _mundoRef?.Clima?.NivelInundacion ?? 0.0f;
+			if (nivelInund > 0.22f)
+			{
+				return new InfoSuperficie(
+					TipoSuperficiePeligro.CharcoAgua,
+					Mathf.Lerp(0.56f, 0.36f, nivelInund),
+					Mathf.Lerp(0.46f, 0.78f, nivelInund),
+					Mathf.Lerp(0.92f, 0.74f, nivelInund),
+					"CALLE INUNDADA");
+			}
+		}
+
 		if (enNivelCalle && humedadLluvia > 0.12f)
 		{
 			float agarre = Mathf.Lerp(1.0f, 0.60f, humedadLluvia);
@@ -2347,15 +2444,16 @@ public partial class AmbientacionMaracay : Node3D
 
 		if ((creados > 0 || vivosCerca > 0) && _cooldownAudioPanico <= 0.0f)
 		{
-			_cooldownAudioPanico = 4.5f;
-			float factorDist = CalcularFactorDistanciaJugador(epicentro, esColosal ? 0.014f : 0.028f);
-			if (factorDist > 0.12f)
+			_cooldownAudioPanico = 3.2f;
+			float factorDist = CalcularFactorDistanciaJugador(epicentro, esColosal ? 0.014f : 0.025f);
+			var gestorAud = mundo?.Gestor ?? _gestorPendiente;
+			if (factorDist > 0.10f)
 			{
-				_gestorPendiente?.Audio?.ReproducirPanicoMultitud(factorDist, epicentro);
+				gestorAud?.Audio?.ReproducirPanicoMultitud(factorDist, epicentro);
 			}
 			if (esColosal)
 			{
-				_gestorPendiente?.MostrarAlertaCombate("🏃 ¡PÁNICO EN LA COROMOTO! Gente corriendo desesperada en todas direcciones", 4.0f);
+				gestorAud?.MostrarAlertaCombate("🏃 ¡PÁNICO EN LA COROMOTO! Gente corriendo desesperada en todas direcciones", 4.0f);
 			}
 		}
 	}
@@ -2395,9 +2493,10 @@ public partial class AmbientacionMaracay : Node3D
 
 		if (modo != CivilPanico.ModoComportamientoCivil.CaminandoCalmado && _cooldownAudioPanico <= 0.0f)
 		{
-			_cooldownAudioPanico = 4.5f;
-			float factorDist = CalcularFactorDistanciaJugador(posSpawn, 0.030f);
-			if (factorDist > 0.16f) _gestorPendiente?.Audio?.ReproducirPanicoMultitud(factorDist, posSpawn);
+			_cooldownAudioPanico = 3.2f;
+			float factorDist = CalcularFactorDistanciaJugador(posSpawn, 0.026f);
+			var gestorAud = mundo?.Gestor ?? _gestorPendiente;
+			if (factorDist > 0.12f) gestorAud?.Audio?.ReproducirPanicoMultitud(factorDist, posSpawn);
 		}
 		return civil;
 	}
@@ -2549,9 +2648,11 @@ public partial class AmbientacionMaracay : Node3D
 		TotalArboles = count;
 		_arboles.Clear();
 
-		var chunksFrondosos = new Dictionary<Vector2I, List<(Vector3 pos, float sc, int colIdx, float yaw, Color col, int seedIdx)>>();
-		var chunksPalmeras = new Dictionary<Vector2I, List<(Vector3 pos, float sc, int colIdx, float yaw, Color col, int seedIdx)>>();
+		var chunksFrondosos = new Dictionary<Vector2I, List<(Vector3 pos, float scXZ, float scY, int colIdx, float yaw, Color col, int seedIdx)>>();
+		var chunksPalmeras = new Dictionary<Vector2I, List<(Vector3 pos, float scXZ, float scY, int colIdx, float yaw, Color col, int seedIdx)>>();
 		float ChunkArbolesSize = _esMovil ? 210.0f : 140.0f;
+		int arbolesRecortadosPared = 0;
+		int arbolesOmitidosPared = 0;
 
 		for (int i = 0; i < count; i++)
 		{
@@ -2562,6 +2663,62 @@ public partial class AmbientacionMaracay : Node3D
 			float yaw = (i * 1.6180339f) % Mathf.Tau;
 
 			bool esPalmera = (tipo == 4) || (tipo == 0 && sc < 1.24f && (i % 7 == 0));
+			float scXZ = sc;
+			float scY = sc * (esPalmera ? (0.90f + ((i * 23) % 22) * 0.01f) : (0.94f + ((i * 17) % 14) * 0.01f));
+
+			// Evitar que el follaje o tronco atraviese paredes/ventanas de casas o edificios:
+			// medir distancia exacta al polígono del edificio más cercano, empujar suavemente si hay espacio o podar copa
+			if (_mundoRef != null)
+			{
+				float radioHojaBase = esPalmera ? 2.55f : 3.35f;
+				Vector2 pXZ = new Vector2(pos.X, pos.Z);
+				EvaluarDistanciaEdificiosArbol(pXZ, out float distPared, out Vector2 dirFuera, out bool dentroEd);
+
+				if (dentroEd || distPared < radioHojaBase * scXZ + 0.42f)
+				{
+					// Intentar desplazar suavemente lejos de la fachada sin invadir la calzada ni otro edificio
+					if (dirFuera.LengthSquared() > 0.01f && (dentroEd || distPared < 2.9f))
+					{
+						float empuje = dentroEd ? 2.4f : Mathf.Clamp(radioHojaBase * scXZ + 0.48f - distPared, 0.55f, 2.15f);
+						Vector2 cand = pXZ + dirFuera * empuje;
+						bool enCalzada = _mundoRef.PuntoEnInterseccion(cand, 0.6f) ||
+							(_mundoRef.ObtenerCalzadaCercana(cand, 2.5f, out _, out _, out _, out float dLat, out float hwAsf, out _, out _) && Mathf.Abs(dLat) <= hwAsf + 0.25f);
+						if (!enCalzada)
+						{
+							EvaluarDistanciaEdificiosArbol(cand, out float distCand, out _, out bool dentroCand);
+							if (!dentroCand && distCand > distPared + 0.25f)
+							{
+								pXZ = cand;
+								pos.X = cand.X;
+								pos.Z = cand.Y;
+								pos.Y = _mundoRef.ObtenerAlturaSuelo(pos.X, pos.Z);
+								distPared = distCand;
+								dentroEd = false;
+							}
+						}
+					}
+
+					if (dentroEd || distPared < 1.35f)
+					{
+						arbolesOmitidosPared++;
+						continue;
+					}
+
+					float maxScXZ = (distPared - 0.42f) / radioHojaBase;
+					if (maxScXZ < 0.46f)
+					{
+						arbolesOmitidosPared++;
+						continue;
+					}
+					if (scXZ > maxScXZ)
+					{
+						scXZ = maxScXZ;
+						scY = Mathf.Min(scY, Mathf.Max(scXZ * 1.25f, 0.65f));
+						arbolesRecortadosPared++;
+					}
+				}
+			}
+
 			int colIdx = esPalmera
 				? 4
 				: ((tipo >= 0 && tipo < ColoresArboles.Length && tipo != 4) ? tipo : Mathf.PosMod(tipo, 4));
@@ -2577,12 +2734,17 @@ public partial class AmbientacionMaracay : Node3D
 			var dict = esPalmera ? chunksPalmeras : chunksFrondosos;
 			if (!dict.TryGetValue(cKey, out var lista))
 			{
-				lista = new List<(Vector3 pos, float sc, int colIdx, float yaw, Color col, int seedIdx)>();
+				lista = new List<(Vector3 pos, float scXZ, float scY, int colIdx, float yaw, Color col, int seedIdx)>();
 				dict[cKey] = lista;
 			}
-			lista.Add((pos, sc, colIdx, yaw, cFinal, i));
+			lista.Add((pos, scXZ, scY, colIdx, yaw, cFinal, i));
+		}
+		if (arbolesRecortadosPared > 0 || arbolesOmitidosPared > 0)
+		{
+			TelemetriaLive.Info("ARBOLES", $"Anti-clipping fachadas: {arbolesRecortadosPared} copas podadas, {arbolesOmitidosPared} troncos pegados a muros retirados.");
 		}
 
+		bool usarLigeroArbol = _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
 		// Materiales PBR compartidos: Corteza real CC0 + Follaje Tropical y Palmeras con Alpha Scissor y brisa GPU
 		var matCorteza = new StandardMaterial3D
 		{
@@ -2593,7 +2755,7 @@ public partial class AmbientacionMaracay : Node3D
 			TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
 		};
 		var texCorteza = ResourceLoader.Load<Texture2D>("res://texturas_pbr/corteza_albedo.png");
-		var normCorteza = _esMovil ? null : ResourceLoader.Load<Texture2D>("res://texturas_pbr/corteza_normal.png");
+		var normCorteza = usarLigeroArbol ? null : ResourceLoader.Load<Texture2D>("res://texturas_pbr/corteza_normal.png");
 		if (texCorteza != null) matCorteza.AlbedoTexture = texCorteza;
 		if (normCorteza != null)
 		{
@@ -2603,8 +2765,10 @@ public partial class AmbientacionMaracay : Node3D
 		}
 
 		var shaderFollaje = ResourceLoader.Load<Shader>("res://shaders/follaje_maracay.gdshader");
-		Material matCopaArbol = CrearMaterialFollaje(shaderFollaje, "res://texturas_pbr/hojas_tropical_albedo.png", "res://texturas_pbr/hojas_tropical_normal.png", 0.068f, 1.50f, _esMovil);
-		Material matCopaPalma = CrearMaterialFollaje(shaderFollaje, "res://texturas_pbr/palma_hoja_albedo.png", "res://texturas_pbr/palma_hoja_normal.png", 0.125f, 1.35f, _esMovil);
+		Material matCopaArbol = CrearMaterialFollaje(shaderFollaje, "res://texturas_pbr/hojas_tropical_albedo.png", "res://texturas_pbr/hojas_tropical_normal.png", 0.068f, 1.50f, usarLigeroArbol);
+		Material matCopaPalma = CrearMaterialFollaje(shaderFollaje, "res://texturas_pbr/palma_hoja_albedo.png", "res://texturas_pbr/palma_hoja_normal.png", 0.125f, 1.35f, usarLigeroArbol);
+		_matCopaArbol = matCopaArbol as ShaderMaterial;
+		_matCopaPalma = matCopaPalma as ShaderMaterial;
 
 		// Colisión segmentada por chunk espacial (evita 1 StaticBody3D gigante con 3700 shapes en Jolt)
 		var colBodiesPorChunk = new Dictionary<Vector2I, StaticBody3D>();
@@ -2623,13 +2787,13 @@ public partial class AmbientacionMaracay : Node3D
 		var shapeTroncoPalma = new CylinderShape3D { Radius = 0.26f, Height = 5.2f };
 		SphereShape3D shapeCopaPalma = null;
 
-		ArrayMesh meshTroncoArbol = CrearMallaTroncoArbol(_esMovil);
-		ArrayMesh meshCopaArbol = CrearMallaCopaFrondosa(_esMovil);
-		ArrayMesh meshTroncoPalma = CrearMallaTroncoPalmera(_esMovil);
-		ArrayMesh meshCopaPalma = CrearMallaCopaPalmera(_esMovil);
-		bool esGpuIntegrada = _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
+		ArrayMesh meshTroncoArbol = CrearMallaTroncoArbol(usarLigeroArbol);
+		ArrayMesh meshCopaArbol = CrearMallaCopaFrondosa(usarLigeroArbol);
+		ArrayMesh meshTroncoPalma = CrearMallaTroncoPalmera(usarLigeroArbol);
+		ArrayMesh meshCopaPalma = CrearMallaCopaPalmera(usarLigeroArbol);
+		bool esGpuIntegrada = usarLigeroArbol;
 		var sombraObj = esGpuIntegrada ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On;
-		float visArboles = _esMovil ? 135.0f : (esGpuIntegrada ? 205.0f : 0.0f);
+		float visArboles = _esMovil ? 115.0f : (esGpuIntegrada ? 135.0f : 0.0f);
 
 		// 1. Árboles frondosos en chunks de 140x140m (corrige culling por centro en origen y optimiza Android/FETRARAGUA)
 		foreach (var kv in chunksFrondosos)
@@ -2659,19 +2823,18 @@ public partial class AmbientacionMaracay : Node3D
 			{
 				var it = lista[i];
 				Basis rot = Basis.FromEuler(new Vector3(0.0f, it.yaw, 0.0f));
-				float scY = it.sc * (0.94f + ((it.seedIdx * 17) % 14) * 0.01f);
-				Transform3D xf = new Transform3D(rot.Scaled(new Vector3(it.sc, scY, it.sc)), it.pos - chunkOrigin);
+				Transform3D xf = new Transform3D(rot.Scaled(new Vector3(it.scXZ, it.scY, it.scXZ)), it.pos - chunkOrigin);
 				mmTronco.SetInstanceTransform(i, xf);
 				mmCopa.SetInstanceTransform(i, xf);
 				mmCopa.SetInstanceColor(i, it.col);
 
 				var colChunk = ObtenerColBodyChunk(kv.Key);
-				var colT = new CollisionShape3D { Shape = shapeTroncoArbol, Position = it.pos + new Vector3(0, 1.55f * scY, 0), Scale = Vector3.One * it.sc };
+				var colT = new CollisionShape3D { Shape = shapeTroncoArbol, Position = it.pos + new Vector3(0, 1.55f * it.scY, 0), Scale = Vector3.One * it.scXZ };
 				colChunk.AddChild(colT);
 				CollisionShape3D colC = null;
 				if (!_esMovil && shapeCopaArbol != null)
 				{
-					colC = new CollisionShape3D { Shape = shapeCopaArbol, Position = it.pos + new Vector3(0, 4.15f * scY, 0), Scale = Vector3.One * it.sc };
+					colC = new CollisionShape3D { Shape = shapeCopaArbol, Position = it.pos + new Vector3(0, 4.15f * it.scY, 0), Scale = Vector3.One * it.scXZ };
 					colChunk.AddChild(colC);
 				}
 
@@ -2682,7 +2845,7 @@ public partial class AmbientacionMaracay : Node3D
 					MmTronco = mmTronco,
 					MmCopa = mmCopa,
 					Pos = it.pos,
-					Escala = it.sc,
+					Escala = it.scXZ,
 					ColorCopa = it.col,
 					Hp = 44.0f,
 					ColTronco = colT,
@@ -2722,19 +2885,18 @@ public partial class AmbientacionMaracay : Node3D
 			{
 				var it = lista[i];
 				Basis rot = Basis.FromEuler(new Vector3(0.0f, it.yaw, 0.0f));
-				float scY = it.sc * (0.90f + ((it.seedIdx * 23) % 22) * 0.01f);
-				Transform3D xf = new Transform3D(rot.Scaled(new Vector3(it.sc, scY, it.sc)), it.pos - chunkOrigin);
+				Transform3D xf = new Transform3D(rot.Scaled(new Vector3(it.scXZ, it.scY, it.scXZ)), it.pos - chunkOrigin);
 				mmTronco.SetInstanceTransform(i, xf);
 				mmCopa.SetInstanceTransform(i, xf);
 				mmCopa.SetInstanceColor(i, it.col);
 
 				var colChunkP = ObtenerColBodyChunk(kv.Key);
-				var colT = new CollisionShape3D { Shape = shapeTroncoPalma, Position = it.pos + new Vector3(0, 2.60f * scY, 0), Scale = Vector3.One * it.sc };
+				var colT = new CollisionShape3D { Shape = shapeTroncoPalma, Position = it.pos + new Vector3(0, 2.60f * it.scY, 0), Scale = Vector3.One * it.scXZ };
 				colChunkP.AddChild(colT);
 				CollisionShape3D colC = null;
 				if (!_esMovil && shapeCopaPalma != null)
 				{
-					colC = new CollisionShape3D { Shape = shapeCopaPalma, Position = it.pos + new Vector3(0.28f * it.sc * Mathf.Sin(it.yaw), 5.30f * scY, 0.28f * it.sc * Mathf.Cos(it.yaw)), Scale = Vector3.One * it.sc };
+					colC = new CollisionShape3D { Shape = shapeCopaPalma, Position = it.pos + new Vector3(0.28f * it.scXZ * Mathf.Sin(it.yaw), 5.30f * it.scY, 0.28f * it.scXZ * Mathf.Cos(it.yaw)), Scale = Vector3.One * it.scXZ };
 					colChunkP.AddChild(colC);
 				}
 
@@ -2745,7 +2907,7 @@ public partial class AmbientacionMaracay : Node3D
 					MmTronco = mmTronco,
 					MmCopa = mmCopa,
 					Pos = it.pos,
-					Escala = it.sc,
+					Escala = it.scXZ,
 					ColorCopa = it.col,
 					Hp = 36.0f,
 					ColTronco = colT,
@@ -2760,6 +2922,47 @@ public partial class AmbientacionMaracay : Node3D
 		foreach (var cb in colBodiesPorChunk.Values)
 		{
 			AddChild(cb);
+		}
+	}
+
+	private void EvaluarDistanciaEdificiosArbol(Vector2 pXZ, out float distMin, out Vector2 dirFuera, out bool dentroEdificio)
+	{
+		distMin = 999.0f;
+		dirFuera = Vector2.Zero;
+		dentroEdificio = false;
+		if (_mundoRef == null) return;
+
+		foreach (var ed in _mundoRef.ObtenerEdificiosCercanosEnChunks(new Vector3(pXZ.X, 0.0f, pXZ.Y), 18.0f))
+		{
+			if (ed.Footprint == null || ed.Footprint.Length < 3) continue;
+			if (pXZ.X < ed.MinX - 8.0f || pXZ.X > ed.MaxX + 8.0f || pXZ.Y < ed.MinZ - 8.0f || pXZ.Y > ed.MaxZ + 8.0f) continue;
+
+			if (EdificioInterior.PuntoEnPoligono(pXZ, ed.Footprint))
+			{
+				dentroEdificio = true;
+				distMin = 0.0f;
+				Vector2 dOut = pXZ - ed.CentroXZ;
+				dirFuera = dOut.LengthSquared() > 0.001f ? dOut.Normalized() : Vector2.Right;
+				return;
+			}
+
+			int n = ed.Footprint.Length;
+			for (int k = 0; k < n; k++)
+			{
+				Vector2 a = ed.Footprint[k];
+				Vector2 b = ed.Footprint[(k + 1) % n];
+				Vector2 ab = b - a;
+				float lenSq = ab.LengthSquared();
+				float t = lenSq < 1e-6f ? 0.0f : Mathf.Clamp((pXZ - a).Dot(ab) / lenSq, 0.0f, 1.0f);
+				Vector2 closest = a + ab * t;
+				Vector2 diff = pXZ - closest;
+				float d = diff.Length();
+				if (d < distMin)
+				{
+					distMin = d;
+					dirFuera = d > 1e-4f ? (diff / d) : (pXZ - ed.CentroXZ).Normalized();
+				}
+			}
 		}
 	}
 
@@ -3371,15 +3574,18 @@ void fragment() {
 			});
 		}
 
-		AddChild(new MultiMeshInstance3D { Name = "Postes_Tubos", Multimesh = _mmPostesTubos, MaterialOverride = matAcero, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 0.0f });
-		AddChild(new MultiMeshInstance3D { Name = "Postes_Luminarias", Multimesh = _mmPostesBrazos, MaterialOverride = _matLampPoste, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 0.0f });
+		bool esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		bool esIntPoste = esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
+		float visPostes = esMovil ? 110.0f : (esIntPoste ? 125.0f : 230.0f);
+		AddChild(new MultiMeshInstance3D { Name = "Postes_Tubos", Multimesh = _mmPostesTubos, MaterialOverride = matAcero, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPostes });
+		AddChild(new MultiMeshInstance3D { Name = "Postes_Luminarias", Multimesh = _mmPostesBrazos, MaterialOverride = _matLampPoste, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPostes });
 		_nodoPostesHalos = new MultiMeshInstance3D
 		{
 			Name = "Postes_HalosLuz",
 			Multimesh = _mmPostesHalos,
 			MaterialOverride = matHalo,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = 0.0f,
+			VisibilityRangeEnd = visPostes,
 			Visible = false
 		};
 		AddChild(_nodoPostesHalos);
@@ -3389,7 +3595,7 @@ void fragment() {
 			Multimesh = _mmPostesConos,
 			MaterialOverride = matCono,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = 0.0f,
+			VisibilityRangeEnd = visPostes,
 			Visible = false
 		};
 		AddChild(_nodoPostesConos);
@@ -3397,7 +3603,6 @@ void fragment() {
 
 		// Pool dinámico de OmniLight3D reales solo en PC con GPU dedicada (4 postes más cercanos);
 		// en Android y GPUs integradas (ej. Intel HD 4600) usamos 0 OmniLight de poste (conos/halos + luminarias emisivas = alumbrado fluido)
-		bool esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
 		int numLuces = (esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 0 : 4;
 		_poolLucesPostes = new OmniLight3D[numLuces];
 		for (int k = 0; k < _poolLucesPostes.Length; k++)
@@ -3415,6 +3620,72 @@ void fragment() {
 			AddChild(luz);
 			_poolLucesPostes[k] = luz;
 		}
+	}
+
+	/// <summary>
+	/// Modula en GPU la amplitud y velocidad del viento sobre todo el follaje y palmeras de Maracay (0 draw calls extra).
+	/// </summary>
+	public void ActualizarVientoFollaje(float intensidadViento01)
+	{
+		float f = Mathf.Clamp(intensidadViento01, 0.0f, 1.0f);
+		if (Mathf.Abs(f - _ultimoVientoFollaje) < 0.02f) return;
+		_ultimoVientoFollaje = f;
+		if (_matCopaArbol != null)
+		{
+			_matCopaArbol.SetShaderParameter("viento_amp", Mathf.Lerp(0.068f, 0.48f, f));
+			_matCopaArbol.SetShaderParameter("viento_vel", Mathf.Lerp(1.50f, 5.80f, f));
+		}
+		if (_matCopaPalma != null)
+		{
+			_matCopaPalma.SetShaderParameter("viento_amp", Mathf.Lerp(0.125f, 0.68f, f));
+			_matCopaPalma.SetShaderParameter("viento_vel", Mathf.Lerp(1.35f, 6.20f, f));
+		}
+	}
+
+	/// <summary>
+	/// Busca un poste o árbol intacto cercano para atraer descargas eléctricas reales de la Tormenta Extrema.
+	/// </summary>
+	public bool BuscarObjetivoAltoParaRayo(Vector3 centro, float radio, out Vector3 puntoAlto)
+	{
+		puntoAlto = centro;
+		float rSq = radio * radio;
+		float mejorDistSq = rSq;
+		bool encontro = false;
+
+		for (int i = 0; i < _postes.Count; i++)
+		{
+			var p = _postes[i];
+			if (p.Derribado) continue;
+			float dx = p.Pos.X - centro.X;
+			float dz = p.Pos.Z - centro.Z;
+			float dSq = dx * dx + dz * dz;
+			if (dSq < mejorDistSq)
+			{
+				mejorDistSq = dSq;
+				puntoAlto = p.Pos + Vector3.Up * 6.8f;
+				encontro = true;
+			}
+		}
+
+		if (!encontro)
+		{
+			for (int i = 0; i < _arboles.Count; i++)
+			{
+				var a = _arboles[i];
+				if (a.Destruido) continue;
+				float dx = a.Pos.X - centro.X;
+				float dz = a.Pos.Z - centro.Z;
+				float dSq = dx * dx + dz * dz;
+				if (dSq < mejorDistSq)
+				{
+					mejorDistSq = dSq;
+					puntoAlto = a.Pos + Vector3.Up * 5.2f;
+					encontro = true;
+				}
+			}
+		}
+
+		return encontro;
 	}
 
 	/// <summary>
@@ -3700,6 +3971,7 @@ void fragment() {
 			};
 			colBody.AddChild(colShape);
 
+			bool esAzul = colTipo == 0;
 			_tanquesTecho.Add(new TanqueTechoEstado
 			{
 				Indice = i,
@@ -3707,11 +3979,15 @@ void fragment() {
 				Pos = pos,
 				Escala = sc,
 				Color = col,
+				EsAzul = esAzul,
+				// ~28% de los pipotes azules de azotea esconden un Botiquín 1ros Auxilios secreto (sin ningún indicador)
+				TieneBotiquinOculto = esAzul && GD.Randf() < 0.28f,
 				Hp = 28.0f,
 				ColTanque = colShape
 			});
 		}
-		AddChild(new MultiMeshInstance3D { Name = "Techos_TanquesAgua", Multimesh = _mmTanquesTecho, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 0.0f });
+		float visTanques = _esMovil ? 105.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 125.0f : 220.0f);
+		AddChild(new MultiMeshInstance3D { Name = "Techos_TanquesAgua", Multimesh = _mmTanquesTecho, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visTanques });
 		AddChild(colBody);
 	}
 
@@ -3764,7 +4040,8 @@ void fragment() {
 				ColCaseta = colShape
 			});
 		}
-		AddChild(new MultiMeshInstance3D { Name = "Techos_CasetasAscensor", Multimesh = _mmCasetasTecho, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 0.0f });
+		float visCasetas = _esMovil ? 105.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 125.0f : 220.0f);
+		AddChild(new MultiMeshInstance3D { Name = "Techos_CasetasAscensor", Multimesh = _mmCasetasTecho, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visCasetas });
 		AddChild(colBody);
 	}
 

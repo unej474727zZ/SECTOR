@@ -65,6 +65,14 @@ public partial class AudioDestruccion : Node
 	private AudioStream _sfxAvesAmanecer;
 	private AudioStreamWav _sfxNocheGrillos;
 	private AudioStream _sfxLluviaFuerte;
+	private AudioStreamWav _sfxVientoHuracan;
+	private AudioStreamWav _sfxTornado;
+	private AudioStreamWav _sfxGranizo;
+	private AudioStreamWav _sfxRayoImpacto;
+	private AudioStreamWav _sfxSwingCuchillo;
+	private AudioStreamWav _sfxSwingPalanca;
+	private AudioStreamWav _sfxImpactoCuchillo;
+	private AudioStreamWav _sfxImpactoPalancaMetal;
 
 	private struct SfxDiferido
 	{
@@ -96,6 +104,9 @@ public partial class AudioDestruccion : Node
 	private AudioStreamPlayer _canalNocheGrillos;
 	private AudioStreamPlayer _canalLluvia;
 	private AudioStreamPlayer _canalLluviaFuerte;
+	private AudioStreamPlayer _canalVientoHuracan;
+	private AudioStreamPlayer _canalTornado;
+	private AudioStreamPlayer _canalGranizo;
 	private int _canalActual = 0;
 
 	public override void _Ready()
@@ -145,6 +156,10 @@ public partial class AudioDestruccion : Node
 		_sfxArranqueMoto = GenerarArranqueMoto();
 		_sfxLluvia = CargarLoopWav("res://assets/audio/rain_light_loop.wav") ?? GenerarLluvia();
 		_sfxLluviaFuerte = CargarLoopWav("res://assets/audio/rain_heavy_loop.wav") ?? _sfxLluvia;
+		_sfxVientoHuracan = GenerarVientoHuracan();
+		_sfxTornado = GenerarRugidoTornado();
+		_sfxGranizo = GenerarGranizoLoop();
+		_sfxRayoImpacto = GenerarImpactoRayo();
 		_sfxMotorAuto = CargarLoopWav("res://assets/audio/car_engine_loop.wav");
 		_sfxMotorBus = CargarLoopWav("res://assets/audio/bus_engine_loop.wav") ?? _sfxMotorAuto;
 		_sfxCarroCalle = CargarLoopWav("res://assets/audio/car_passby_street.wav") ?? _sfxMotorAuto;
@@ -173,6 +188,10 @@ public partial class AudioDestruccion : Node
 		_sfxChapoteoPie = GenerarChapoteoPie();
 		_sfxChoqueVehiculo = CargarAudio("res://assets/audio/car_crash_heavy.wav") ?? GenerarChoqueVehiculo();
 		_sfxReventonCaucho = GenerarReventonCaucho();
+		_sfxSwingCuchillo = GenerarSwingMelee(esPalanca: false);
+		_sfxSwingPalanca = GenerarSwingMelee(esPalanca: true);
+		_sfxImpactoCuchillo = GenerarImpactoMelee(esPalancaMetal: false);
+		_sfxImpactoPalancaMetal = GenerarImpactoMelee(esPalancaMetal: true);
 
 		_canales = new AudioStreamPlayer[24];
 		for (int i = 0; i < _canales.Length; i++)
@@ -275,6 +294,30 @@ public partial class AudioDestruccion : Node
 		};
 		AddChild(_canalLluviaFuerte);
 
+		_canalVientoHuracan = new AudioStreamPlayer
+		{
+			Name = "CanalVientoHuracan",
+			Stream = _sfxVientoHuracan,
+			VolumeDb = -28.0f
+		};
+		AddChild(_canalVientoHuracan);
+
+		_canalTornado = new AudioStreamPlayer
+		{
+			Name = "CanalTornadoEF4",
+			Stream = _sfxTornado,
+			VolumeDb = -28.0f
+		};
+		AddChild(_canalTornado);
+
+		_canalGranizo = new AudioStreamPlayer
+		{
+			Name = "CanalGranizoExtremo",
+			Stream = _sfxGranizo,
+			VolumeDb = -28.0f
+		};
+		AddChild(_canalGranizo);
+
 		_canalMotorAuto = new AudioStreamPlayer
 		{
 			Name = "CanalMotorAuto",
@@ -375,25 +418,49 @@ public partial class AudioDestruccion : Node
 		float vol = Mathf.Lerp(-7.0f, 1.5f, d);
 		Reproducir(_sfxExplosionColosal, vol, 1.0f, desdeSeg);
 	}
+	private ulong _ultimoGritoPanicoMs = 0;
+
 	public void ReproducirPanicoMultitud(float escalaDist = 1.0f, Vector3? posMundo = null)
 	{
 		AudioStream clip = _sfxPanicoVariantes.Count > 0
 			? _sfxPanicoVariantes[(int)(GD.Randi() % (uint)_sfxPanicoVariantes.Count)]
 			: _sfxPanicoMultitud;
 		if (clip == null) return;
+		ulong ahoraMs = Time.GetTicksMsec();
+		if (ahoraMs - _ultimoGritoPanicoMs < 2100) return;
+		_ultimoGritoPanicoMs = ahoraMs;
 		float d = Mathf.Clamp(escalaDist, 0.0f, 1.0f);
 		if (d <= 0.05f) return;
-		// Reproducir UNA sola vez (espacializado en 3D si hay posición, sin duplicar en 2D+3D!)
+		// Reproducir UNA sola vez con volumen nítido y audible (espacializado en 3D si hay posición)
 		if (posMundo.HasValue && _canales3D != null && _canales3D.Length > 0)
 		{
-			Reproducir3D(clip, posMundo.Value, Mathf.Lerp(-16.0f, -4.5f, d), (float)GD.RandRange(0.97, 1.03), unitSize: 24.0f, maxDist: 260.0f);
+			Reproducir3D(clip, posMundo.Value, Mathf.Lerp(-9.5f, 0.5f, d), (float)GD.RandRange(0.96, 1.04), unitSize: 28.0f, maxDist: 260.0f);
 		}
 		else
 		{
-			Reproducir(clip, Mathf.Lerp(-16.0f, -5.0f, d), (float)GD.RandRange(0.97, 1.03));
+			Reproducir(clip, Mathf.Lerp(-10.0f, -0.5f, d), (float)GD.RandRange(0.96, 1.04));
 		}
 	}
 	public void ReproducirImpacto() => Reproducir(_sfxImpacto, -10.5f, (float)GD.RandRange(0.85, 1.25));
+	public void ReproducirSwingMelee(bool esPalanca, Vector3? posMundo = null)
+	{
+		var clip = esPalanca ? _sfxSwingPalanca : _sfxSwingCuchillo;
+		if (clip == null) return;
+		float d = CalcularFactorDistancia(posMundo, distMax: 35.0f, distRef: 6.0f);
+		if (d <= 0.01f) return;
+		Reproducir(clip, Mathf.Lerp(-24.0f, esPalanca ? -3.8f : -5.2f, d), (float)GD.RandRange(0.92, 1.10));
+	}
+	public void ReproducirImpactoMelee(bool esPalanca, bool esMetal, Vector3? posMundo = null)
+	{
+		var clip = (esPalanca || esMetal) ? _sfxImpactoPalancaMetal : _sfxImpactoCuchillo;
+		if (clip == null) return;
+		float d = CalcularFactorDistancia(posMundo, distMax: 45.0f, distRef: 8.0f);
+		if (d <= 0.01f) return;
+		float pitch = esPalanca
+			? (esMetal ? (float)GD.RandRange(0.94, 1.08) : (float)GD.RandRange(0.70, 0.84))
+			: (esMetal ? (float)GD.RandRange(1.38, 1.62) : (float)GD.RandRange(0.92, 1.12));
+		Reproducir(clip, Mathf.Lerp(-24.0f, esPalanca ? -2.2f : -4.2f, d), pitch);
+	}
 	public void ReproducirDerrumbe(float escalaDist = 1.0f)
 	{
 		float d = Mathf.Clamp(escalaDist, 0.0f, 1.0f);
@@ -603,6 +670,65 @@ public partial class AudioDestruccion : Node
 		float inten = Mathf.Clamp(intensidad, 0.35f, 1.0f);
 		float vol = Mathf.Lerp(-11.0f, -2.2f, inten);
 		EncolarDiferido(retrasoSeg, clip, vol, (float)GD.RandRange(0.92, 1.06));
+	}
+
+	public void ReproducirImpactoRayo(float distMetros)
+	{
+		float factorDist = Mathf.Clamp(1.0f - distMetros / 135.0f, 0.18f, 1.0f);
+		if (_sfxRayoImpacto != null)
+		{
+			float volCrack = Mathf.Lerp(-16.0f, -1.5f, factorDist);
+			Reproducir(_sfxRayoImpacto, volCrack, (float)GD.RandRange(0.88, 1.14));
+		}
+		float retraso = Mathf.Clamp(distMetros / 340.0f, 0.06f, 0.72f);
+		ReproducirTrueno(Mathf.Clamp(0.48f + factorDist * 0.52f, 0.48f, 1.0f), retraso);
+	}
+
+	public void ActualizarAudioClimaExtremo(float viento01, float granizo01, float tornadoCercania01)
+	{
+		float v = Mathf.Clamp(viento01, 0.0f, 1.0f);
+		if (_canalVientoHuracan != null && _sfxVientoHuracan != null)
+		{
+			if (v <= 0.06f)
+			{
+				if (_canalVientoHuracan.Playing) _canalVientoHuracan.Stop();
+			}
+			else
+			{
+				if (!_canalVientoHuracan.Playing) _canalVientoHuracan.Play();
+				_canalVientoHuracan.VolumeDb = Mathf.Lerp(-26.0f, -5.5f, v);
+				_canalVientoHuracan.PitchScale = Mathf.Lerp(0.82f, 1.24f, v);
+			}
+		}
+
+		float g = Mathf.Clamp(granizo01, 0.0f, 1.0f);
+		if (_canalGranizo != null && _sfxGranizo != null)
+		{
+			if (g <= 0.05f)
+			{
+				if (_canalGranizo.Playing) _canalGranizo.Stop();
+			}
+			else
+			{
+				if (!_canalGranizo.Playing) _canalGranizo.Play();
+				_canalGranizo.VolumeDb = Mathf.Lerp(-24.0f, -7.0f, g);
+			}
+		}
+
+		float t = Mathf.Clamp(tornadoCercania01, 0.0f, 1.0f);
+		if (_canalTornado != null && _sfxTornado != null)
+		{
+			if (t <= 0.04f)
+			{
+				if (_canalTornado.Playing) _canalTornado.Stop();
+			}
+			else
+			{
+				if (!_canalTornado.Playing) _canalTornado.Play();
+				_canalTornado.VolumeDb = Mathf.Lerp(-24.0f, -2.5f, t);
+				_canalTornado.PitchScale = Mathf.Lerp(0.86f, 1.16f, t);
+			}
+		}
 	}
 
 	public void ActualizarAudioTraficoCalle3D(
@@ -1365,6 +1491,106 @@ public partial class AudioDestruccion : Node
 		return wav;
 	}
 
+	private static AudioStreamWav GenerarVientoHuracan()
+	{
+		int n = SampleRate * 3;
+		float[] s = new float[n];
+		var rng = new Random(9191);
+		float lp1 = 0.0f;
+		float lp2 = 0.0f;
+		float faseAullido = 0.0f;
+		for (int i = 0; i < n; i++)
+		{
+			float t = i / (float)SampleRate;
+			float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+			lp1 = lp1 * 0.94f + noise * 0.06f;
+			lp2 = lp2 * 0.82f + (noise - lp1) * 0.18f;
+			float mod = 0.65f + 0.35f * MathF.Sin(2.0f * MathF.PI * t / 3.0f);
+			float freq = 185.0f + 75.0f * MathF.Sin(2.0f * MathF.PI * t / 3.0f);
+			faseAullido += 2.0f * MathF.PI * freq / SampleRate;
+			float aullido = MathF.Sin(faseAullido) * 0.14f * mod;
+			s[i] = MathF.Tanh((lp1 * 2.6f + lp2 * 1.15f + aullido) * mod * 0.85f);
+		}
+		var wav = CrearWav(s);
+		wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+		wav.LoopBegin = 0;
+		wav.LoopEnd = n;
+		return wav;
+	}
+
+	private static AudioStreamWav GenerarRugidoTornado()
+	{
+		int n = SampleRate * 3;
+		float[] s = new float[n];
+		var rng = new Random(9292);
+		float lp = 0.0f;
+		float sub = 0.0f;
+		for (int i = 0; i < n; i++)
+		{
+			float t = i / (float)SampleRate;
+			float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+			lp = lp * 0.965f + noise * 0.035f;
+			sub = sub * 0.985f + lp * 0.015f;
+			float pulso = 0.82f + 0.18f * MathF.Sin(2.0f * MathF.PI * 2.0f * t / 3.0f);
+			float tren = MathF.Sin(2.0f * MathF.PI * 52.0f * t) * 0.24f + MathF.Sin(2.0f * MathF.PI * 84.0f * t) * 0.14f;
+			s[i] = MathF.Tanh((sub * 5.8f + lp * 2.2f + tren) * pulso * 0.88f);
+		}
+		var wav = CrearWav(s);
+		wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+		wav.LoopBegin = 0;
+		wav.LoopEnd = n;
+		return wav;
+	}
+
+	private static AudioStreamWav GenerarGranizoLoop()
+	{
+		int n = SampleRate * 2;
+		float[] s = new float[n];
+		var rng = new Random(9393);
+		// Sembrar 95 impactos rápidos de piedras de granizo cristalinas
+		for (int g = 0; g < 95; g++)
+		{
+			int ini = rng.Next(0, n - 400);
+			float amp = 0.28f + (float)rng.NextDouble() * 0.42f;
+			float freq = 1400.0f + (float)rng.NextDouble() * 2400.0f;
+			for (int k = 0; k < 340 && ini + k < n; k++)
+			{
+				float tk = k / (float)SampleRate;
+				float env = MathF.Exp(-tk * 125.0f);
+				float click = ((float)(rng.NextDouble() * 2.0 - 1.0) * 0.55f + MathF.Sin(2.0f * MathF.PI * freq * tk) * 0.45f) * env * amp;
+				s[ini + k] += click;
+			}
+		}
+		for (int i = 0; i < n; i++) s[i] = MathF.Tanh(s[i] * 0.92f);
+		var wav = CrearWav(s);
+		wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+		wav.LoopBegin = 0;
+		wav.LoopEnd = n;
+		return wav;
+	}
+
+	private static AudioStreamWav GenerarImpactoRayo()
+	{
+		int n = (int)(SampleRate * 0.95f);
+		float[] s = new float[n];
+		var rng = new Random(9494);
+		float lp = 0.0f;
+		float prev = 0.0f;
+		for (int i = 0; i < n; i++)
+		{
+			float t = i / (float)SampleRate;
+			float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+			float hp = noise - prev * 0.82f;
+			prev = noise;
+			lp = lp * 0.94f + noise * 0.06f;
+			float crack = hp * MathF.Exp(-t * 28.0f) * 1.45f;
+			float zap = MathF.Sin(2.0f * MathF.PI * (920.0f - t * 650.0f) * t) * MathF.Exp(-t * 22.0f) * 0.55f;
+			float boom = lp * 3.2f * MathF.Exp(-t * 3.4f);
+			s[i] = MathF.Tanh((crack + zap + boom) * 0.95f);
+		}
+		return CrearWav(s);
+	}
+
 	private static AudioStreamWav GenerarVidrioRoto()
 	{
 		int n = (int)(SampleRate * 0.38f);
@@ -1697,5 +1923,71 @@ public partial class AudioDestruccion : Node
 		wav.LoopBegin = 0;
 		wav.LoopEnd = n - fade;
 		return wav;
+	}
+
+	private static AudioStreamWav GenerarSwingMelee(bool esPalanca)
+	{
+		float dur = esPalanca ? 0.28f : 0.17f;
+		int n = (int)(SampleRate * dur);
+		float[] s = new float[n];
+		var rng = new Random(esPalanca ? 77311 : 77309);
+		float lp = 0.0f;
+		float bp = 0.0f;
+		for (int i = 0; i < n; i++)
+		{
+			float u = i / (float)n;
+			float env = MathF.Sin(MathF.PI * MathF.Pow(u, 0.65f));
+			float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+			float cutoff = esPalanca
+				? (0.045f + 0.14f * MathF.Sin(MathF.PI * u))
+				: (0.14f + 0.34f * MathF.Sin(MathF.PI * u));
+			lp += (noise - lp) * cutoff;
+			bp += (lp - bp) * (esPalanca ? 0.03f : 0.09f);
+			float air = lp - bp;
+			float tone = esPalanca
+				? MathF.Sin(2.0f * MathF.PI * (145.0f - 65.0f * u) * (i / (float)SampleRate)) * 0.22f
+				: MathF.Sin(2.0f * MathF.PI * (620.0f - 280.0f * u) * (i / (float)SampleRate)) * 0.12f;
+			s[i] = MathF.Tanh((air * (esPalanca ? 1.5f : 1.7f) + tone) * env);
+		}
+		return CrearWav(s);
+	}
+
+	private static AudioStreamWav GenerarImpactoMelee(bool esPalancaMetal)
+	{
+		float dur = esPalancaMetal ? 0.34f : 0.18f;
+		int n = (int)(SampleRate * dur);
+		float[] s = new float[n];
+		var rng = new Random(esPalancaMetal ? 88421 : 88419);
+		float lp = 0.0f;
+		for (int i = 0; i < n; i++)
+		{
+			float t = i / (float)SampleRate;
+			float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+			if (esPalancaMetal)
+			{
+				// Resonancia metálica inarmónica tipo crowbar (Half-Life) + golpe seco inicial
+				float hitEnv = MathF.Exp(-t * 36.0f);
+				float ringEnv = MathF.Exp(-t * 10.5f);
+				float ring = MathF.Sin(2.0f * MathF.PI * 612.0f * t) * 0.42f
+						   + MathF.Sin(2.0f * MathF.PI * 1190.0f * t) * 0.32f
+						   + MathF.Sin(2.0f * MathF.PI * 1985.0f * t) * 0.22f
+						   + MathF.Sin(2.0f * MathF.PI * 2840.0f * t) * 0.14f;
+				float thud = MathF.Sin(2.0f * MathF.PI * (135.0f - 60.0f * MathF.Min(1.0f, t * 8.0f)) * t) * hitEnv * 0.72f;
+				lp = lp * 0.65f + noise * 0.35f;
+				s[i] = MathF.Tanh((ring * ringEnv * 0.78f + thud + lp * hitEnv * 0.65f) * 1.15f);
+			}
+			else
+			{
+				// Corte afilado de cuchillo + impacto seco en carne/madera
+				float sliceEnv = MathF.Exp(-t * 28.0f);
+				float bodyEnv = MathF.Exp(-t * 22.0f);
+				lp = lp * 0.45f + noise * 0.55f;
+				float hp = noise - lp;
+				float body = MathF.Sin(2.0f * MathF.PI * (190.0f - 110.0f * MathF.Min(1.0f, t * 10.0f)) * t) * bodyEnv * 0.68f;
+				float edge = MathF.Sin(2.0f * MathF.PI * 2150.0f * t) * MathF.Exp(-t * 48.0f) * 0.24f;
+				s[i] = MathF.Tanh((body + hp * sliceEnv * 0.72f + edge) * 1.15f);
+			}
+		}
+		return CrearWav(s);
 	}
 }

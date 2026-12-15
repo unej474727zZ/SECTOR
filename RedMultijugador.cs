@@ -28,6 +28,7 @@ public partial class RedMultijugador : Node
 	public const ushort FlagEnTanque = 1 << 5;
 	public const ushort FlagSatelite = 1 << 6;
 	public const ushort FlagSentado = 1 << 7;
+	public const ushort FlagProne = 1 << 8;
 
 	public enum ModoRed
 	{
@@ -435,6 +436,10 @@ public partial class RedMultijugador : Node
 	{
 		if (Conectado()) Rpc(MethodName.RpcAccionMotosierra, origen, dir);
 	}
+	public void NotificarAtaqueMelee(Vector3 origen, Vector3 dir, bool esPalanca, int comboIdx)
+	{
+		if (Conectado()) Rpc(MethodName.RpcAccionMelee, origen, dir, esPalanca, comboIdx);
+	}
 	public void NotificarDisparoRpg(Vector3 origen, Vector3 dir)
 	{
 		if (Conectado()) Rpc(MethodName.RpcAccionRpg, origen, dir);
@@ -788,6 +793,16 @@ public partial class RedMultijugador : Node
 		rem?.EjecutarAccionDisparo();
 		if (_esHeadless || _gestor == null) return;
 		_gestor.ProcesarCorteMotosierra(origen, dir, rem != null ? rem.GetRid() : new Rid());
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
+	private void RpcAccionMelee(Vector3 origen, Vector3 dir, bool esPalanca, int comboIdx)
+	{
+		long sender = Multiplayer.GetRemoteSenderId();
+		JugadorRemoto rem = _remotos.GetValueOrDefault(sender);
+		rem?.EjecutarAccionDisparo();
+		if (_esHeadless || _gestor == null) return;
+		_gestor.ProcesarAtaqueMelee(origen, dir, rem != null ? rem.GetRid() : new Rid(), esPalanca, comboIdx);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]

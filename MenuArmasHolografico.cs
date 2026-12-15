@@ -21,7 +21,7 @@ public partial class MenuArmasHolografico : Control
 	private static readonly Color ColGlassActive = new Color(0.12f, 0.11f, 0.04f, 0.68f);
 
 	private static readonly Vector2 PanelBaseSize = new Vector2(724.0f, 418.0f);
-	private const int WeaponCount = 17;
+	private const int WeaponCount = 19;
 
 	private readonly struct WeaponSpec
 	{
@@ -60,6 +60,8 @@ public partial class MenuArmasHolografico : Control
 		new(14, "SATÉLITE",  "DESIGNADOR ORBITAL SATÉLITE",    "MODO GENERAL TÁCTICO  //  ATAQUE ORBITAL",  "ORBITAL"),
 		new(15, "M18 HUMO",  "GRANADA DE HUMO TÁCTICO M18",    "PANTALLA ESPESA 15m  //  26s COBERTURA",    "TÁCTICA"),
 		new(16, "REVÓLVER",  "REVÓLVER MAGNUM .44",            "CAL. .44 MAGNUM  //  TAMBOR 6 TIROS",       "MAGNUM"),
+		new(17, "CUCHILLO",  "CUCHILLO TÁCTICO DE COMBATE",    "ACERO FORJADO  //  COMBO RÁPIDO 3 TAJOS",   "MELEE"),
+		new(18, "PALANCA",   "PALANCA INDUSTRIAL CROWBAR",     "ACERO PESADO  //  BREACHER Y DEMOLICIÓN",   "CONTUNDENTE"),
 	};
 
 	public static void ObtenerResumenArma(int wIdx, out string corto, out string titulo, out string tag)
@@ -257,8 +259,8 @@ public partial class MenuArmasHolografico : Control
 			_slotButtons.Add(sb);
 		}
 
-		// Cerrar registrado al final para prioridad máxima si se superpone
-		_btnClose = CrearHitButton("BtnArsenalClose", new Rect2(666.0f, 4.0f, 52.0f, 28.0f), () => EstablecerAbierto(false));
+		// Cerrar en esquina superior IZQUIERDA (alejado de BINOC/CLIMA/FIGHT/ARMAS en móvil y con prioridad máxima)
+		_btnClose = CrearHitButton("BtnArsenalClose", new Rect2(6.0f, 2.0f, 84.0f, 28.0f), () => EstablecerAbierto(false));
 	}
 
 	private Button CrearHitButton(string bname, Rect2 rect, Action alPulsar)
@@ -298,20 +300,22 @@ public partial class MenuArmasHolografico : Control
 	private static Rect2 ObtenerRectSlot(int idx)
 	{
 		const float slotH = 82.0f;
-		if (idx < 9)
+		if (idx < 10)
 		{
-			const float slotW = 75.0f;
-			const float gap = 4.5f;
-			float totalW = 9.0f * slotW + 8.0f * gap;
+			// Fila 1: 10 slots (0..9) -> ancho total = 10*67.5 + 9*4.0 = 711 px
+			const float slotW = 67.5f;
+			const float gap = 4.0f;
+			float totalW = 10.0f * slotW + 9.0f * gap;
 			float startX = (PanelBaseSize.X - totalW) * 0.5f;
 			return new Rect2(startX + idx * (slotW + gap), 242.0f, slotW, slotH);
 		}
 		else
 		{
-			const float slotW = 84.0f;
-			const float gap = 5.0f;
-			int col = idx - 9;
-			float totalW = 8.0f * slotW + 7.0f * gap;
+			// Fila 2: 9 slots (10..18) -> ancho total = 9*75.0 + 8*4.5 = 711 px
+			const float slotW = 75.0f;
+			const float gap = 4.5f;
+			int col = idx - 10;
+			float totalW = 9.0f * slotW + 8.0f * gap;
 			float startX = (PanelBaseSize.X - totalW) * 0.5f;
 			return new Rect2(startX + col * (slotW + gap), 330.0f, slotW, slotH);
 		}
@@ -430,10 +434,10 @@ public partial class MenuArmasHolografico : Control
 		Vector2 visualSz = PanelBaseSize * _panelScale;
 		float centroCorredorX = (vp.X - visualSz.X) * 0.5f;
 		float baseY = _esMovil
-			? (vp.Y - visualSz.Y) * 0.5f - 16.0f * uiScale
+			? (vp.Y - visualSz.Y) * 0.5f + 28.0f * uiScale
 			: (vp.Y - visualSz.Y) * 0.5f + 8.0f;
 		float topMin = _esMovil
-			? 52.0f * uiScale
+			? 114.0f * uiScale
 			: 64.0f;
 		float maxY = Mathf.Max(topMin, vp.Y - visualSz.Y - 18.0f * uiScale);
 		Vector2 basePos = new Vector2(centroCorredorX, Mathf.Clamp(baseY, topMin, maxY));
@@ -536,12 +540,12 @@ public partial class MenuArmasHolografico : Control
 		DibujarBrackets(_menuCanvas, outerRect, 18.0f, ColWhiteNeon, 1.8f);
 		_menuCanvas.DrawLine(new Vector2(14.0f, 32.0f), new Vector2(sz.X - 14.0f, 32.0f), new Color(0.95f, 0.98f, 1.0f, 0.22f), 1.0f);
 
-		// Encabezado superior
-		_menuCanvas.DrawString(font, new Vector2(16.0f, 21.0f), "ARSENAL HOLOGRÁFICO  //  CARRUSEL + ACCESO DIRECTO [1-16]", HorizontalAlignment.Left, -1, 11, ColWhiteNeon);
-		var closeR = new Rect2(666.0f, 4.0f, 48.0f, 24.0f);
-		_menuCanvas.DrawRect(closeR, new Color(0.18f, 0.04f, 0.06f, 0.55f), true);
-		_menuCanvas.DrawRect(closeR, ColGoldMilitary, false, 1.2f);
-		_menuCanvas.DrawString(font, new Vector2(674.0f, 20.0f), "[ X ]", HorizontalAlignment.Left, -1, 11, ColGoldMilitary);
+		// Encabezado superior: botón [ X CERRAR ] a la izquierda (libre de botones superiores del HUD móvil)
+		var closeR = new Rect2(8.0f, 3.0f, 80.0f, 25.0f);
+		_menuCanvas.DrawRect(closeR, new Color(0.58f, 0.10f, 0.12f, 0.78f), true);
+		_menuCanvas.DrawRect(closeR, ColGoldMilitary, false, 1.4f);
+		_menuCanvas.DrawString(font, new Vector2(16.0f, 20.0f), "[ X ] CERRAR", HorizontalAlignment.Left, -1, 10, ColWhiteBright);
+		_menuCanvas.DrawString(font, new Vector2(98.0f, 21.0f), "ARSENAL HOLOGRÁFICO  //  CARRUSEL + ACCESO DIRECTO [1-19]", HorizontalAlignment.Left, -1, 11, ColWhiteNeon);
 
 		// 2. Flechas laterales del Carrusel (◄ y ►)
 		DibujarFlechaCarrusel(_menuCanvas, new Rect2(8.0f, 62.0f, 44.0f, 140.0f), true);
@@ -640,10 +644,12 @@ public partial class MenuArmasHolografico : Control
 		Vector2 iconC = rect.Position + new Vector2(rect.Size.X * 0.5f, 34.0f);
 		Color silCol = (isActive || isHover) ? ColWhiteBright : new Color(0.88f, 0.91f, 0.96f, 0.95f);
 		Color accCol = (isActive || isHover) ? ColGoldMilitary : new Color(0.95f, 0.80f, 0.25f, 0.78f);
-		DibujarSiluetaArma(canvas, wIdx, iconC, 0.54f, silCol, accCol);
+		float iconSc = rect.Size.X < 70.0f ? 0.49f : 0.54f;
+		DibujarSiluetaArma(canvas, wIdx, iconC, iconSc, silCol, accCol);
 
-		canvas.DrawString(font, rect.Position + new Vector2(5.0f, rect.Size.Y - 17.0f), spec.Short, HorizontalAlignment.Left, -1, 10, (isActive || isHover) ? ColGoldMilitary : ColWhiteBright);
-		canvas.DrawString(font, rect.Position + new Vector2(5.0f, rect.Size.Y - 4.0f), ObtenerMunicionCorta(wIdx), HorizontalAlignment.Left, -1, 9, ColSilver);
+		int shortFs = rect.Size.X < 70.0f ? 9 : 10;
+		canvas.DrawString(font, rect.Position + new Vector2(4.0f, rect.Size.Y - 17.0f), spec.Short, HorizontalAlignment.Left, -1, shortFs, (isActive || isHover) ? ColGoldMilitary : ColWhiteBright);
+		canvas.DrawString(font, rect.Position + new Vector2(4.0f, rect.Size.Y - 4.0f), ObtenerMunicionCorta(wIdx), HorizontalAlignment.Left, -1, 8, ColSilver);
 	}
 
 	private string ObtenerMunicionCorta(int wIdx)
@@ -668,6 +674,9 @@ public partial class MenuArmasHolografico : Control
 			13 => "AT-HEAT",
 			14 => "ORBITAL",
 			15 => "HUMO ∞",
+			16 => ".44 MAG",
+			17 => "FILO",
+			18 => "IMPACTO",
 			_ => "LISTA"
 		};
 	}
@@ -695,6 +704,9 @@ public partial class MenuArmasHolografico : Control
 			13 => "GRANADA AT RKG-3   |   PERFORA BLINDAJE",
 			14 => "ENLACE ORBITAL   |   TOCA PANTALLA PARA ABRIR VISTA",
 			15 => "HUMO ESPESO 15m   |   OCULTA VISIÓN IA (26s)",
+			16 => "TAMBOR 6 TIROS .44 MAGNUM   |   ALTO PODER DE PARADA",
+			17 => "CUCHILLO TÁCTICO   |   3 TAJOS RÁPIDOS · SIGILOSO",
+			18 => "PALANCA DE ACERO   |   ROMPE PUERTAS, VIDRIOS Y VEHÍCULOS",
 			_ => "ESTADO: OPERATIVA"
 		};
 	}
@@ -854,6 +866,39 @@ public partial class MenuArmasHolografico : Control
 				canvas.DrawLine(c + new Vector2(-14, -9) * sc, c + new Vector2(-21, -14) * sc, colAccent, w * 1.5f);
 				canvas.DrawLine(c + new Vector2(-14, 1) * sc, c + new Vector2(-26, 17) * sc, colMain, w * 2.6f);
 				canvas.DrawRect(new Rect2(c + new Vector2(-7, 3) * sc, new Vector2(9, 6) * sc), colMain, false, w);
+				break;
+
+			case 17: // Cuchillo Táctico Bowie (empuñadura remachada, guarda y hoja afilada con punta curva)
+				// Empuñadura ergonómica
+				canvas.DrawRect(new Rect2(c + new Vector2(-42, -5) * sc, new Vector2(22, 10) * sc), colAccent, true);
+				canvas.DrawCircle(c + new Vector2(-36, 0) * sc, 2.0f * sc, colMain);
+				canvas.DrawCircle(c + new Vector2(-26, 0) * sc, 2.0f * sc, colMain);
+				// Guarda cruzada
+				canvas.DrawRect(new Rect2(c + new Vector2(-20, -12) * sc, new Vector2(5, 24) * sc), colMain, true);
+				// Hoja táctica Bowie con lomo recto y filo ascendente
+				canvas.DrawColoredPolygon(new[]
+				{
+					c + new Vector2(-15, -6) * sc,
+					c + new Vector2(36, -6) * sc,
+					c + new Vector2(48, -2) * sc,
+					c + new Vector2(30, 7) * sc,
+					c + new Vector2(-15, 7) * sc
+				}, colMain);
+				// Acanaladura (fuller) de la hoja
+				canvas.DrawLine(c + new Vector2(-10, -2) * sc, c + new Vector2(28, -2) * sc, colAccent, w * 1.2f);
+				break;
+
+			case 18: // Palanca Industrial Crowbar (barra hexagonal con gancho curvo y uña plana)
+				// Cuerpo central de la barra
+				canvas.DrawLine(c + new Vector2(-30, 6) * sc, c + new Vector2(26, -6) * sc, colAccent, w * 3.0f);
+				// Extremo izquierdo: cincel/pata inclinada
+				canvas.DrawLine(c + new Vector2(-30, 6) * sc, c + new Vector2(-46, 14) * sc, colMain, w * 2.6f);
+				// Extremo derecho: cuello y gancho curvo clásico en U
+				canvas.DrawLine(c + new Vector2(26, -6) * sc, c + new Vector2(36, -15) * sc, colAccent, w * 2.6f);
+				canvas.DrawLine(c + new Vector2(36, -15) * sc, c + new Vector2(44, -10) * sc, colMain, w * 2.4f);
+				canvas.DrawLine(c + new Vector2(44, -10) * sc, c + new Vector2(40, 2) * sc, colMain, w * 2.0f);
+				// Ranura de la uña extractora
+				canvas.DrawLine(c + new Vector2(37, -11) * sc, c + new Vector2(35, -3) * sc, colAccent, w * 1.1f);
 				break;
 		}
 	}

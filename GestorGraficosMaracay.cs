@@ -65,8 +65,11 @@ public sealed class GestorGraficosMaracay
 		int defecto = EsForwardPlus ? 3 : (EsMovil ? 0 : (EsGpuDedicada ? 2 : 1));
 		NivelActual = CargarNivelGuardado(defecto);
 
+		Engine.PhysicsTicksPerSecond = EsMovil ? 36 : (EsGpuDedicada ? 60 : 40);
+		Engine.MaxPhysicsStepsPerFrame = 2;
+
 		TelemetriaLive.Info("GFX",
-			$"Backend={BackendActual} | GPU='{NombreGpuCorto}' | Dedicada={EsGpuDedicada} | Movil={EsMovil} | NivelInicial={EtiquetaNivel} ({NivelActual})");
+			$"Backend={BackendActual} | GPU='{NombreGpuCorto}' | Dedicada={EsGpuDedicada} | Movil={EsMovil} | NivelInicial={EtiquetaNivel} ({NivelActual}) | PhysHz={Engine.PhysicsTicksPerSecond}");
 	}
 
 	private static bool DetectarGpuDedicada(string nombre, string vendor)
@@ -163,7 +166,7 @@ public sealed class GestorGraficosMaracay
 			{
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.42f : (EsGpuDedicada ? 0.95f : 0.62f));
+				AplicarEscalaResolucion(vp, EsMovil ? 0.45f : (EsGpuDedicada ? 0.95f : 0.62f));
 			}
 			AplicarEfectosForwardPlus(env, ssao: false, ssil: false, sdfgi: false, glow: false, volFog: false, radSize: Sky.RadianceSizeEnum.Size64);
 		}
@@ -173,22 +176,22 @@ public sealed class GestorGraficosMaracay
 			if (sol != null)
 			{
 				sol.ShadowEnabled = true;
-				sol.DirectionalShadowMode = EsMovil
+				sol.DirectionalShadowMode = (EsMovil || !EsGpuDedicada)
 					? DirectionalLight3D.ShadowMode.Orthogonal
 					: DirectionalLight3D.ShadowMode.Parallel2Splits;
 				sol.DirectionalShadowSplit1 = 0.28f;
-				sol.DirectionalShadowMaxDistance = EsMovil ? 28.0f : 96.0f;
+				sol.DirectionalShadowMaxDistance = EsMovil ? 28.0f : (EsGpuDedicada ? 96.0f : 56.0f);
 				sol.DirectionalShadowFadeStart = 0.78f;
 				sol.ShadowBias = 0.05f;
 				sol.ShadowNormalBias = 0.62f;
-				sol.ShadowBlur = EsMovil ? 0.0f : (EsGpuDedicada ? 1.0f : 0.45f);
+				sol.ShadowBlur = EsMovil ? 0.0f : (EsGpuDedicada ? 1.0f : 0.25f);
 			}
 			RenderingServer.DirectionalShadowAtlasSetSize(EsMovil ? 512 : (EsGpuDedicada ? 2048 : 1024), false);
 			if (vp != null)
 			{
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.48f : (EsGpuDedicada ? 1.0f : 0.78f));
+				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 1.0f : 0.84f));
 			}
 			AplicarEfectosForwardPlus(env,
 				ssao: EsForwardPlus,
@@ -210,18 +213,18 @@ public sealed class GestorGraficosMaracay
 					? DirectionalLight3D.ShadowMode.Parallel4Splits
 					: (EsMovil ? DirectionalLight3D.ShadowMode.Orthogonal : DirectionalLight3D.ShadowMode.Parallel2Splits);
 				sol.DirectionalShadowSplit1 = 0.24f;
-				sol.DirectionalShadowMaxDistance = usarAltoDedicado ? 200.0f : (EsMovil ? 68.0f : 130.0f);
+				sol.DirectionalShadowMaxDistance = usarAltoDedicado ? 200.0f : (EsMovil ? 42.0f : 92.0f);
 				sol.DirectionalShadowFadeStart = 0.80f;
 				sol.ShadowBias = 0.05f;
 				sol.ShadowNormalBias = 0.62f;
-				sol.ShadowBlur = usarAltoDedicado ? 1.25f : (EsMovil ? 0.50f : 0.75f);
+				sol.ShadowBlur = usarAltoDedicado ? 1.25f : (EsMovil ? 0.25f : 0.50f);
 			}
-			RenderingServer.DirectionalShadowAtlasSetSize(usarAltoDedicado ? 4096 : (EsMovil ? 1024 : 2048), false);
+			RenderingServer.DirectionalShadowAtlasSetSize(usarAltoDedicado ? 4096 : (EsMovil ? 1024 : 1536), false);
 			if (vp != null)
 			{
 				vp.Msaa3D = usarAltoDedicado ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
-				vp.ScreenSpaceAA = EsMovil ? Viewport.ScreenSpaceAAEnum.Disabled : Viewport.ScreenSpaceAAEnum.Fxaa;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.70f : 1.0f);
+				vp.ScreenSpaceAA = usarAltoDedicado ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
+				AplicarEscalaResolucion(vp, EsMovil ? 0.60f : 1.0f);
 			}
 			AplicarEfectosForwardPlus(env,
 				ssao: EsForwardPlus,
@@ -278,18 +281,20 @@ public sealed class GestorGraficosMaracay
 		if (vp == null) return;
 		vp.Scaling3DScale = factor;
 
-		// En Godot 4 gl_compatibility (GLES3), Scaling3DScale se ignora y la GPU móvil rasteriza el 100% nativo (ej. 2400x1080).
-		// Usar ContentScaleMode=Viewport con ContentScaleFactor=factor reduce el framebuffer real (hasta 4x menos píxeles)
-		// manteniendo intactas las coordenadas lógicas del HUD y los botones táctiles!
-		if (EsMovil && !EsForwardPlus && vp is Window win)
+		// En Godot 4 gl_compatibility (GLES3/ANGLE), Scaling3DScale se ignora y tanto móvil como Intel HD 4600
+		// rasterizan el 100% nativo. ContentScaleMode=Viewport con ContentScaleFactor=factor reduce el framebuffer real
+		// manteniendo intactas las coordenadas lógicas del HUD, ratón y controles táctiles!
+		if ((EsMovil || !EsGpuDedicada) && !EsForwardPlus && vp is Window win)
 		{
 			Vector2I phys = DisplayServer.WindowGetSize();
 			if (phys.X > 320 && phys.Y > 240)
 			{
-				float f = Mathf.Clamp(factor, 0.45f, 1.0f);
-				// No bajar por debajo de 480px en el eje corto para mantener texto y miras legibles
+				float minScale = EsMovil ? 0.45f : 0.58f;
+				float f = Mathf.Clamp(factor, minScale, 1.0f);
+				// Piso mínimo en el eje corto para mantener texto y miras siempre nítidos
+				int minCorto = EsMovil ? 460 : 480;
 				int ejeCorto = Math.Min(phys.X, phys.Y);
-				if (ejeCorto * f < 480.0f && ejeCorto > 480) f = 480.0f / ejeCorto;
+				if (ejeCorto * f < minCorto && ejeCorto > minCorto) f = minCorto / (float)ejeCorto;
 
 				if (f < 0.99f)
 				{
@@ -300,7 +305,7 @@ public sealed class GestorGraficosMaracay
 					win.ContentScaleStretch = Window.ContentScaleStretchEnum.Fractional;
 					win.ContentScaleSize = new Vector2I(w, h);
 					win.ContentScaleFactor = f;
-					TelemetriaLive.Info("GFX", $"Framebuffer móvil escalado a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
+					TelemetriaLive.Info("GFX", $"Framebuffer {(EsMovil ? "móvil" : "GPU integrada")} escalado a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
 				}
 				else
 				{

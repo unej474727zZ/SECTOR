@@ -11,6 +11,7 @@ public partial class EdificioDestructible : Node3D
 {
 	public Mundo.EdificioRegistro Registro { get; private set; }
 	public bool Colapsado { get; private set; } = false;
+	public bool TieneColapsosPendientes => _colaColapso.Count > 0;
 
 	private readonly List<PiezaEstructural> _piezas = new();
 	private float[] _capacidadInicialPorPiso;

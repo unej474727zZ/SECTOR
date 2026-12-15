@@ -251,6 +251,7 @@ public partial class JugadorRemoto : CharacterBody3D
 			bool enVeh = (_flags & (RedMultijugador.FlagEnTanque | RedMultijugador.FlagEnMoto)) != 0;
 			bool sat = (_flags & RedMultijugador.FlagSatelite) != 0;
 			bool sentado = (_flags & RedMultijugador.FlagSentado) != 0;
+			bool prone = (_flags & RedMultijugador.FlagProne) != 0;
 			_rig.Visible = !enVeh;
 			if (!enVeh)
 			{
@@ -259,6 +260,7 @@ public partial class JugadorRemoto : CharacterBody3D
 				{
 					_rig.EstablecerLodDistancia(cam.GlobalPosition.DistanceTo(GlobalPosition));
 				}
+				_rig.EstablecerProne(prone);
 				_rig.EstablecerSentado(sentado, _timerHablando > 0.0f);
 				_rig.ActualizarMovimiento(_targetVelLocal, enSuelo, false, sat, _targetPitch, EstaMuerto);
 			}

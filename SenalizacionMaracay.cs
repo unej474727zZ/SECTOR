@@ -203,6 +203,7 @@ public partial class SenalizacionMaracay : Node3D
 						var nodoPoste = new Node3D { Position = posPoste };
 
 						bool esMovilSenal = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+						bool esIntSenal = esMovilSenal || GestorGraficosMaracay.EsGpuIntegradaActual;
 						nodoPoste.AddChild(new MeshInstance3D
 						{
 							Name = "TuboPoste",
@@ -210,7 +211,7 @@ public partial class SenalizacionMaracay : Node3D
 							Position = new Vector3(0, 1.55f, 0),
 							MaterialOverride = matPoste,
 							CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-							VisibilityRangeEnd = esMovilSenal ? 44.0f : 165.0f
+							VisibilityRangeEnd = esMovilSenal ? 44.0f : (esIntSenal ? 95.0f : 165.0f)
 						});
 						var lblPoste = new Label3D
 						{

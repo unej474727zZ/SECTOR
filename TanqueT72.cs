@@ -123,6 +123,10 @@ public partial class TanqueT72 : CharacterBody3D
 	private float _cooldownMg = 0.0f;
 	private float _acumEmbestida = 0.0f;
 	private float _acumPolvo = 0.0f;
+	private Vector3 _ultimaPosOrugaIzq;
+	private Vector3 _ultimaPosOrugaDer;
+	private bool _huellasInicializadas = false;
+	private Godot.Collections.Array<Rid> _exclHuellas;
 
 	public void RecolectarProyectilesAmenaza(List<GestorDestruccion.ProyectilAmenaza> destino)
 	{
@@ -972,7 +976,78 @@ void fragment() {
 			}
 		}
 
+		if (!Destruido && IsOnFloor())
+		{
+			ActualizarHuellasOrugas();
+		}
+
 		ActualizarProyectiles(dt);
+	}
+
+	private void ActualizarHuellasOrugas()
+	{
+		if (_gestor == null) return;
+		Vector3 posIzq = GlobalTransform * new Vector3(-1.32f, 0.0f, 0.10f);
+		Vector3 posDer = GlobalTransform * new Vector3(1.32f, 0.0f, 0.10f);
+		if (!_huellasInicializadas)
+		{
+			_ultimaPosOrugaIzq = posIzq;
+			_ultimaPosOrugaDer = posDer;
+			_huellasInicializadas = true;
+			return;
+		}
+
+		var space = GetWorld3D()?.DirectSpaceState;
+		if (space == null) return;
+		_exclHuellas ??= new Godot.Collections.Array<Rid> { GetRid() };
+		float humedad = _mundo?.Clima?.HumedadSuperficie ?? 0.0f;
+
+		ProcesarHuellaOrugaIndividual(space, posIzq, ref _ultimaPosOrugaIzq, humedad);
+		ProcesarHuellaOrugaIndividual(space, posDer, ref _ultimaPosOrugaDer, humedad);
+	}
+
+	private void ProcesarHuellaOrugaIndividual(PhysicsDirectSpaceState3D space, Vector3 posActual, ref Vector3 ultimaPos, float humedad)
+	{
+		Vector3 delta = posActual - ultimaPos;
+		float dSq = delta.LengthSquared();
+		if (dSq > 25.0f)
+		{
+			ultimaPos = posActual;
+			return;
+		}
+		if (dSq < 0.70f * 0.70f) return;
+
+		var q = PhysicsRayQueryParameters3D.Create(posActual + Vector3.Up * 0.65f, posActual - Vector3.Up * 0.90f);
+		q.CollisionMask = uint.MaxValue;
+		q.Exclude = _exclHuellas;
+		var hit = space.IntersectRay(q);
+		if (hit.Count > 0)
+		{
+			Vector3 hitPos = hit["position"].AsVector3();
+			Vector3 hitNormal = hit["normal"].AsVector3();
+			if (hitNormal.Y >= 0.65f)
+			{
+				Color tinte = new Color(0.14f, 0.14f, 0.15f, 0.70f);
+				if (_mundo?.Ambientacion != null)
+				{
+					var sup = _mundo.Ambientacion.EvaluarSuperficieEn(hitPos, humedad);
+					if (sup.Tipo == AmbientacionMaracay.TipoSuperficiePeligro.Lodo)
+					{
+						tinte = new Color(0.24f, 0.15f, 0.08f, 0.86f);
+					}
+					else if (humedad > 0.25f)
+					{
+						tinte = new Color(0.07f, 0.07f, 0.08f, 0.80f);
+					}
+				}
+				else if (humedad > 0.25f)
+				{
+					tinte = new Color(0.07f, 0.07f, 0.08f, 0.80f);
+				}
+				_gestor.RegistrarHuellaOrugaTanque(hitPos, hitNormal, delta, tinte);
+			}
+		}
+		ultimaPos = posActual;
 	}
 
 	public void AlternarEscotilla()
@@ -1007,6 +1082,7 @@ void fragment() {
 		GlobalPosition = nuevaPos;
 		Rotation = new Vector3(0.0f, yawRad, 0.0f);
 		Velocity = Vector3.Zero;
+		_huellasInicializadas = false;
 	}
 
 	/// <summary>

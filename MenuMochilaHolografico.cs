@@ -30,10 +30,10 @@ public partial class MenuMochilaHolografico : Control
 
 	private static readonly Color ColGold = new Color(1.00f, 0.88f, 0.18f, 0.98f);
 	private static readonly Color ColCyan = new Color(0.38f, 0.92f, 1.00f, 0.95f);
-	private static readonly Color ColGlassBg = new Color(0.02f, 0.03f, 0.06f, 0.52f);
-	private static readonly Color ColCardBg = new Color(0.05f, 0.08f, 0.13f, 0.72f);
-	private static readonly Color ColCardEmpty = new Color(0.03f, 0.05f, 0.09f, 0.45f);
-	private static readonly Vector2 PanelBaseSize = new Vector2(620.0f, 336.0f);
+	private static readonly Color ColGlassBg = new Color(0.02f, 0.03f, 0.06f, 0.90f);
+	private static readonly Color ColCardBg = new Color(0.05f, 0.08f, 0.14f, 0.94f);
+	private static readonly Color ColCardEmpty = new Color(0.03f, 0.05f, 0.10f, 0.78f);
+	private static readonly Vector2 PanelBaseSize = new Vector2(780.0f, 448.0f);
 
 	public bool EstaAbierto { get; private set; } = false;
 
@@ -173,26 +173,26 @@ public partial class MenuMochilaHolografico : Control
 		_canvas.Draw += DibujarPanel;
 		_panel.AddChild(_canvas);
 
-		_btnCerrar = CrearBotonHit("BtnCerrarMochila", new Vector2(PanelBaseSize.X - 108.0f, 12.0f), new Vector2(96.0f, 34.0f), () =>
+		_btnCerrar = CrearBotonHit("BtnCerrarMochila", new Vector2(16.0f, 14.0f), new Vector2(138.0f, 42.0f), () =>
 		{
 			EstablecerAbierto(false);
 		});
 
-		float cardW = 136.0f;
-		float cardH = 164.0f;
-		float gap = 14.0f;
+		float cardW = 172.0f;
+		float cardH = 224.0f;
+		float gap = 16.0f;
 		float startX = (PanelBaseSize.X - (cardW * MaxSlots + gap * (MaxSlots - 1))) * 0.5f;
-		float cardY = 92.0f;
+		float cardY = 122.0f;
 
 		for (int i = 0; i < MaxSlots; i++)
 		{
 			int idx = i;
 			float x = startX + i * (cardW + gap);
-			_slotBtns[i] = CrearBotonHit($"SlotMochila_{i}", new Vector2(x, cardY), new Vector2(cardW, cardH - 34.0f), () =>
+			_slotBtns[i] = CrearBotonHit($"SlotMochila_{i}", new Vector2(x, cardY), new Vector2(cardW, cardH - 50.0f), () =>
 			{
 				_jugador?.SacarDeMochila(idx);
 			});
-			_dropBtns[i] = CrearBotonHit($"SoltarMochila_{i}", new Vector2(x + 8.0f, cardY + cardH - 30.0f), new Vector2(cardW - 16.0f, 26.0f), () =>
+			_dropBtns[i] = CrearBotonHit($"SoltarMochila_{i}", new Vector2(x + 9.0f, cardY + cardH - 44.0f), new Vector2(cardW - 18.0f, 38.0f), () =>
 			{
 				_jugador?.SoltarDesdeMochila(idx);
 			});
@@ -204,9 +204,10 @@ public partial class MenuMochilaHolografico : Control
 		Vector2 vp = GetViewportRect().Size;
 		if (vp.X < 100.0f || vp.Y < 100.0f || _panel == null) return;
 		_lastVpSize = vp;
-		float maxW = vp.X * (_esMovil ? 0.86f : 0.62f);
-		float maxH = vp.Y * (_esMovil ? 0.62f : 0.58f);
-		_panelScale = Mathf.Clamp(Mathf.Min(maxW / PanelBaseSize.X, maxH / PanelBaseSize.Y), 0.72f, 1.35f);
+		float maxW = vp.X * (_esMovil ? 0.94f : 0.84f);
+		float maxH = vp.Y * (_esMovil ? 0.84f : 0.78f);
+		float uiScale = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 1.0f, 2.0f) : 1.75f;
+		_panelScale = Mathf.Clamp(Mathf.Min(maxW / PanelBaseSize.X, maxH / PanelBaseSize.Y), 0.85f, Mathf.Min(1.85f, uiScale));
 		_panel.Scale = new Vector2(_panelScale, _panelScale);
 		Vector2 scaled = PanelBaseSize * _panelScale;
 		_panel.Position = (vp - scaled) * 0.5f + _swayOffset;
@@ -265,30 +266,30 @@ public partial class MenuMochilaHolografico : Control
 		_canvas.DrawRect(rectBg, ColGold, false, 2.2f);
 		_canvas.DrawRect(new Rect2(6, 6, PanelBaseSize.X - 12, PanelBaseSize.Y - 12), new Color(0.38f, 0.92f, 1.0f, 0.25f), false, 1.0f);
 
-		// Cabecera
-		_canvas.DrawString(font, new Vector2(18, 34), $"MOCHILA TÁCTICA  //  {items.Count}/{MaxSlots} SLOTS", HorizontalAlignment.Left, -1, 20, ColGold);
+		// Cabecera (Botón Cerrar a la izquierda para no tropezar con botones superiores derechos del HUD móvil)
+		_canvas.DrawString(font, new Vector2(170, 44), $"MOCHILA TÁCTICA  //  {items.Count}/{MaxSlots} SLOTS", HorizontalAlignment.Left, -1, 25, ColGold);
 
 		// Botón Cerrar
 		var rClose = _btnCerrar.GetRect();
-		_canvas.DrawRect(rClose, new Color(0.65f, 0.14f, 0.14f, 0.65f), true);
-		_canvas.DrawRect(rClose, new Color(1.0f, 0.45f, 0.35f, 0.90f), false, 1.5f);
-		_canvas.DrawString(font, rClose.Position + new Vector2(12, 23), _esMovil ? "CERRAR" : "CERRAR [TAB]", HorizontalAlignment.Left, -1, 12, Colors.White);
+		_canvas.DrawRect(rClose, new Color(0.68f, 0.14f, 0.14f, 0.88f), true);
+		_canvas.DrawRect(rClose, new Color(1.0f, 0.45f, 0.35f, 0.96f), false, 1.8f);
+		_canvas.DrawString(font, rClose.Position + new Vector2(14, 27), _esMovil ? "✕ CERRAR" : "CERRAR [TAB]", HorizontalAlignment.Left, -1, 16, Colors.White);
 
 		// Barra de peso (0.0 .. 8.0 kg)
 		float fracPeso = Mathf.Clamp(pesoTotal / MaxPesoKg, 0.0f, 1.0f);
 		Color colBar = fracPeso >= 0.85f ? new Color(1.0f, 0.34f, 0.22f) : (fracPeso >= 0.55f ? ColGold : ColCyan);
-		var rBarBg = new Rect2(18, 52, PanelBaseSize.X - 36, 22);
-		_canvas.DrawRect(rBarBg, new Color(0.05f, 0.07f, 0.11f, 0.85f), true);
-		_canvas.DrawRect(new Rect2(rBarBg.Position, new Vector2(rBarBg.Size.X * fracPeso, rBarBg.Size.Y)), colBar * new Color(1, 1, 1, 0.62f), true);
-		_canvas.DrawRect(rBarBg, colBar, false, 1.4f);
-		_canvas.DrawString(font, new Vector2(28, 68), $"PESO CARGADO: {pesoTotal:F1} / {MaxPesoKg:F1} KG  (MÁX. LIVIANOS ≤ 2.5 KG)", HorizontalAlignment.Left, -1, 13, Colors.White);
+		var rBarBg = new Rect2(22, 70, PanelBaseSize.X - 44, 32);
+		_canvas.DrawRect(rBarBg, new Color(0.05f, 0.07f, 0.11f, 0.92f), true);
+		_canvas.DrawRect(new Rect2(rBarBg.Position, new Vector2(rBarBg.Size.X * fracPeso, rBarBg.Size.Y)), colBar * new Color(1, 1, 1, 0.70f), true);
+		_canvas.DrawRect(rBarBg, colBar, false, 1.6f);
+		_canvas.DrawString(font, new Vector2(34, 92), $"PESO CARGADO: {pesoTotal:F1} / {MaxPesoKg:F1} KG  (MÁX. LIVIANOS ≤ 2.5 KG)", HorizontalAlignment.Left, -1, 16, Colors.White);
 
 		// 4 Tarjetas de Slots
-		float cardW = 136.0f;
-		float cardH = 164.0f;
-		float gap = 14.0f;
+		float cardW = 172.0f;
+		float cardH = 224.0f;
+		float gap = 16.0f;
 		float startX = (PanelBaseSize.X - (cardW * MaxSlots + gap * (MaxSlots - 1))) * 0.5f;
-		float cardY = 92.0f;
+		float cardY = 122.0f;
 
 		for (int i = 0; i < MaxSlots; i++)
 		{
@@ -296,39 +297,42 @@ public partial class MenuMochilaHolografico : Control
 			var rCard = new Rect2(x, cardY, cardW, cardH);
 			bool ocupado = i < items.Count;
 			_canvas.DrawRect(rCard, ocupado ? ColCardBg : ColCardEmpty, true);
-			_canvas.DrawRect(rCard, ocupado ? ColCyan : new Color(0.45f, 0.52f, 0.62f, 0.40f), false, ocupado ? 2.0f : 1.2f);
+			_canvas.DrawRect(rCard, ocupado ? ColCyan : new Color(0.45f, 0.52f, 0.62f, 0.55f), false, ocupado ? 2.2f : 1.4f);
 
-			_canvas.DrawString(font, new Vector2(x + 10, cardY + 20), $"SLOT {i + 1}", HorizontalAlignment.Left, -1, 12, ocupado ? ColGold : new Color(0.65f, 0.70f, 0.78f, 0.55f));
+			_canvas.DrawString(font, new Vector2(x + 12, cardY + 26), $"SLOT {i + 1}", HorizontalAlignment.Left, -1, 15, ocupado ? ColGold : new Color(0.70f, 0.76f, 0.84f, 0.65f));
 
 			if (ocupado)
 			{
 				var it = items[i];
 				string icono = it.Tipo == TipoCoroto.Botiquin ? "✚ CURA" : (it.SubTipoLiviano == 1 ? "🍾 VIDRIO" : (it.SubTipoLiviano == 0 ? "🧱 LADRILLO" : (it.SubTipoLiviano == 3 ? "🔧 HERRAM" : "📦 LIVIANO")));
-				_canvas.DrawString(font, new Vector2(x + 10, cardY + 46), icono, HorizontalAlignment.Left, -1, 14, ColCyan);
+				_canvas.DrawString(font, new Vector2(x + 12, cardY + 58), icono, HorizontalAlignment.Left, -1, 17, ColCyan);
 
 				string nomCorto = it.NombreDisplay.Length > 15 ? it.NombreDisplay.Substring(0, 15) : it.NombreDisplay;
-				_canvas.DrawString(font, new Vector2(x + 10, cardY + 72), nomCorto, HorizontalAlignment.Left, -1, 12, Colors.White);
-				_canvas.DrawString(font, new Vector2(x + 10, cardY + 94), $"{it.MasaKg:F1} kg", HorizontalAlignment.Left, -1, 14, ColGold);
-				_canvas.DrawString(font, new Vector2(x + 10, cardY + 116), "[CLIC: SACAR]", HorizontalAlignment.Left, -1, 11, new Color(0.75f, 0.96f, 0.80f));
+				_canvas.DrawString(font, new Vector2(x + 12, cardY + 90), nomCorto, HorizontalAlignment.Left, -1, 15, Colors.White);
+				_canvas.DrawString(font, new Vector2(x + 12, cardY + 120), $"{it.MasaKg:F1} kg", HorizontalAlignment.Left, -1, 18, ColGold);
+				bool curaDirecta = it.Tipo == TipoCoroto.Botiquin && (_jugador.RequiereEnfermeria || _jugador.Salud < _jugador.SaludMax - 1.0f);
+				string accionTxt = curaDirecta ? "[TOCA: CURAR YA]" : "[TOCA: SACAR]";
+				Color colAccion = curaDirecta ? new Color(0.28f, 1.0f, 0.56f) : new Color(0.75f, 0.96f, 0.80f);
+				_canvas.DrawString(font, new Vector2(x + 12, cardY + 150), accionTxt, HorizontalAlignment.Left, -1, 14, colAccion);
 
 				// Botón SOLTAR
 				var rDrop = _dropBtns[i].GetRect();
-				_canvas.DrawRect(rDrop, new Color(0.50f, 0.18f, 0.14f, 0.65f), true);
-				_canvas.DrawRect(rDrop, new Color(1.0f, 0.48f, 0.34f, 0.85f), false, 1.2f);
-				_canvas.DrawString(font, rDrop.Position + new Vector2(30, 18), "SOLTAR", HorizontalAlignment.Left, -1, 12, Colors.White);
+				_canvas.DrawRect(rDrop, new Color(0.56f, 0.18f, 0.14f, 0.88f), true);
+				_canvas.DrawRect(rDrop, new Color(1.0f, 0.52f, 0.36f, 0.95f), false, 1.5f);
+				_canvas.DrawString(font, rDrop.Position + new Vector2(44, 25), "SOLTAR", HorizontalAlignment.Left, -1, 16, Colors.White);
 			}
 			else
 			{
-				_canvas.DrawString(font, new Vector2(x + 36, cardY + 86), "VACÍO", HorizontalAlignment.Left, -1, 14, new Color(0.60f, 0.65f, 0.72f, 0.42f));
+				_canvas.DrawString(font, new Vector2(x + 48, cardY + 118), "VACÍO", HorizontalAlignment.Left, -1, 18, new Color(0.65f, 0.72f, 0.80f, 0.52f));
 			}
 		}
 
 		// Nota de física en el pie
-		_canvas.DrawString(font, new Vector2(18, PanelBaseSize.Y - 46),
+		_canvas.DrawString(font, new Vector2(22, PanelBaseSize.Y - 58),
 			"• [E] Agarrar en mano   |   [Mantener E] Guardar liviano en mochila   |   [Izq] Lanzar   |   [Der] Soltar suave",
-			HorizontalAlignment.Left, -1, 12, new Color(0.88f, 0.94f, 1.0f, 0.90f));
-		_canvas.DrawString(font, new Vector2(18, PanelBaseSize.Y - 22),
+			HorizontalAlignment.Left, -1, 14, new Color(0.92f, 0.96f, 1.0f, 0.94f));
+		_canvas.DrawString(font, new Vector2(22, PanelBaseSize.Y - 28),
 			"• Bombonas de gas (18 kg), sillas, TV y cajas pesadas NO caben en mochila: solo agarre a 2 manos.",
-			HorizontalAlignment.Left, -1, 12, new Color(1.0f, 0.78f, 0.36f, 0.92f));
+			HorizontalAlignment.Left, -1, 14, new Color(1.0f, 0.82f, 0.40f, 0.96f));
 	}
 }

@@ -254,10 +254,131 @@ public partial class CorotoReactivo : RigidBody3D
 		ApplyImpulse(impulso, offset);
 	}
 
-	public bool RecibirImpacto(float dano, Vector3 puntoImpacto, Vector3 direccion, GestorDestruccion gestor, bool esExplosion = false)
+	private bool ProcesarImpactoMelee(bool esCuchillo, bool esPalanca, Vector3 puntoImpacto, Vector3 direccion)
+	{
+		Vector3 dirNorm = direccion.LengthSquared() > 0.001f ? direccion.Normalized() : Vector3.Forward;
+		float empuje = 0.0f;
+
+		switch (Tipo)
+		{
+			case TipoCoroto.BombonaGas:
+				// Acero grueso de bombona: cuchillo o palanca solo la golpean/empujan sin perforar ni detonar gas
+				_gestor?.CrearPuffVfx(puntoImpacto, -dirNorm * 1.4f + Vector3.Up * 0.8f, 0.10f, 0.34f, 0.18f, new Color(1.0f, 0.86f, 0.34f, 0.90f), true);
+				empuje = esPalanca ? 6.2f : 2.6f;
+				break;
+
+			case TipoCoroto.Cocina:
+				// Acero/esmalte de cocina: jamás detona gas por golpe frío; cuchillo solo raya, palanca abolla/desarma mecánicamente
+				_gestor?.CrearPuffVfx(puntoImpacto, -dirNorm * 1.3f + Vector3.Up * 0.7f, 0.10f, 0.36f, 0.18f, new Color(1.0f, 0.84f, 0.32f, 0.88f), true);
+				if (esCuchillo)
+				{
+					empuje = 1.4f;
+				}
+				else
+				{
+					empuje = 3.8f;
+					Hp -= 11.0f;
+				}
+				break;
+
+			case TipoCoroto.SofaYCama:
+				if (esCuchillo)
+				{
+					// Un cuchillo solo rasga tapicería (deja marca de corte + pelusa), nunca hace estallar un sofá
+					_gestor?.CrearPuffVfx(puntoImpacto, -dirNorm * 0.9f + Vector3.Up * 0.5f, 0.10f, 0.40f, 0.28f, new Color(0.76f, 0.72f, 0.66f, 0.55f), false);
+					empuje = 0.9f;
+				}
+				else
+				{
+					empuje = 2.8f;
+					Hp -= 15.0f;
+				}
+				break;
+
+			case TipoCoroto.Televisor:
+				_gestor?.Audio?.ReproducirChispaElectrica(GlobalPosition);
+				_gestor?.CrearPuffVfx(puntoImpacto, Vector3.Up * 1.2f - dirNorm * 1.1f, 0.14f, 0.72f, 0.28f, new Color(0.55f, 0.88f, 1.0f, 0.94f), true);
+				_gestor?.CrearPuffVfx(GlobalPosition + Vector3.Up * 0.2f, Vector3.Up * 1.1f, 0.18f, 0.85f, 0.65f, new Color(0.18f, 0.18f, 0.20f, 0.68f), false);
+				Danado = true;
+				empuje = esPalanca ? 3.2f : 1.4f;
+				Hp -= esPalanca ? 22.0f : 8.5f;
+				break;
+
+			case TipoCoroto.Electrodomestico:
+				_gestor?.CrearPuffVfx(puntoImpacto, -dirNorm * 1.4f + Vector3.Up * 0.7f, 0.10f, 0.38f, 0.20f, new Color(1.0f, 0.86f, 0.32f, 0.90f), true);
+				if (esCuchillo)
+				{
+					empuje = 1.1f;
+				}
+				else
+				{
+					empuje = 2.4f;
+					Hp -= Mass <= 25.0f ? 14.0f : 7.5f;
+				}
+				break;
+
+			case TipoCoroto.ObjetoLiviano when SubTipoLiviano == 1:
+				_gestor?.Audio?.ReproducirVidrioRoto(GlobalPosition);
+				Hp = 0.0f;
+				empuje = 3.0f;
+				break;
+
+			case TipoCoroto.MuebleMadera:
+			case TipoCoroto.CajaComercial:
+				empuje = esPalanca ? 4.4f : 1.8f;
+				if (esCuchillo)
+				{
+					if (Tipo == TipoCoroto.CajaComercial)
+						Hp -= 14.0f;
+					else if (Mass <= 18.0f)
+						Hp -= 6.5f;
+					else
+						Hp = Mathf.Max(4.0f, Hp - 2.0f);
+				}
+				else
+				{
+					Hp -= 26.0f;
+				}
+				break;
+
+			default:
+				empuje = esPalanca ? 4.8f : 2.2f;
+				Hp -= esPalanca ? 22.0f : 5.0f;
+				break;
+		}
+
+		if (!CargadoPorJugador && empuje > 0.1f)
+		{
+			DespertarYEmpujar((dirNorm + Vector3.Up * 0.16f).Normalized() * empuje, puntoImpacto, _gestor);
+		}
+
+		if (Hp <= 0.0f)
+		{
+			DestruirCoroto(dirNorm);
+			return true;
+		}
+		return false;
+	}
+
+	public bool RecibirImpacto(float dano, Vector3 puntoImpacto, Vector3 direccion, GestorDestruccion gestor, bool esExplosion = false, bool esGolpeMano = false, bool esCuchillo = false, bool esPalanca = false)
 	{
 		if (Destruido) return false;
 		_gestor = gestor ?? _gestor;
+		// Un puño o patada humana NO perfora acero de bombona de gas ni cocina (solo las empuja físicamente)
+		if (esGolpeMano && (Tipo == TipoCoroto.BombonaGas || Tipo == TipoCoroto.Cocina))
+		{
+			Vector3 dirMano = direccion.LengthSquared() > 0.001f ? direccion.Normalized() : Vector3.Forward;
+			if (!CargadoPorJugador)
+			{
+				float empujeMano = Tipo == TipoCoroto.BombonaGas ? 5.2f : 3.0f;
+				DespertarYEmpujar((dirMano + Vector3.Up * 0.18f).Normalized() * empujeMano, puntoImpacto, _gestor);
+			}
+			return false;
+		}
+		if (esCuchillo || esPalanca)
+		{
+			return ProcesarImpactoMelee(esCuchillo, esPalanca, puntoImpacto, direccion);
+		}
 		Hp -= dano;
 
 		// Si le disparan a una bombona de gas EN EL AIRE (lanzada), ¡detona al instante!

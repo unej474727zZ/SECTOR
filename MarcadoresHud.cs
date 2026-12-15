@@ -15,7 +15,10 @@ public partial class MarcadoresHud : Control
 	private Mundo _mundo;
 	private SenalizacionMaracay _senales;
 	private double _acum = 0.0;
+	private double _tiempoTotal = 0.0;
 	private bool _esMovil = false;
+	private bool _esGpuIntegrada = false;
+	private readonly Dictionary<ulong, (double ExpiraSec, Vector3 CamPosRef, bool Visible)> _losCache = new();
 
 	public void Inicializar(Camera3D camara, Mundo mundo, SenalizacionMaracay senales)
 	{
@@ -23,6 +26,7 @@ public partial class MarcadoresHud : Control
 		_mundo = mundo;
 		_senales = senales;
 		_esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		_esGpuIntegrada = _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
 		Name = "MarcadoresHud";
 		MouseFilter = MouseFilterEnum.Ignore;
 		SetAnchorsPreset(LayoutPreset.FullRect);
@@ -38,8 +42,9 @@ public partial class MarcadoresHud : Control
 
 	public override void _Process(double delta)
 	{
+		_tiempoTotal += delta;
 		_acum += delta;
-		double intervalo = _esMovil ? 0.30 : 0.10;
+		double intervalo = _esMovil ? 0.30 : (_esGpuIntegrada ? 0.22 : 0.10);
 		if (_acum >= intervalo)
 		{
 			_acum = 0.0;
@@ -47,7 +52,8 @@ public partial class MarcadoresHud : Control
 		}
 	}
 
-	private static bool EstaFrenteYVisible(
+	private bool EstaFrenteYVisible(
+		ulong cacheKey,
 		Vector3 camPos,
 		Vector3 camFwd,
 		Vector3 puntoObjetivo,
@@ -63,8 +69,19 @@ public partial class MarcadoresHud : Control
 		Vector3 dir = diff / dist;
 		if (camFwd.Dot(dir) < minDot) return false;
 
+		if (_esGpuIntegrada && dist > 45.0f) return true;
+
 		if (space != null && dist > 6.5f)
 		{
+			if (cacheKey != 0 && _losCache.TryGetValue(cacheKey, out var cached))
+			{
+				if (_tiempoTotal <= cached.ExpiraSec && cached.CamPosRef.DistanceSquaredTo(camPos) < 6.25f)
+				{
+					return cached.Visible;
+				}
+			}
+
+			bool visible = true;
 			var q = PhysicsRayQueryParameters3D.Create(camPos + dir * 0.7f, puntoObjetivo);
 			var hit = space.IntersectRay(q);
 			if (hit.Count > 0)
@@ -73,9 +90,15 @@ public partial class MarcadoresHud : Control
 				// Aceptar si el rayo golpea la fachada del propio edificio descrito, rechazar si otro edificio bloquea la vista
 				if (hitPos.DistanceTo(puntoObjetivo) > toleranciaEdificioPropio)
 				{
-					return false;
+					visible = false;
 				}
 			}
+			if (cacheKey != 0)
+			{
+				if (_losCache.Count > 256) _losCache.Clear();
+				_losCache[cacheKey] = (_tiempoTotal + 0.35, camPos, visible);
+			}
+			return visible;
 		}
 
 		return true;
@@ -236,7 +259,8 @@ public partial class MarcadoresHud : Control
 				float tolPropio = esComplejoGrande ? 32.0f : 14.0f;
 
 				Vector3 puntoRef = lm.Posicion + Vector3.Up * 3.0f;
-				if (!EstaFrenteYVisible(camPos, camFwd, puntoRef, radioMax, minDot: 0.76f, tolPropio, space)) continue;
+				ulong lmKey = 0x100000000UL | (uint)lm.Posicion.GetHashCode();
+				if (!EstaFrenteYVisible(lmKey, camPos, camFwd, puntoRef, radioMax, minDot: 0.76f, tolPropio, space)) continue;
 
 				Vector3 posMundo = new Vector3(lm.Posicion.X, lm.Posicion.Y + (esComplejoGrande ? 8.0f : 5.5f), lm.Posicion.Z);
 				if (camActiva.IsPositionBehind(posMundo)) continue;
@@ -266,7 +290,7 @@ public partial class MarcadoresHud : Control
 				float distT = camPos.DistanceTo(t.GlobalPosition);
 				float maxDistT = t.EsHostil ? 52.0f : 24.0f;
 				if (distT < 2.5f || distT > maxDistT) continue;
-				if (!EstaFrenteYVisible(camPos, camFwd, t.GlobalPosition + Vector3.Up * 1.4f, maxDistT, minDot: 0.78f, toleranciaEdificioPropio: 7.5f, space)) continue;
+				if (!EstaFrenteYVisible(t.GetInstanceId(), camPos, camFwd, t.GlobalPosition + Vector3.Up * 1.4f, maxDistT, minDot: 0.78f, toleranciaEdificioPropio: 7.5f, space)) continue;
 
 				Vector2 sp = camActiva.UnprojectPosition(posT);
 				if (sp.X < 25 || sp.X > tamPant.X - 25 || sp.Y < 60 || sp.Y > tamPant.Y - 65) continue;
@@ -292,7 +316,7 @@ public partial class MarcadoresHud : Control
 				if (camActiva.IsPositionBehind(posM)) continue;
 				float distM = camPos.DistanceTo(m.GlobalPosition);
 				if (distM < 1.8f || distM > 22.0f) continue;
-				if (!EstaFrenteYVisible(camPos, camFwd, m.GlobalPosition + Vector3.Up * 0.9f, 22.0f, minDot: 0.78f, toleranciaEdificioPropio: 5.5f, space)) continue;
+				if (!EstaFrenteYVisible(m.GetInstanceId(), camPos, camFwd, m.GlobalPosition + Vector3.Up * 0.9f, 22.0f, minDot: 0.78f, toleranciaEdificioPropio: 5.5f, space)) continue;
 
 				Vector2 sp = camActiva.UnprojectPosition(posM);
 				if (sp.X < 25 || sp.X > tamPant.X - 25 || sp.Y < 60 || sp.Y > tamPant.Y - 65) continue;
@@ -325,7 +349,8 @@ public partial class MarcadoresHud : Control
 
 				Vector3 posCalle = r.Posicion + new Vector3(0, 0.85f, 0);
 				if (camActiva.IsPositionBehind(posCalle)) continue;
-				if (!EstaFrenteYVisible(camPos, camFwd, posCalle, 26.0f, minDot: 0.76f, toleranciaEdificioPropio: 5.0f, space)) continue;
+				ulong rKey = 0x200000000UL | (uint)r.Posicion.GetHashCode();
+				if (!EstaFrenteYVisible(rKey, camPos, camFwd, posCalle, 26.0f, minDot: 0.76f, toleranciaEdificioPropio: 5.0f, space)) continue;
 
 				Vector2 sp = camActiva.UnprojectPosition(posCalle);
 				if (sp.X < 40 || sp.X > tamPant.X - 40 || sp.Y < 80 || sp.Y > tamPant.Y - 75) continue;

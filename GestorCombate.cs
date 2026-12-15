@@ -422,9 +422,10 @@ public partial class GestorCombate : Node3D
 
 		if (!CombateActivo || _jugador == null || _jugador.EstaMuerto) return;
 
-		// Población ambiental de NPCs caminando al azar y combatiendo entre sí (cap ligero en móvil: 5 calle + 2 snipers)
-		int maxCalle = _esMovil ? 5 : 8;
-		int maxSnipers = _esMovil ? 2 : MaxSnipersAzotea;
+		// Población ambiental de NPCs caminando al azar y combatiendo entre sí (cap fluido en móvil y GPU integrada)
+		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
+		int maxCalle = _esMovil ? 4 : (esIntegrada ? 6 : 8);
+		int maxSnipers = _esMovil ? 1 : MaxSnipersAzotea;
 		_temporizadorSpawn -= dt;
 		if (_temporizadorSpawn <= 0.0f && (_enemigos.Count - ContarSnipersVivos()) < maxCalle)
 		{

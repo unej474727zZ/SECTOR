@@ -77,10 +77,10 @@ public partial class GestorVehiculosUrbanos : Node3D
 	private Random _rngSesion;
 	private int _semillaSesion;
 
-	private int MaxParqueadosActivos => _esMovil ? 6 : (_esGpuIntegrada ? 18 : 28);
-	private int MaxTraficoNpc => _esMovil ? 3 : (_esGpuIntegrada ? 6 : 10);
-	private int MaxCocherasSimultaneas => _esMovil ? 1 : (_esGpuIntegrada ? 3 : 5);
-	private float RadioStreamingParqueo => _esMovil ? 65.0f : (_esGpuIntegrada ? 108.0f : 145.0f);
+	private int MaxParqueadosActivos => _esMovil ? 5 : (_esGpuIntegrada ? 10 : 28);
+	private int MaxTraficoNpc => _esMovil ? 3 : (_esGpuIntegrada ? 4 : 10);
+	private int MaxCocherasSimultaneas => _esMovil ? 1 : (_esGpuIntegrada ? 2 : 5);
+	private float RadioStreamingParqueo => _esMovil ? 58.0f : (_esGpuIntegrada ? 84.0f : 145.0f);
 
 	private float _acumStreaming = 0.4f;
 	private float _acumTrafico = 0.0f;
@@ -397,7 +397,7 @@ public partial class GestorVehiculosUrbanos : Node3D
 		candidatos.Sort((x, y) => x.dSq.CompareTo(y.dSq));
 
 		var space = GetWorld3D()?.DirectSpaceState;
-		int maxSpawnTick = _esMovil ? 1 : 3;
+		int maxSpawnTick = (_esMovil || _esGpuIntegrada) ? 1 : 2;
 		int spawneadosTick = 0;
 		for (int k = 0; k < candidatos.Count && activosCount < MaxParqueadosActivos && spawneadosTick < maxSpawnTick; k++)
 		{
@@ -1346,16 +1346,20 @@ public partial class GestorVehiculosUrbanos : Node3D
 		audio.ActualizarAudioTraficoCalle3D(_topAudioCalle, busActivo, posBus, velNormBus);
 	}
 
-	public override void _PhysicsProcess(double delta)
+	public override void _Process(double delta)
 	{
-		float dt = (float)delta;
-		_acumStreaming += dt;
-		if (_acumStreaming >= (_esMovil ? 1.50f : 1.15f))
+		_acumStreaming += (float)delta;
+		float intStream = _esMovil ? 1.65f : (_esGpuIntegrada ? 1.45f : 1.15f);
+		if (_acumStreaming >= intStream)
 		{
 			_acumStreaming = 0.0f;
 			ActualizarStreamingParqueados();
 		}
+	}
 
+	public override void _PhysicsProcess(double delta)
+	{
+		float dt = (float)delta;
 		_acumTrafico += dt;
 		if (_acumTrafico >= (_esMovil ? 0.065f : 0.03f))
 		{

@@ -64,6 +64,14 @@ public static class AvatarCatalog
 
 	public const string RutaAnimLibrary = "res://assets/animations/humanoid_combat.res";
 	public const string RutaJumpOss = "res://assets/animations/jump_oss.res";
+	public const string RutaLocoIdle = "res://assets/animations/loco_idle.res";
+	public const string RutaLocoWalk = "res://assets/animations/loco_walk.res";
+	public const string RutaLocoJog = "res://assets/animations/loco_jog.res";
+	public const string RutaLocoRunMed = "res://assets/animations/loco_run_med.res";
+	public const string RutaLocoRunFast = "res://assets/animations/loco_run_fast.res";
+	public const string RutaLocoJump = "res://assets/animations/loco_jump.res";
+	public const string RutaProneCrawl = "res://assets/animations/prone_crawl.res";
+	public const string RutaProneIdle = "res://assets/animations/prone_idle.res";
 	public const string RutaSitEnter = "res://assets/animations/sit_enter.res";
 	public const string RutaSitIdle = "res://assets/animations/sit_idle.res";
 	public const string RutaSitTalking = "res://assets/animations/sit_talking.res";
@@ -91,6 +99,8 @@ public static class AvatarCatalog
 	public const string RutaTwinDshk = "res://assets/models/weapons/twin_dshk_clean.glb";
 	public const string RutaGrappleGun = "res://assets/models/weapons/grapple_gun_clean.glb";
 	public const string RutaRevolver = "res://assets/models/weapons/revolver_clean.glb";
+	public const string RutaCuchillo = "res://assets/models/weapons/knife_clean.glb";
+	public const string RutaPalanca = "res://assets/models/weapons/crowbar_clean.glb";
 
 	private const string RutaPerfil = "user://player_profile.json";
 
@@ -208,12 +218,40 @@ public static class AvatarCatalog
 		if (_cacheAnimLib == null && ResourceLoader.Exists(RutaAnimLibrary))
 		{
 			_cacheAnimLib = ResourceLoader.Load<AnimationLibrary>(RutaAnimLibrary);
+			AsegurarAnimacionesLocomocionYProne(_cacheAnimLib);
 			AsegurarAnimacionSaltoOss(_cacheAnimLib);
 			AsegurarAnimacionSaltoLimpia(_cacheAnimLib);
 			AsegurarAnimacionesSentado(_cacheAnimLib);
 			AsegurarAnimacionesKungFu(_cacheAnimLib);
 		}
 		return _cacheAnimLib;
+	}
+
+	private static void AsegurarAnimacionesLocomocionYProne(AnimationLibrary lib)
+	{
+		if (lib == null) return;
+		(string nombre, string ruta, Animation.LoopModeEnum loop)[] clips =
+		{
+			("loco_idle", RutaLocoIdle, Animation.LoopModeEnum.Linear),
+			("loco_walk", RutaLocoWalk, Animation.LoopModeEnum.Linear),
+			("loco_jog", RutaLocoJog, Animation.LoopModeEnum.Linear),
+			("loco_run_med", RutaLocoRunMed, Animation.LoopModeEnum.Linear),
+			("loco_run_fast", RutaLocoRunFast, Animation.LoopModeEnum.Linear),
+			("loco_jump", RutaLocoJump, Animation.LoopModeEnum.None),
+			("prone_crawl", RutaProneCrawl, Animation.LoopModeEnum.Linear),
+			("prone_idle", RutaProneIdle, Animation.LoopModeEnum.Linear),
+		};
+		foreach (var (nombre, ruta, loop) in clips)
+		{
+			if (!ResourceLoader.Exists(ruta)) continue;
+			var anim = ResourceLoader.Load<Animation>(ruta);
+			if (anim != null)
+			{
+				anim.LoopMode = loop;
+				if (lib.HasAnimation(nombre)) lib.RemoveAnimation(nombre);
+				lib.AddAnimation(nombre, anim);
+			}
+		}
 	}
 
 	private static void AsegurarAnimacionesSentado(AnimationLibrary lib)

@@ -36,6 +36,28 @@ public partial class GestorDestruccion : Node3D
 	private CylinderMesh _mallaTanqueAgua;
 	private CylinderMesh _mallaTroncoEscombro;
 	private SphereMesh _mallaFollajeEscombro;
+	private QuadMesh _mallaMarcaMelee;
+	private StandardMaterial3D _matMarcaCuchillo;
+	private StandardMaterial3D _matMarcaEstocada;
+	private StandardMaterial3D _matMarcaPalanca;
+	private sealed class MarcaMeleeActiva
+	{
+		public MeshInstance3D Nodo;
+		public Vector3 EscalaInicial;
+		public float TiempoRestante;
+	}
+	private readonly List<MarcaMeleeActiva> _marcasMelee = new();
+	private int _maxMarcasMelee = 120;
+
+	private MultiMeshInstance3D _mmiHuellasOruga;
+	private MultiMesh _mmHuellasOruga;
+	private int _maxHuellasOruga = 360;
+	private int _cursorHuellaOruga = 0;
+	private float[] _edadHuellaOruga;
+	private Color[] _colorBaseHuellaOruga;
+	private bool[] _activaHuellaOruga;
+	private Transform3D[] _tfBaseHuellaOruga;
+	private float _acumTickOrugas = 0.0f;
 
 	private sealed class TanqueAguaFisico
 	{
@@ -364,6 +386,59 @@ public partial class GestorDestruccion : Node3D
 			Engine.TimeScale = 1.0;
 			_hitstopActivo = false;
 		}
+		if (_marcasMelee.Count > 0)
+		{
+			float dt = (float)delta;
+			for (int i = _marcasMelee.Count - 1; i >= 0; i--)
+			{
+				var m = _marcasMelee[i];
+				if (m.Nodo == null || !IsInstanceValid(m.Nodo))
+				{
+					_marcasMelee.RemoveAt(i);
+					continue;
+				}
+				m.TiempoRestante -= dt;
+				if (m.TiempoRestante <= 0.0f)
+				{
+					m.Nodo.QueueFree();
+					_marcasMelee.RemoveAt(i);
+				}
+				else if (m.TiempoRestante < 1.2f)
+				{
+					float f = Mathf.Clamp(m.TiempoRestante / 1.2f, 0.02f, 1.0f);
+					m.Nodo.Scale = m.EscalaInicial * f;
+				}
+			}
+		}
+		ActualizarDesvanecimientoHuellasOrugas((float)delta);
+	}
+
+	private void ActualizarDesvanecimientoHuellasOrugas(float dt)
+	{
+		if (_mmHuellasOruga == null || _activaHuellaOruga == null) return;
+		_acumTickOrugas += dt;
+		if (_acumTickOrugas < 0.35f) return;
+		float paso = _acumTickOrugas;
+		_acumTickOrugas = 0.0f;
+
+		for (int i = 0; i < _maxHuellasOruga; i++)
+		{
+			if (!_activaHuellaOruga[i]) continue;
+			_edadHuellaOruga[i] += paso;
+			float edad = _edadHuellaOruga[i];
+			if (edad >= 56.0f)
+			{
+				_activaHuellaOruga[i] = false;
+				_mmHuellasOruga.SetInstanceTransform(i, new Transform3D(Basis.Identity.Scaled(Vector3.Zero), Vector3.Zero));
+				_mmHuellasOruga.SetInstanceColor(i, new Color(0, 0, 0, 0));
+			}
+			else if (edad > 48.0f)
+			{
+				float fade = Mathf.Clamp(1.0f - (edad - 48.0f) / 8.0f, 0.0f, 1.0f);
+				Color cb = _colorBaseHuellaOruga[i];
+				_mmHuellasOruga.SetInstanceColor(i, new Color(cb.R, cb.G, cb.B, cb.A * fade));
+			}
+		}
 	}
 
 	public override void _ExitTree()
@@ -468,15 +543,15 @@ public partial class GestorDestruccion : Node3D
 		bool esIntegrada = !esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
 		if (esMovil)
 		{
-			MaxEscombrosActivos = 34;
-			MaxVfxActivos = 22;
-			MaxCorotosDespiertos = 14;
+			MaxEscombrosActivos = 20;
+			MaxVfxActivos = 14;
+			MaxCorotosDespiertos = 10;
 		}
 		else if (esIntegrada)
 		{
-			MaxEscombrosActivos = 48;
-			MaxVfxActivos = 30;
-			MaxCorotosDespiertos = 18;
+			MaxEscombrosActivos = 30;
+			MaxVfxActivos = 22;
+			MaxCorotosDespiertos = 14;
 		}
 
 		_audio = new AudioDestruccion { Name = "AudioDestruccion" };
@@ -495,6 +570,7 @@ public partial class GestorDestruccion : Node3D
 		var texLadrillo = ResourceLoader.Load<Texture2D>("res://texturas_pbr/ladrillo_albedo.png");
 		var normLadrillo = ResourceLoader.Load<Texture2D>("res://texturas_pbr/ladrillo_normal.png");
 
+		bool usarLigeroDest = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile") || GestorGraficosMaracay.EsGpuIntegradaActual;
 		_materialesFachada = new Material[ColoresFachada.Length];
 		for (int i = 0; i < ColoresFachada.Length; i++)
 		{
@@ -503,6 +579,7 @@ public partial class GestorDestruccion : Node3D
 				var sm = new ShaderMaterial { Shader = shaderFachada };
 				sm.SetShaderParameter("es_destructible", true);
 				sm.SetShaderParameter("albedo_tint", ColoresFachada[i]);
+				sm.SetShaderParameter("modo_movil", usarLigeroDest);
 				Mundo.AsignarTexturasPbrFachada(sm);
 				_materialesFachada[i] = sm;
 			}
@@ -520,6 +597,7 @@ public partial class GestorDestruccion : Node3D
 				var smTecho = new ShaderMaterial { Shader = shaderFachada };
 				smTecho.SetShaderParameter("es_destructible", true);
 				smTecho.SetShaderParameter("albedo_tint", ColoresTecho[i]);
+				smTecho.SetShaderParameter("modo_movil", usarLigeroDest);
 				Mundo.AsignarTexturasPbrFachada(smTecho);
 				_materialesTecho[i] = smTecho;
 			}
@@ -572,6 +650,203 @@ public partial class GestorDestruccion : Node3D
 			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
 		};
 		_matC4LedOff = CrearMat(new Color(0.28f, 0.05f, 0.05f), 0.5f);
+
+		_maxMarcasMelee = usarLigeroDest ? 80 : 130;
+		_mallaMarcaMelee = new QuadMesh { Size = Vector2.One };
+		_matMarcaCuchillo = CrearMaterialMarcaMelee(128, 48, 2.1f, 7.4f, 2.3f, 0.42f, esPalanca: false);
+		_matMarcaEstocada = CrearMaterialMarcaMelee(96, 48, 4.2f, 10.8f, 1.65f, 0.35f, esPalanca: false);
+		_matMarcaPalanca = CrearMaterialMarcaMelee(96, 64, 5.0f, 14.0f, 1.9f, 1.25f, esPalanca: true);
+		InicializarHuellasOrugas(usarLigeroDest);
+	}
+
+	private void InicializarHuellasOrugas(bool usarLigero)
+	{
+		_maxHuellasOruga = usarLigero ? 280 : 460;
+		_cursorHuellaOruga = 0;
+		_edadHuellaOruga = new float[_maxHuellasOruga];
+		_colorBaseHuellaOruga = new Color[_maxHuellasOruga];
+		_activaHuellaOruga = new bool[_maxHuellasOruga];
+		_tfBaseHuellaOruga = new Transform3D[_maxHuellasOruga];
+
+		var matOruga = new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			VertexColorUseAsAlbedo = true,
+			AlbedoTexture = CrearTexturaHuellaOruga(),
+			AlbedoColor = Colors.White,
+			Roughness = 0.94f,
+			Metallic = 0.0f,
+			CullMode = BaseMaterial3D.CullModeEnum.Back
+		};
+
+		var plano = new PlaneMesh { Size = new Vector2(0.58f, 0.94f), Material = matOruga };
+		_mmHuellasOruga = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			UseColors = true,
+			Mesh = plano,
+			InstanceCount = _maxHuellasOruga
+		};
+
+		var tfOculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), Vector3.Zero);
+		var colOculto = new Color(0, 0, 0, 0);
+		for (int i = 0; i < _maxHuellasOruga; i++)
+		{
+			_mmHuellasOruga.SetInstanceTransform(i, tfOculto);
+			_mmHuellasOruga.SetInstanceColor(i, colOculto);
+		}
+
+		_mmiHuellasOruga = new MultiMeshInstance3D
+		{
+			Name = "HuellasOrugasTanqueMMI",
+			Multimesh = _mmHuellasOruga,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			GIMode = GeometryInstance3D.GIModeEnum.Disabled,
+			VisibilityRangeEnd = 95.0f,
+			CustomAabb = new Aabb(new Vector3(-2500.0f, -200.0f, -2500.0f), new Vector3(5000.0f, 800.0f, 5000.0f))
+		};
+		AddChild(_mmiHuellasOruga);
+	}
+
+	private static ImageTexture CrearTexturaHuellaOruga()
+	{
+		const int w = 64;
+		const int h = 128;
+		byte[] bytes = new byte[w * h * 4];
+		for (int y = 0; y < h; y++)
+		{
+			float ny = (y / (float)(h - 1)) * 2.0f - 1.0f;
+			float featherV = Mathf.Clamp((1.0f - Mathf.Abs(ny)) / 0.18f, 0.0f, 1.0f);
+			// 6 eslabones/garras RMSh a lo largo del tramo
+			float phase = (y / (float)h) * 6.0f * Mathf.Tau;
+			float barra = Mathf.Sin(phase);
+			bool esGarra = barra > 0.08f;
+
+			for (int x = 0; x < w; x++)
+			{
+				int idx = (y * w + x) * 4;
+				float nx = (x / (float)(w - 1)) * 2.0f - 1.0f;
+				float featherH = Mathf.Clamp((1.0f - Mathf.Abs(nx)) / 0.10f, 0.0f, 1.0f);
+
+				// Canaleta central estrecha de los dientes guía de la oruga
+				bool enCanalCentral = Mathf.Abs(nx) < 0.14f;
+				float grano = 0.88f + 0.12f * Mathf.Sin(x * 1.7f + y * 0.9f);
+
+				float alfa;
+				if (enCanalCentral)
+				{
+					alfa = esGarra ? 0.24f : 0.10f;
+				}
+				else if (esGarra)
+				{
+					float pico = Mathf.Clamp((barra - 0.08f) / 0.92f, 0.0f, 1.0f);
+					alfa = (0.64f + 0.30f * pico) * grano;
+				}
+				else
+				{
+					// Surco entre garras (marca tenue de presión)
+					alfa = 0.22f * grano;
+				}
+
+				// Refuerzo de bordes exteriores de zapata metálica
+				if (Mathf.Abs(nx) > 0.72f && Mathf.Abs(nx) < 0.92f)
+				{
+					alfa = Mathf.Min(1.0f, alfa + 0.14f);
+				}
+
+				float aFinal = Mathf.Clamp(alfa * featherV * featherH, 0.0f, 1.0f);
+				byte v = (byte)Mathf.RoundToInt(Mathf.Lerp(210.0f, 255.0f, grano));
+				bytes[idx] = v;
+				bytes[idx + 1] = v;
+				bytes[idx + 2] = v;
+				bytes[idx + 3] = (byte)Mathf.RoundToInt(aFinal * 255.0f);
+			}
+		}
+		var img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, bytes);
+		return ImageTexture.CreateFromImage(img);
+	}
+
+	public void RegistrarHuellaOrugaTanque(Vector3 posSuelo, Vector3 normalSuelo, Vector3 dirAvance, Color tinte)
+	{
+		if (_mmHuellasOruga == null || _activaHuellaOruga == null) return;
+		Vector3 up = normalSuelo.LengthSquared() > 0.001f ? normalSuelo.Normalized() : Vector3.Up;
+		Vector3 fwd = dirAvance - up * dirAvance.Dot(up);
+		if (fwd.LengthSquared() < 0.0001f)
+		{
+			fwd = Vector3.Forward - up * Vector3.Forward.Dot(up);
+			if (fwd.LengthSquared() < 0.0001f) fwd = Vector3.Right;
+		}
+		fwd = fwd.Normalized();
+		Vector3 right = fwd.Cross(up).Normalized();
+		fwd = up.Cross(right).Normalized();
+
+		var tf = new Transform3D(new Basis(right, up, -fwd), posSuelo + up * 0.024f);
+		int idx = _cursorHuellaOruga;
+		_cursorHuellaOruga = (_cursorHuellaOruga + 1) % _maxHuellasOruga;
+
+		_activaHuellaOruga[idx] = true;
+		_edadHuellaOruga[idx] = 0.0f;
+		_colorBaseHuellaOruga[idx] = tinte;
+		_tfBaseHuellaOruga[idx] = tf;
+		_mmHuellasOruga.SetInstanceTransform(idx, tf);
+		_mmHuellasOruga.SetInstanceColor(idx, tinte);
+	}
+
+	private static StandardMaterial3D CrearMaterialMarcaMelee(int w, int h, float slotHalfBase, float bevelHalfBase, float exponenteTaper, float jagAmp, bool esPalanca)
+	{
+		byte[] bytes = new byte[w * h * 4];
+		float centerY = (h - 1) * 0.5f;
+		float centerX = (w - 1) * 0.5f;
+		float halfSpan = Mathf.Max(1.0f, centerX - 2.0f);
+
+		for (int y = 0; y < h; y++)
+		{
+			float dy = Mathf.Abs(y - centerY);
+			for (int x = 0; x < w; x++)
+			{
+				int idx = (y * w + x) * 4;
+				float nx = (x - centerX) / halfSpan;
+				float taper = Mathf.Clamp(1.0f - Mathf.Pow(Mathf.Abs(nx), exponenteTaper), 0.0f, 1.0f);
+				if (taper <= 0.01f) continue;
+
+				float jag = (Mathf.Sin(x * 0.45f) * 0.6f + Mathf.Cos(x * 1.18f) * 0.4f) * jagAmp;
+				float slotHalfW = Mathf.Max(0.45f, slotHalfBase + jag) * taper;
+				float bevelHalfW = Mathf.Max(slotHalfW + 0.8f, bevelHalfBase + Mathf.Abs(jag) * 1.35f) * taper;
+
+				if (dy <= slotHalfW)
+				{
+					float edgeMix = slotHalfW > 0.1f ? Mathf.Clamp(dy / slotHalfW, 0.0f, 1.0f) : 0.0f;
+					byte cr = (byte)Mathf.RoundToInt(Mathf.Lerp(7.0f, 22.0f, edgeMix));
+					byte cg = (byte)Mathf.RoundToInt(Mathf.Lerp(6.0f, 19.0f, edgeMix));
+					byte cb = (byte)Mathf.RoundToInt(Mathf.Lerp(6.0f, 18.0f, edgeMix));
+					byte ca = (byte)Mathf.RoundToInt(Mathf.Clamp(0.95f * (0.72f + 0.28f * taper), 0.0f, 1.0f) * 255.0f);
+					bytes[idx] = cr;
+					bytes[idx + 1] = cg;
+					bytes[idx + 2] = cb;
+					bytes[idx + 3] = ca;
+				}
+				else if (dy <= bevelHalfW)
+				{
+					float t = (dy - slotHalfW) / Mathf.Max(0.25f, bevelHalfW - slotHalfW);
+					float fade = Mathf.Pow(Mathf.Clamp(1.0f - t, 0.0f, 1.0f), 1.55f) * taper;
+					bytes[idx] = esPalanca ? (byte)78 : (byte)56;
+					bytes[idx + 1] = esPalanca ? (byte)72 : (byte)50;
+					bytes[idx + 2] = esPalanca ? (byte)66 : (byte)46;
+					bytes[idx + 3] = (byte)Mathf.RoundToInt(fade * (esPalanca ? 0.68f : 0.64f) * 255.0f);
+				}
+			}
+		}
+
+		var img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, bytes);
+		var tex = ImageTexture.CreateFromImage(img);
+		return new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			AlbedoTexture = tex,
+			AlbedoColor = Colors.White,
+			Roughness = 0.88f,
+			Metallic = 0.0f
+		};
 	}
 
 	private static StandardMaterial3D CrearMat(Color c, float roughness)
@@ -984,6 +1259,356 @@ public partial class GestorDestruccion : Node3D
 		else if (col is CorotoReactivo coroto)
 		{
 			coroto.RecibirImpacto(40.0f, hitPos, direccion, this);
+		}
+	}
+
+	private void CrearMarcaMelee(Vector3 hitPos, Vector3 hitNormal, Vector3 dirAtaque, Node col, bool esPalanca, int comboIdx)
+	{
+		if (_mallaMarcaMelee == null) return;
+		Vector3 n = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : -dirAtaque.Normalized();
+		Vector3 fwd = dirAtaque.LengthSquared() > 0.001f ? dirAtaque.Normalized() : Vector3.Forward;
+
+		Vector3 camRight = fwd.Cross(Vector3.Up);
+		if (camRight.LengthSquared() < 0.001f) camRight = Vector3.Right;
+		camRight = camRight.Normalized();
+		Vector3 camUp = camRight.Cross(fwd).Normalized();
+
+		Vector3 bladePlaneVec;
+		if (esPalanca)
+		{
+			bladePlaneVec = comboIdx == 0
+				? (camRight * 0.72f + camUp * 0.69f).Normalized()
+				: (camRight * 0.94f - camUp * 0.34f).Normalized();
+		}
+		else
+		{
+			bladePlaneVec = comboIdx switch
+			{
+				0 => (-camRight * 0.84f + camUp * 0.54f).Normalized(),
+				1 => (camRight * 0.82f + camUp * 0.57f).Normalized(),
+				_ => (camUp * 0.90f + camRight * 0.43f).Normalized(),
+			};
+		}
+
+		Vector3 cutTangent = bladePlaneVec - n * bladePlaneVec.Dot(n);
+		if (cutTangent.LengthSquared() < 0.002f)
+		{
+			cutTangent = camRight - n * camRight.Dot(n);
+			if (cutTangent.LengthSquared() < 0.002f)
+			{
+				cutTangent = camUp - n * camUp.Dot(n);
+			}
+		}
+		cutTangent = cutTangent.Normalized();
+		Vector3 bitangent = n.Cross(cutTangent).Normalized();
+		cutTangent = bitangent.Cross(n).Normalized();
+
+		float len, wid;
+		StandardMaterial3D mat;
+		if (esPalanca)
+		{
+			len = (float)GD.RandRange(0.22, 0.30);
+			wid = (float)GD.RandRange(0.075, 0.105);
+			mat = _matMarcaPalanca;
+		}
+		else if (comboIdx == 2)
+		{
+			len = (float)GD.RandRange(0.14, 0.19);
+			wid = (float)GD.RandRange(0.055, 0.080);
+			mat = _matMarcaEstocada;
+		}
+		else
+		{
+			len = (float)GD.RandRange(0.24, 0.34);
+			wid = (float)GD.RandRange(0.055, 0.085);
+			mat = _matMarcaCuchillo;
+		}
+
+		while (_marcasMelee.Count >= _maxMarcasMelee)
+		{
+			var viejo = _marcasMelee[0];
+			_marcasMelee.RemoveAt(0);
+			if (viejo.Nodo != null && IsInstanceValid(viejo.Nodo)) viejo.Nodo.QueueFree();
+		}
+
+		Vector3 posMarca = hitPos + n * 0.014f;
+		var worldTf = new Transform3D(new Basis(cutTangent * len, bitangent * wid, n), posMarca);
+
+		Node3D padre = this;
+		if (col is Node3D n3 && IsInstanceValid(n3)
+			&& (col is CorotoReactivo || col is VehiculoUrbano || col is MotoUrbana || col is TanqueT72 || col is PiezaEstructural || PuertaInteractiva.ResolverDesdeCollider(col) != null)
+			&& n3.GlobalTransform.Basis.Scale.DistanceSquaredTo(Vector3.One) < 0.01f)
+		{
+			padre = n3;
+		}
+
+		var mesh = new MeshInstance3D
+		{
+			Mesh = _mallaMarcaMelee,
+			MaterialOverride = mat,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			GIMode = GeometryInstance3D.GIModeEnum.Disabled,
+			VisibilityRangeEnd = 42.0f
+		};
+		padre.AddChild(mesh);
+		mesh.Transform = padre == this ? worldTf : (padre.GlobalTransform.AffineInverse() * worldTf);
+
+		_marcasMelee.Add(new MarcaMeleeActiva
+		{
+			Nodo = mesh,
+			EscalaInicial = mesh.Scale,
+			TiempoRestante = 36.0f
+		});
+	}
+
+	public void ProcesarAtaqueMelee(Vector3 origen, Vector3 direccion, Rid excluirJugador, bool esPalanca, int comboIdx, Vector3? origenVisual = null)
+	{
+		_audio?.ReproducirSwingMelee(esPalanca, origen);
+		var world = GetWorld3D();
+		if (world == null) return;
+		var spaceState = world.DirectSpaceState;
+
+		bool esEstocada = !esPalanca && comboIdx == 2;
+		float alcance = esPalanca ? 2.85f : (esEstocada ? 2.70f : 2.45f);
+		float danoNpc = esPalanca ? 78.0f : (esEstocada ? 82.0f : 62.0f);
+		float empuje = esPalanca ? 8.5f : (esEstocada ? 5.6f : 4.2f);
+		var excl = new Godot.Collections.Array<Rid> { excluirJugador };
+
+		// 1. Raycast frontal exacto desde la mira (prioritario: nunca sustituye el objetivo al que apuntas)
+		var query = PhysicsRayQueryParameters3D.Create(origen, origen + direccion * alcance);
+		query.CollisionMask = uint.MaxValue;
+		query.Exclude = excl;
+		var hit = spaceState.IntersectRay(query);
+
+		Node col = hit.Count > 0 ? hit["collider"].Obj as Node : null;
+		Vector3 hitPos = hit.Count > 0 ? hit["position"].AsVector3() : (origen + direccion * (alcance * 0.72f));
+		Vector3 hitNormal = hit.Count > 0 ? hit["normal"].AsVector3() : -direccion;
+
+		// 2. Solo si el rayo central dio al aire, barrido de esfera para asistir cortes cercanos en movimiento
+		if (col == null)
+		{
+			var sq = new PhysicsShapeQueryParameters3D
+			{
+				Shape = new SphereShape3D { Radius = esPalanca ? 0.48f : 0.38f },
+				Transform = new Transform3D(Basis.Identity, origen + direccion * (alcance * 0.58f)),
+				CollideWithBodies = true,
+				CollideWithAreas = false,
+				CollisionMask = uint.MaxValue,
+				Exclude = excl
+			};
+			var shapeHits = spaceState.IntersectShape(sq, 10);
+			float mejorDistSq = float.MaxValue;
+			Node mejorSoft = null;
+			Vector3 mejorPos = hitPos;
+			Vector3 mejorNormal = hitNormal;
+			foreach (var d in shapeHits)
+			{
+				if (!d.ContainsKey("collider") || d["collider"].Obj is not Node cand) continue;
+				bool esPrioritario = cand is EnemigoIA or CivilPanico or MinasGrillNpc or TonyMemeNpc or JugadorRemoto or VidrioRompible or CorotoReactivo or MotoUrbana
+					|| PuertaInteractiva.ResolverDesdeCollider(cand) != null
+					|| VehiculoUrbano.ResolverDesdeCollider(cand, out _, out _) != null
+					|| cand.HasMeta("tanque_agua_dinamico_id");
+				if (!esPrioritario) continue;
+				Vector3 pCand = cand is Node3D n3 ? (n3.GlobalPosition + Vector3.Up * 0.95f) : hitPos;
+				float distSq = origen.DistanceSquaredTo(pCand);
+				if (distSq >= mejorDistSq) continue;
+				var qLos = PhysicsRayQueryParameters3D.Create(origen, pCand);
+				qLos.CollisionMask = uint.MaxValue;
+				qLos.Exclude = excl;
+				var hLos = spaceState.IntersectRay(qLos);
+				if (hLos.Count > 0 && hLos["collider"].Obj is Node blk && blk != cand && (blk is PiezaEstructural || blk is StaticBody3D)) continue;
+				mejorDistSq = distSq;
+				mejorSoft = cand;
+				mejorPos = hLos.Count > 0 && hLos["collider"].Obj as Node == cand ? hLos["position"].AsVector3() : pCand;
+				mejorNormal = hLos.Count > 0 && hLos["collider"].Obj as Node == cand ? hLos["normal"].AsVector3() : -direccion;
+			}
+			if (mejorSoft != null)
+			{
+				col = mejorSoft;
+				hitPos = mejorPos;
+				hitNormal = mejorNormal;
+			}
+		}
+
+		if (col == null) return;
+
+		Vector3 imp = direccion * empuje + Vector3.Up * (esPalanca ? 2.8f : 1.1f);
+		bool esSuperficieMetal = false;
+		bool dejarMarcaSuperficie = true;
+		bool audioYaReproducido = false;
+
+		if (col is EnemigoIA enemigo)
+		{
+			dejarMarcaSuperficie = false;
+			_combate?.DesatarCaos(esPalanca ? "palanca del jugador" : "cuchillo del jugador");
+			bool murio = enemigo.RecibirDano(danoNpc, hitPos, imp, esExplosion: esPalanca);
+			_jugador?.MostrarConfirmacionImpacto(murio);
+			CrearPuffVfx(hitPos, hitNormal * 2.2f + Vector3.Up * 0.8f, 0.12f, 0.45f, 0.22f, new Color(0.86f, 0.10f, 0.10f, 0.90f), false);
+		}
+		else if (col is CivilPanico civil && !civil.Muerto)
+		{
+			dejarMarcaSuperficie = false;
+			_combate?.DesatarCaos(esPalanca ? "palanca del jugador" : "cuchillo del jugador");
+			bool murio = civil.RecibirDano(danoNpc, hitPos, imp, esExplosion: esPalanca, deJugador: true);
+			_jugador?.MostrarConfirmacionImpacto(murio);
+			CrearPuffVfx(hitPos, hitNormal * 2.2f + Vector3.Up * 0.8f, 0.12f, 0.45f, 0.22f, new Color(0.86f, 0.10f, 0.10f, 0.90f), false);
+		}
+		else if (col is MinasGrillNpc mgNpc && !mgNpc.Muerto)
+		{
+			dejarMarcaSuperficie = false;
+			_combate?.DesatarCaos(esPalanca ? "palanca del jugador" : "cuchillo del jugador");
+			bool murio = mgNpc.RecibirDano(danoNpc, hitPos, imp, esExplosion: esPalanca);
+			_jugador?.MostrarConfirmacionImpacto(murio);
+			CrearPuffVfx(hitPos, hitNormal * 2.2f + Vector3.Up * 0.8f, 0.12f, 0.45f, 0.22f, new Color(0.86f, 0.10f, 0.10f, 0.90f), false);
+		}
+		else if (col is TonyMemeNpc tony)
+		{
+			dejarMarcaSuperficie = false;
+			tony.RecibirGolpeKungFu(danoNpc, imp, esPalanca, false);
+			_jugador?.MostrarConfirmacionImpacto(false);
+		}
+		else if (col is JugadorRemoto remoto && !remoto.EstaMuerto)
+		{
+			dejarMarcaSuperficie = false;
+			RedMultijugador.Instancia?.NotificarDanoAPeer(remoto.PeerId, danoNpc * 0.72f);
+			remoto.EjecutarAccionKungFu(esPalanca ? "kf_knockback" : "kf_hit_chest", esPalanca ? 0.75f : 0.40f);
+			_jugador?.MostrarConfirmacionImpacto(false);
+		}
+		else if (col is VidrioRompible vidrio && !vidrio.Roto)
+		{
+			dejarMarcaSuperficie = false;
+			audioYaReproducido = true;
+			vidrio.RecibirDano(esPalanca ? 75.0f : 45.0f, hitPos, direccion, this);
+			_jugador?.MostrarConfirmacionImpacto(true);
+		}
+		else if (PuertaInteractiva.ResolverDesdeCollider(col) is PuertaInteractiva puerta)
+		{
+			bool esPuertaMetal = puerta.Tipo != TipoPuertaInteractiva.PuertaInteriorMadera;
+			esSuperficieMetal = esPuertaMetal;
+			bool arranco = false;
+			if (esPalanca || !esPuertaMetal)
+			{
+				float danoPuerta = !esPalanca
+					? 6.0f
+					: (puerta.Tipo switch
+					{
+						TipoPuertaInteractiva.PuertaInteriorMadera => 26.0f,
+						TipoPuertaInteractiva.PuertaResidencial => 18.0f,
+						_ => 14.0f
+					});
+				arranco = puerta.RecibirDano(danoPuerta, hitPos, direccion * (esPalanca ? 8.5f : 2.6f), this);
+			}
+			dejarMarcaSuperficie = !arranco;
+			CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.1f + Vector3.Up * 0.6f, 0.12f, 0.45f, 0.22f,
+				esPuertaMetal ? new Color(1.0f, 0.86f, 0.30f, 0.92f) : new Color(0.74f, 0.56f, 0.34f, 0.84f), esPuertaMetal);
+			_jugador?.MostrarConfirmacionImpacto(arranco);
+		}
+		else if (col is CorotoReactivo coroto && !coroto.Destruido)
+		{
+			bool rompio = coroto.RecibirImpacto(0.0f, hitPos, direccion, this, esExplosion: false, esGolpeMano: false, esCuchillo: !esPalanca, esPalanca: esPalanca);
+			esSuperficieMetal = coroto.Tipo == TipoCoroto.BombonaGas || coroto.Tipo == TipoCoroto.Cocina || coroto.Tipo == TipoCoroto.Electrodomestico;
+			dejarMarcaSuperficie = !rompio;
+			if (coroto.Tipo != TipoCoroto.SofaYCama && coroto.Tipo != TipoCoroto.BombonaGas && coroto.Tipo != TipoCoroto.Cocina && coroto.Tipo != TipoCoroto.Electrodomestico)
+			{
+				CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 1.6f + Vector3.Up * 0.45f, 0.11f, 0.40f, 0.22f, new Color(0.76f, 0.62f, 0.42f, 0.78f), false);
+			}
+			_jugador?.MostrarConfirmacionImpacto(rompio);
+		}
+		else if (col.HasMeta("tanque_agua_dinamico_id"))
+		{
+			int tid = (int)col.GetMeta("tanque_agua_dinamico_id");
+			bool rompio = DanarTanqueAguaDinamico(tid, esPalanca ? 42.0f : 20.0f, hitPos, direccion);
+			if (col is RigidBody3D rbTq) rbTq.ApplyCentralImpulse(imp * (esPalanca ? 3.5f : 1.5f));
+			dejarMarcaSuperficie = !rompio;
+			_jugador?.MostrarConfirmacionImpacto(rompio);
+		}
+		else if (col.HasMeta("is_tanques_techo_ambient") && _mundo?.Ambientacion != null)
+		{
+			bool rompio = _mundo.Ambientacion.DanarTanqueTechoEnPunto(hitPos, esPalanca ? 42.0f : 20.0f, direccion, this);
+			dejarMarcaSuperficie = !rompio;
+			_jugador?.MostrarConfirmacionImpacto(rompio);
+		}
+		else if (col is MotoUrbana moto)
+		{
+			esSuperficieMetal = true;
+			bool dest = moto.RecibirGolpeMelee(esPalanca, hitPos, imp, this);
+			CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.5f + Vector3.Up * 0.9f, 0.12f, 0.46f, 0.20f, new Color(1.0f, 0.84f, 0.26f, 0.94f), true);
+			_jugador?.MostrarConfirmacionImpacto(dest);
+		}
+		else if (VehiculoUrbano.ResolverDesdeCollider(col, out _, out _) is VehiculoUrbano veh)
+		{
+			bool dest = veh.RecibirGolpeMelee(esPalanca, hitPos, hitNormal, imp, this, out bool rompioVidrio, out bool ponchCaucho);
+			if (rompioVidrio || ponchCaucho)
+			{
+				dejarMarcaSuperficie = false;
+				audioYaReproducido = true;
+			}
+			else
+			{
+				esSuperficieMetal = true;
+				CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.5f + Vector3.Up * 0.9f, 0.13f, 0.48f, 0.20f, new Color(1.0f, 0.84f, 0.26f, 0.94f), true);
+			}
+			_jugador?.MostrarConfirmacionImpacto(dest || rompioVidrio || ponchCaucho);
+		}
+		else if (col is TanqueT72)
+		{
+			esSuperficieMetal = true;
+			CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.8f + Vector3.Up * 0.9f, 0.13f, 0.46f, 0.20f, new Color(1.0f, 0.86f, 0.30f, 0.95f), true);
+		}
+		else if (col.HasMeta("is_carros_ambient") && _mundo?.Ambientacion != null)
+		{
+			bool dest = _mundo.Ambientacion.DanarCarroMelee(hitPos, hitNormal, esPalanca, this, out bool rompioVidrio);
+			if (rompioVidrio)
+			{
+				dejarMarcaSuperficie = false;
+				audioYaReproducido = true;
+			}
+			else
+			{
+				esSuperficieMetal = true;
+				CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.4f + Vector3.Up * 0.9f, 0.13f, 0.46f, 0.20f, new Color(1.0f, 0.84f, 0.26f, 0.94f), true);
+			}
+			_jugador?.MostrarConfirmacionImpacto(dest || rompioVidrio);
+		}
+		else if (col.HasMeta("is_surtidor_gasolina"))
+		{
+			esSuperficieMetal = true;
+			CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.2f + Vector3.Up * 0.8f, 0.12f, 0.42f, 0.18f, new Color(1.0f, 0.86f, 0.32f, 0.90f), true);
+		}
+		else if (col.HasMeta("is_arboles_ambient") && _mundo?.Ambientacion != null)
+		{
+			_mundo.Ambientacion.DanarArbolEnPunto(hitPos, esPalanca ? 28.0f : 14.0f, this);
+			CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 1.8f + Vector3.Up * 0.6f, 0.13f, 0.45f, 0.24f, new Color(0.55f, 0.38f, 0.22f, 0.88f), false);
+		}
+		else if (col is PiezaEstructural)
+		{
+			// Realismo venezolano: ni cuchillo ni palanca rompen bloque frisado, concreto, losas o platabandas — solo dejan marcas y polvo
+			esSuperficieMetal = true;
+			dejarMarcaSuperficie = true;
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.0f + Vector3.Up * 0.6f, 0.12f, 0.44f, 0.22f,
+				new Color(0.84f, 0.80f, 0.74f, 0.68f), false);
+		}
+		else if ((col.HasMeta("is_building_chunk") || col.HasMeta("interior_building_id") || col.HasMeta("is_casetas_techo_ambient")) && _mundo != null)
+		{
+			// Nunca convertir ni dañar estructuras, platabandas o casetas de azotea con cuchillo/palanca — solo marcas y polvo
+			esSuperficieMetal = true;
+			dejarMarcaSuperficie = true;
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.0f + Vector3.Up * 0.6f, 0.12f, 0.44f, 0.22f,
+				new Color(0.84f, 0.80f, 0.74f, 0.68f), false);
+		}
+		else
+		{
+			esSuperficieMetal = true;
+			CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.0f + Vector3.Up * 0.6f, 0.12f, 0.42f, 0.20f, new Color(0.92f, 0.84f, 0.52f, 0.78f), true);
+		}
+
+		if (dejarMarcaSuperficie)
+		{
+			CrearMarcaMelee(hitPos, hitNormal, direccion, col, esPalanca, comboIdx);
+		}
+		if (!audioYaReproducido)
+		{
+			_audio?.ReproducirImpactoMelee(esPalanca, esSuperficieMetal, hitPos);
 		}
 	}
 
@@ -2981,6 +3606,96 @@ public partial class GestorDestruccion : Node3D
 		}
 
 		_mundo?.Interiores?.DespertarCorotosEnArea(centro, radio);
+	}
+
+	/// <summary>
+	/// Aplica fuerzas físicas de viento huracanado y vórtice de Tornado EF-4 sobre escombros rígidos,
+	/// tanques de agua dinámicos y corotos despiertos dentro del área afectada.
+	/// </summary>
+	public void AplicarFuerzasClimaExtremo(
+		Vector3 vientoVec,
+		bool tornadoActivo,
+		Vector3 centroTornado,
+		float radioTornado,
+		float fuerzaTornado,
+		float dt)
+	{
+		float vientoMagSq = vientoVec.LengthSquared();
+		float rSq = radioTornado * radioTornado;
+
+		foreach (var esc in _escombros)
+		{
+			if (esc?.Cuerpo == null || !IsInstanceValid(esc.Cuerpo)) continue;
+			var rb = esc.Cuerpo;
+			if (!PuedeAplicarImpulsoFisico(rb)) continue;
+			Vector3 p = rb.GlobalPosition;
+
+			if (tornadoActivo)
+			{
+				float dx = centroTornado.X - p.X;
+				float dz = centroTornado.Z - p.Z;
+				float dSq = dx * dx + dz * dz;
+				if (dSq < rSq && p.Y < centroTornado.Y + 46.0f)
+				{
+					float dist = Mathf.Sqrt(dSq);
+					float factor = Mathf.Clamp(1.0f - dist / radioTornado, 0.0f, 1.0f);
+					Vector3 hacia = dist > 0.3f ? new Vector3(dx / dist, 0.0f, dz / dist) : Vector3.Right;
+					Vector3 tang = new Vector3(-hacia.Z, 0.0f, hacia.X);
+					if (esc.Dormido)
+					{
+						rb.Freeze = false;
+						esc.Dormido = false;
+						esc.Edad = 0.0f;
+					}
+					float lift = dist < 18.0f ? (22.0f * (1.0f - dist / 18.0f)) : (5.0f * factor);
+					Vector3 acel = (hacia * (16.0f * factor) + tang * (24.0f * factor * factor) + Vector3.Up * lift) * fuerzaTornado;
+					if (rb.LinearVelocity.Length() < 26.0f)
+					{
+						rb.ApplyCentralImpulse(acel * rb.Mass * dt);
+					}
+					continue;
+				}
+			}
+
+			if (!esc.Dormido && vientoMagSq > 36.0f && rb.Mass < 180.0f && rb.LinearVelocity.Length() < 12.0f)
+			{
+				rb.ApplyCentralImpulse(vientoVec * (0.28f * rb.Mass * dt));
+			}
+		}
+
+		foreach (var c in _corotosDespiertos)
+		{
+			if (c == null || !IsInstanceValid(c) || c.Destruido) continue;
+			if (!PuedeAplicarImpulsoFisico(c)) continue;
+			Vector3 p = c.GlobalPosition;
+
+			if (tornadoActivo)
+			{
+				float dx = centroTornado.X - p.X;
+				float dz = centroTornado.Z - p.Z;
+				float dSq = dx * dx + dz * dz;
+				if (dSq < rSq && p.Y < centroTornado.Y + 40.0f)
+				{
+					float dist = Mathf.Sqrt(dSq);
+					float factor = Mathf.Clamp(1.0f - dist / radioTornado, 0.0f, 1.0f);
+					Vector3 hacia = dist > 0.3f ? new Vector3(dx / dist, 0.0f, dz / dist) : Vector3.Right;
+					Vector3 tang = new Vector3(-hacia.Z, 0.0f, hacia.X);
+					if (c.Freeze) c.Freeze = false;
+					float lift = dist < 16.0f ? (19.0f * (1.0f - dist / 16.0f)) : (4.0f * factor);
+					Vector3 imp = (hacia * (14.0f * factor) + tang * (20.0f * factor * factor) + Vector3.Up * lift) * (Mathf.Clamp(c.Mass, 2.0f, 65.0f) * dt * fuerzaTornado);
+					if (c.LinearVelocity.Length() < 22.0f)
+					{
+						c.ApplyCentralImpulse(imp);
+					}
+					continue;
+				}
+			}
+
+			if (!c.Freeze && vientoMagSq > 49.0f && c.Mass <= 22.0f && c.LinearVelocity.Length() < 10.0f)
+			{
+				c.ApplyCentralImpulse(vientoVec * (0.22f * c.Mass * dt));
+			}
+		}
 	}
 
 	private void ActualizarEscombros(float dt)

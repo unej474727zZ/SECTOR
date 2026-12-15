@@ -4,8 +4,8 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_lambert, specular_schlick_
 // Shader PBR de Follaje Tropical Maracay v1.38 (brisa orgánica en GPU, Alpha Scissor con sombras reales, translucidez solar)
 uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform float viento_amp : hint_range(0.0, 0.35) = 0.075;
-uniform float viento_vel : hint_range(0.1, 5.0) = 1.55;
+uniform float viento_amp : hint_range(0.0, 0.75) = 0.075;
+uniform float viento_vel : hint_range(0.1, 8.0) = 1.55;
 uniform bool modo_movil = false;
 
 varying vec3 v_col;

@@ -780,6 +780,36 @@ void fragment() {
 		}
 	}
 
+	public void AplicarFuerzaClima(Vector3 deltaVel, float giroRad)
+	{
+		if (Destruida || Aplastada) return;
+		if (!Ocupada)
+		{
+			_velCaidaHoriz += new Vector3(deltaVel.X, 0.0f, deltaVel.Z);
+			if (_velCaidaHoriz.Length() > 18.0f) _velCaidaHoriz = _velCaidaHoriz.Normalized() * 18.0f;
+			Vector3 v = Velocity;
+			v.Y = Mathf.Clamp(v.Y + deltaVel.Y, -25.0f, 14.0f);
+			Velocity = v;
+			RotateY(giroRad);
+		}
+		else
+		{
+			Vector3 frente = -GlobalTransform.Basis.Z;
+			frente.Y = 0.0f;
+			if (frente.LengthSquared() > 0.001f) frente = frente.Normalized();
+			Vector3 der = GlobalTransform.Basis.X;
+			der.Y = 0.0f;
+			if (der.LengthSquared() > 0.001f) der = der.Normalized();
+			Vector3 h = new Vector3(deltaVel.X, 0.0f, deltaVel.Z);
+			_velocidadLineal = Mathf.Clamp(_velocidadLineal + h.Dot(frente) * 0.65f, -15.0f, 48.0f);
+			_velDerrapeLateral = Mathf.Clamp(_velDerrapeLateral + h.Dot(der) * 0.75f, -14.0f, 14.0f);
+			Vector3 v = Velocity;
+			v.Y = Mathf.Clamp(v.Y + deltaVel.Y * 0.75f, -25.0f, 11.5f);
+			Velocity = v;
+			RotateY(giroRad * 0.35f);
+		}
+	}
+
 	public void AlternarCamara()
 	{
 		VistaPrimeraPersona = !VistaPrimeraPersona;
@@ -1124,9 +1154,17 @@ void fragment() {
 			}
 		}
 
-		// Salpicaduras espectaculares de agua cuando la moto atraviesa el Canal Río Güey (visibles en 1ª y 3ª persona!)
+		// Salpicaduras espectaculares de agua cuando la moto atraviesa el Canal Río Güey o calles inundadas (Extreme Weather)
 		_cooldownAudioSplashCanal = Mathf.Max(0.0f, _cooldownAudioSplashCanal - dt);
-		if (absVel > 1.2f && _mundo?.ParqueSantos != null && _mundo.ParqueSantos.EstaEnAguaCanal(GlobalPosition, out float yAguaCanal))
+		float yAguaCanal = GlobalPosition.Y;
+		bool enAguaCanal = _mundo?.ParqueSantos != null && _mundo.ParqueSantos.EstaEnAguaCanal(GlobalPosition, out yAguaCanal);
+		bool enCalleInundada = !enAguaCanal &&
+			(_mundo?.Clima?.NivelInundacion ?? 0.0f) > 0.22f &&
+			IsOnFloor() &&
+			_mundo != null &&
+			Mathf.Abs(GlobalPosition.Y - _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z)) <= 1.6f;
+		if (enCalleInundada) yAguaCanal = GlobalPosition.Y + 0.08f;
+		if (absVel > 1.2f && (enAguaCanal || enCalleInundada))
 		{
 			_acumSplashCanal += dt;
 			float factorVel = Mathf.Clamp((absVel - 1.0f) / 16.0f, 0.15f, 1.0f);
@@ -1693,6 +1731,49 @@ void fragment() {
 		_gestor?.CrearEscombrosExplosionCarro(epi, new Color(0.86f, 0.16f, 0.14f), esAutobus: false, voladuraTotal: false);
 		_gestor?.CrearOndaChoqueHorizontal(GlobalPosition + Vector3.Up * 0.35f, 7.5f, 0.32f);
 		_gestor?.CrearFlashLuzTemporal(epi + Vector3.Up * 0.6f, 16.0f, 8.5f, 0.28f);
+	}
+
+	/// <summary>
+	/// Golpe cuerpo a cuerpo (cuchillo o palanca):
+	/// - Cuchillo: jamás incendia ni hace explotar la moto (solo golpea/raya).
+	/// - Palanca: abolla y tumba tras varios golpes fuertes, inutilizando la moto sin explosión de bomba.
+	/// </summary>
+	public bool RecibirGolpeMelee(bool esPalanca, Vector3 puntoImpacto, Vector3 impulsoDir, GestorDestruccion gestor)
+	{
+		if (Destruida || Desintegrada) return true;
+		_gestor = gestor ?? _gestor;
+
+		if (!esPalanca)
+		{
+			return false;
+		}
+
+		Salud = Mathf.Max(0.0f, Salud - 34.0f);
+		if (Salud <= SaludMaxima * 0.55f)
+		{
+			TumbadaEnSuelo = true;
+			_velocidadLineal *= 0.25f;
+			if (Ocupada && _piloto != null)
+			{
+				Vector3 dirEject = (impulsoDir.LengthSquared() > 0.01f ? impulsoDir.Normalized() : GlobalTransform.Basis.X);
+				var pRef = _piloto;
+				pRef.SalirDeMoto(porDerriboOChoque: true);
+				pRef.EyectorPorChoque(dirEject * 3.8f + Vector3.Up * 2.0f, 12.0f, "¡TE TUMBARON DE LA MOTO!");
+			}
+		}
+
+		if (Salud <= 0.0f)
+		{
+			Salud = 0.0f;
+			EnFuego = false;
+			TumbadaEnSuelo = true;
+			_velocidadLineal = 0.0f;
+			if (_faroDelantero != null) _faroDelantero.Visible = false;
+			if (_luzTrasera != null) _luzTrasera.Visible = false;
+			_gestor?.CrearPuffVfx(GlobalPosition + Vector3.Up * 0.55f, Vector3.Up * 1.9f, 0.24f, 0.95f, 0.65f, new Color(0.20f, 0.20f, 0.22f, 0.72f), false);
+			return true;
+		}
+		return false;
 	}
 
 	/// <summary>

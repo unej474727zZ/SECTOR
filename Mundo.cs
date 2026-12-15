@@ -26,12 +26,15 @@ public partial class Mundo : Node3D
 	public ParqueSantosMichelena ParqueSantos { get; private set; }
 	public MinasGrillManager MinasGrill { get; private set; }
 	public SenalizacionMaracay Senalizacion { get; private set; }
+	public EstacionEspacialIss Iss { get; private set; }
+	public CieloAstronomicoMaracay CieloAstronomico { get; private set; }
 	public Material MaterialEdificiosChunk => _matEdificios;
 	public WorldEnvironment EntornoMundo => _worldEnv;
 	public int ChunksVisiblesActivos { get; private set; } = 0;
 	public int ChunksColisionActivos { get; private set; } = 0;
 	private readonly Dictionary<int, EdificioRegistro> _registroPorId = new();
 	private Jugador _jugador;
+	public Jugador JugadorActual => _jugador;
 
 	private DirectionalLight3D _sol;
 	private WorldEnvironment _worldEnv;
@@ -334,6 +337,12 @@ public partial class Mundo : Node3D
 			Engine.PhysicsTicksPerSecond = 30;
 			Engine.MaxPhysicsStepsPerFrame = 2;
 		}
+		else if (GestorGraficosMaracay.EsGpuIntegradaActual)
+		{
+			// Evita espirales de física (17-22ms) en PC con GPU integrada (Intel HD 4600)
+			Engine.PhysicsTicksPerSecond = 45;
+			Engine.MaxPhysicsStepsPerFrame = 2;
+		}
 		LimpiarGeometriaPrevia();
 		_sol = GetNodeOrNull<DirectionalLight3D>("DirectionalLight3D");
 		_worldEnv = GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
@@ -608,6 +617,18 @@ public partial class Mundo : Node3D
 		AddChild(MonopatinesNpc);
 		MonopatinesNpc.Inicializar(this, jugador, Gestor, Combate);
 
+		// 8E. Estación Espacial Internacional (ISS) + Bóveda Celeste Real de Maracay (PyEphem + Hipparcos/Messier vía VPS)
+		Iss = new EstacionEspacialIss();
+		AddChild(Iss);
+		Iss.Inicializar(this, jugador);
+
+		CieloAstronomico = new CieloAstronomicoMaracay();
+		AddChild(CieloAstronomico);
+		CieloAstronomico.Inicializar(this, jugador);
+
+		// 8F. Botiquines de 1ros Auxilios escondidos en callejones, patios y azoteas (sin marcadores, para descubrir explorando)
+		SpawnBotiquinesOcultosSector();
+
 		if (jugador != null)
 		{
 			jugador.ConfigurarMundo(this, _waypoints, _sol, Gestor, Combate, senales);
@@ -678,6 +699,80 @@ public partial class Mundo : Node3D
 		if (m == null) return;
 		_motos.Remove(m);
 		if (IsInstanceValid(m)) m.QueueFree();
+	}
+
+	/// <summary>
+	/// Coloca botiquines reales (CorotoReactivo.Botiquin) escondidos aleatoriamente en callejones traseros,
+	/// rincones entre casas/edificios y azoteas planas de La Coromoto sin ningún marcador en el HUD.
+	/// </summary>
+	private void SpawnBotiquinesOcultosSector()
+	{
+		if (_registroPorId.Count == 0 || Gestor == null) return;
+		var rng = new Random((int)(Time.GetTicksMsec() & 0x7FFFFFFF) ^ 0x5A17);
+		var candidatos = new List<EdificioRegistro>(_registroPorId.Values);
+		// Barajar lista para que cada partida esconda los botiquines en lugares distintos
+		for (int i = candidatos.Count - 1; i > 0; i--)
+		{
+			int j = rng.Next(i + 1);
+			(candidatos[i], candidatos[j]) = (candidatos[j], candidatos[i]);
+		}
+
+		int colocadosCallejon = 0;
+		int colocadosAzotea = 0;
+		const int maxCallejon = 16;
+		const int maxAzotea = 10;
+		var posicionesUsadas = new List<Vector2>();
+
+		foreach (var ed in candidatos)
+		{
+			if (colocadosCallejon >= maxCallejon && colocadosAzotea >= maxAzotea) break;
+			if (ed.Footprint == null || ed.Footprint.Length < 3 || ed.Area < 24.0f) continue;
+
+			bool cercaOtro = false;
+			foreach (var pU in posicionesUsadas)
+			{
+				if (pU.DistanceSquaredTo(ed.CentroXZ) < 34.0f * 34.0f) { cercaOtro = true; break; }
+			}
+			if (cercaOtro) continue;
+
+			// Opción A: escondido en una esquina tranquila de azotea plana (edificios/casas con platabanda)
+			if (colocadosAzotea < maxAzotea && ed.RoofStyle == 0 && ed.Area >= 48.0f && rng.NextDouble() < 0.40)
+			{
+				Vector2 pTecho = ed.CentroXZ + new Vector2((float)(rng.NextDouble() * 2.0 - 1.0) * 1.4f, (float)(rng.NextDouble() * 2.0 - 1.0) * 1.4f);
+				if (EdificioInterior.PuntoEnPoligono(pTecho, ed.Footprint))
+				{
+					Vector3 posT = new Vector3(pTecho.X, ed.TopY + 0.12f, pTecho.Y);
+					var bot = new CorotoReactivo();
+					AddChild(bot);
+					bot.Inicializar(ed.Id, 0, TipoCoroto.Botiquin, "BOTIQUÍN 1ROS AUXILIOS", "", posT, (float)(rng.NextDouble() * Math.PI * 2.0), new Vector3(0.28f, 0.15f, 0.22f), 1.1f, 12.0f, Gestor, 4);
+					posicionesUsadas.Add(pTecho);
+					colocadosAzotea++;
+					continue;
+				}
+			}
+
+			// Opción B: escondido en callejón / pared lateral o trasera de una casa o edificio (lejos de la vía vehicular)
+			if (colocadosCallejon < maxCallejon)
+			{
+				float ang = (float)(rng.NextDouble() * Math.PI * 2.0);
+				Vector2 dir = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
+				float rad = Mathf.Max(ed.MaxX - ed.MinX, ed.MaxZ - ed.MinZ) * 0.5f + 1.15f;
+				Vector2 pCal = ed.CentroXZ + dir * rad;
+				if (EdificioInterior.PuntoEnPoligono(pCal, ed.Footprint)) continue;
+				if (!EstaLibreDeOtrosEdificios(pCal.X, pCal.Y, -1, 0.35f)) continue;
+				if (PuntoEnInterseccion(pCal, 1.0f)) continue;
+				if (ObtenerCalzadaCercana(pCal, 2.5f, out _, out _, out _, out float dLatCal, out float hwAsfCal, out _, out _) && Mathf.Abs(dLatCal) <= hwAsfCal + 0.35f) continue;
+
+				float ySuelo = ObtenerAlturaSuelo(pCal.X, pCal.Y);
+				Vector3 posC = new Vector3(pCal.X, ySuelo + 0.12f, pCal.Y);
+				var bot = new CorotoReactivo();
+				AddChild(bot);
+				bot.Inicializar(0, 0, TipoCoroto.Botiquin, "BOTIQUÍN 1ROS AUXILIOS", "", posC, (float)(rng.NextDouble() * Math.PI * 2.0), new Vector3(0.28f, 0.15f, 0.22f), 1.1f, 12.0f, Gestor, 4);
+				posicionesUsadas.Add(pCal);
+				colocadosCallejon++;
+			}
+		}
+		TelemetriaLive.Info("LOOT", $"Botiquines ocultos desplegados: {colocadosCallejon} en callejones/rincones + {colocadosAzotea} en azoteas (+ pipotes azules secretos).");
 	}
 
 	public bool BuscarPuntoDespejadoParaMoto(Vector3 posJugador, Vector3 frenteJugador, out Vector3 posFinal, out float yawFinal)
@@ -1256,6 +1351,7 @@ public partial class Mundo : Node3D
 	}
 
 	public IEnumerable<EdificioDestructible> ObtenerEdificiosDestructibles() => _edificiosDestructibles.Values;
+	public int EdificiosDestructiblesActivosCount => _edificiosDestructibles.Count;
 
 	public EdificioDestructible ConvertirADestructiblePorId(int id)
 	{
@@ -1921,7 +2017,7 @@ public partial class Mundo : Node3D
 			if (texConc != null) sm.SetShaderParameter("tex_concreto", texConc);
 			if (texGrama != null) sm.SetShaderParameter("tex_grama", texGrama);
 			if (normSuelo != null) sm.SetShaderParameter("normal_tex", normSuelo);
-			sm.SetShaderParameter("modo_movil", _esMovil);
+			sm.SetShaderParameter("modo_movil", _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual);
 			matTerreno = sm;
 		}
 		else
@@ -1968,8 +2064,8 @@ public partial class Mundo : Node3D
 			}
 			var mat = new ShaderMaterial { Shader = shader };
 			mat.SetShaderParameter("tipo_via", tipoVia);
-			bool esMovilAsf = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
-			mat.SetShaderParameter("modo_movil", esMovilAsf);
+			bool esLigeroAsf = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile") || GestorGraficosMaracay.EsGpuIntegradaActual;
+			mat.SetShaderParameter("modo_movil", esLigeroAsf);
 			if (_texAsfPbr != null) mat.SetShaderParameter("tex_asfalto", _texAsfPbr);
 			if (_normAsfPbr != null) mat.SetShaderParameter("normal_tex", _normAsfPbr);
 			if (_texAceraPbr != null) mat.SetShaderParameter("tex_acera", _texAceraPbr);
@@ -2659,11 +2755,11 @@ public partial class Mundo : Node3D
 		var shaderFachada = ResourceLoader.Load<Shader>("res://shaders/fachada_maracay.gdshader");
 		if (shaderFachada != null)
 		{
-			bool esMovilMat = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+			bool esLigeroMat = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile") || GestorGraficosMaracay.EsGpuIntegradaActual;
 			var sm = new ShaderMaterial { Shader = shaderFachada };
 			sm.SetShaderParameter("es_destructible", false);
 			sm.SetShaderParameter("albedo_tint", Colors.White);
-			sm.SetShaderParameter("modo_movil", esMovilMat);
+			sm.SetShaderParameter("modo_movil", esLigeroMat);
 			AsignarTexturasPbrFachada(sm);
 			_matEdificios = sm;
 		}
@@ -3108,6 +3204,7 @@ public partial class Mundo : Node3D
 
 		var cam = GetViewport()?.GetCamera3D();
 		bool enSatelite = _jugador != null && IsInstanceValid(_jugador) && _jugador.EnModoGeneral;
+		bool enBinoc = _jugador != null && IsInstanceValid(_jugador) && _jugador.BinocularesActivos;
 		Vector3 foco3 = (cam != null && IsInstanceValid(cam))
 			? cam.GlobalPosition
 			: ((_jugador != null && IsInstanceValid(_jugador)) ? _jugador.GlobalPosition : Vector3.Zero);
@@ -3122,13 +3219,13 @@ public partial class Mundo : Node3D
 			: Vector2.Zero;
 
 		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
-		float radioVisual = enSatelite
-			? (_esMovil ? 480.0f : 820.0f)
-			: (_esMovil ? 185.0f : (esIntegrada ? 470.0f : 760.0f));
-		float radioColisionJug = _esMovil ? 88.0f : 225.0f;
-		float radioColisionFoco = enSatelite ? (_esMovil ? 140.0f : 280.0f) : (_esMovil ? 82.0f : 165.0f);
-		float radioColisionBus = _esMovil ? 48.0f : 115.0f;
-		float radioJugVis = _esMovil ? 155.0f : 240.0f;
+		float radioVisual = (enSatelite || enBinoc)
+			? (_esMovil ? 440.0f : 780.0f)
+			: (_esMovil ? 125.0f : (esIntegrada ? 155.0f : 760.0f));
+		float radioColisionJug = _esMovil ? 78.0f : (esIntegrada ? 118.0f : 225.0f);
+		float radioColisionFoco = enSatelite ? (_esMovil ? 130.0f : 260.0f) : (_esMovil ? 74.0f : (esIntegrada ? 105.0f : 165.0f));
+		float radioColisionBus = _esMovil ? 44.0f : (esIntegrada ? 72.0f : 115.0f);
+		float radioJugVis = _esMovil ? 115.0f : (esIntegrada ? 145.0f : 240.0f);
 
 		int visCount = 0;
 		int colCount = 0;
@@ -3165,6 +3262,57 @@ public partial class Mundo : Node3D
 		}
 		ChunksVisiblesActivos = visCount;
 		ChunksColisionActivos = colCount;
+
+		// Culling por distancia y purga de nodos residuales de edificios ya derrumbados (evita acumulación de 1800+ draw calls tras sesiones largas)
+		if (_edificiosDestructibles.Count > 0)
+		{
+			bool sobrecargaDest = _edificiosDestructibles.Count > (_esMovil ? 8 : 16);
+			float radioDestVis = enSatelite
+				? (_esMovil ? 300.0f : 520.0f)
+				: (_esMovil ? (sobrecargaDest ? 95.0f : 130.0f) : (esIntegrada ? (sobrecargaDest ? 120.0f : 175.0f) : 340.0f));
+			float radioPurgaColapsado = _esMovil ? 95.0f : (esIntegrada ? 125.0f : 240.0f);
+			List<int> purgarIds = null;
+
+			foreach (var kv in _edificiosDestructibles)
+			{
+				var ed = kv.Value;
+				if (ed == null || !GodotObject.IsInstanceValid(ed) || ed.Registro == null)
+				{
+					purgarIds ??= new List<int>();
+					purgarIds.Add(kv.Key);
+					continue;
+				}
+				Vector2 c = ed.Registro.CentroXZ;
+				float dFoco = c.DistanceTo(focoXZ);
+				float dJug = c.DistanceTo(jugXZ);
+				float dMin = Mathf.Min(dFoco, dJug);
+
+				if (ed.Colapsado && !ed.TieneColapsosPendientes && dMin > radioPurgaColapsado)
+				{
+					// El lote permanece marcado como Destruido=true (nunca reaparece), pero liberamos el contenedor de piezas muertas para recuperar FPS
+					ed.GetParent()?.RemoveChild(ed);
+					ed.QueueFree();
+					purgarIds ??= new List<int>();
+					purgarIds.Add(kv.Key);
+					continue;
+				}
+
+				float umbral = ed.Visible ? (radioDestVis + 16.0f) : radioDestVis;
+				bool debeVer = dMin <= umbral;
+				if (ed.Visible != debeVer)
+				{
+					ed.Visible = debeVer;
+				}
+			}
+
+			if (purgarIds != null)
+			{
+				for (int i = 0; i < purgarIds.Count; i++)
+				{
+					_edificiosDestructibles.Remove(purgarIds[i]);
+				}
+			}
+		}
 	}
 
 	private static float DistanciaPuntoAabb(Vector2 p, float minX, float minZ, float maxX, float maxZ)

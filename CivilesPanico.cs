@@ -358,6 +358,7 @@ public partial class CivilPanico : CharacterBody3D
 			_velocidadSprint = Mathf.Max(_velocidadSprint, (float)GD.RandRange(6.0, 7.8));
 			_freqAnim = _velocidadSprint * 2.35f;
 		}
+		_mundo?.Gestor?.Audio?.ReproducirPanicoMultitud(0.92f, GlobalPosition);
 
 		bool headshot = !esExplosion && (puntoImpacto.Y >= GlobalPosition.Y + 1.32f * _escalaAltura);
 		float danoFinal = headshot ? dano * 2.6f : dano;
@@ -428,6 +429,7 @@ public partial class CivilPanico : CharacterBody3D
 			{
 				Modo = GD.Randf() < 0.55f ? ModoComportamientoCivil.PanicoBrazosArriba : ModoComportamientoCivil.GritandoHuyendo;
 			}
+			_mundo?.Gestor?.Audio?.ReproducirPanicoMultitud(Mathf.Clamp(1.0f - dist / 90.0f, 0.25f, 1.0f), GlobalPosition);
 			delta.Y = 0.0f;
 			if (delta.LengthSquared() > 0.05f)
 			{

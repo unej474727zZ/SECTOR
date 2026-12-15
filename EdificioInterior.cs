@@ -1074,6 +1074,17 @@ public partial class EdificioInterior : Node3D
 				Transform = new Transform3D(bRampa, new Vector3(0.0f, -0.06f, 0.0f)),
 				Shape = new BoxShape3D { Size = new Vector3(anchoRampa, 0.14f, hipotenusa + 0.22f) }
 			});
+			// Barandas laterales sólidas sobre ambos costados del tramo de escalera (evita atravesar los pasamanos)
+			var shapeBarEsc = new BoxShape3D { Size = new Vector3(0.06f, 1.05f, hipotenusa + 0.24f) };
+			for (int lado = -1; lado <= 1; lado += 2)
+			{
+				Vector3 posBarEsc = latDir * (lado * (xBarOff + 0.01f)) + new Vector3(0.0f, 0.54f, 0.0f);
+				piezaEsc.AddChild(new CollisionShape3D
+				{
+					Transform = new Transform3D(bRampa, posBarEsc),
+					Shape = shapeBarEsc
+				});
+			}
 			_contenedorVertical.AddChild(piezaEsc);
 			_piezasVerticales.Add(piezaEsc);
 
@@ -2765,7 +2776,7 @@ public partial class EdificioInterior : Node3D
 		new CorotoSpec(TipoCoroto.Electrodomestico, "NEVERA", "res://modelos/interiores/corotos/nevera_cocina.glb", new Vector3(0.76f, 1.76f, 0.68f), 48.0f, 65.0f),
 		new CorotoSpec(TipoCoroto.Cocina, "COCINA A GAS", "res://modelos/interiores/corotos/cocina_4hornillas.glb", new Vector3(0.76f, 0.88f, 0.72f), 32.0f, 32.0f),
 		new CorotoSpec(TipoCoroto.MuebleMadera, "SILLA", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(0.46f, 0.90f, 0.46f), 5.0f, 20.0f),
-		new CorotoSpec(TipoCoroto.Botiquin, "BOTIQUÍN TÁCTICO", "", new Vector3(0.28f, 0.15f, 0.22f), 1.1f, 12.0f, 4),
+		new CorotoSpec(TipoCoroto.Botiquin, "BOTIQUÍN 1ROS AUXILIOS", "", new Vector3(0.28f, 0.15f, 0.22f), 1.1f, 12.0f, 4),
 		new CorotoSpec(TipoCoroto.MuebleMadera, "MESA DE COMEDOR", "res://modelos/interiores/corotos/mesa_comedor.glb", new Vector3(1.45f, 0.76f, 0.86f), 18.0f, 35.0f),
 		new CorotoSpec(TipoCoroto.MuebleMadera, "MESITA DE CENTRO", "res://modelos/interiores/corotos/mesita_centro.glb", new Vector3(0.95f, 0.44f, 0.58f), 10.0f, 25.0f),
 		new CorotoSpec(TipoCoroto.MuebleMadera, "FREGADERO", "res://modelos/interiores/corotos/fregadero_meson.glb", new Vector3(0.84f, 0.90f, 0.66f), 26.0f, 45.0f),
@@ -2782,12 +2793,13 @@ public partial class EdificioInterior : Node3D
 		new CorotoSpec(TipoCoroto.MuebleMadera, "ESTANTE DE MERCANCÍA", "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(1.35f, 1.68f, 0.72f), 30.0f, 42.0f),
 		new CorotoSpec(TipoCoroto.Electrodomestico, "NEVERA COMERCIAL", "res://modelos/interiores/corotos/nevera_cocina.glb", new Vector3(0.80f, 1.82f, 0.72f), 52.0f, 65.0f),
 		new CorotoSpec(TipoCoroto.MuebleMadera, "SILLA", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(0.46f, 0.90f, 0.46f), 5.0f, 18.0f),
+		new CorotoSpec(TipoCoroto.Botiquin, "BOTIQUÍN 1ROS AUXILIOS", "", new Vector3(0.28f, 0.15f, 0.22f), 1.1f, 12.0f, 4),
 		new CorotoSpec(TipoCoroto.Televisor, "TV PANTALLA PLANA", "res://modelos/interiores/corotos/televisor_pantalla_plana.glb", new Vector3(1.05f, 0.65f, 0.18f), 11.0f, 15.0f),
 	};
 
 	private static CorotoSpec[] ObtenerCatalogoPisoSuperior() => new[]
 	{
-		new CorotoSpec(TipoCoroto.Botiquin, "BOTIQUÍN TÁCTICO", "", new Vector3(0.28f, 0.15f, 0.22f), 1.1f, 12.0f, 4),
+		new CorotoSpec(TipoCoroto.Botiquin, "BOTIQUÍN 1ROS AUXILIOS", "", new Vector3(0.28f, 0.15f, 0.22f), 1.1f, 12.0f, 4),
 		new CorotoSpec(TipoCoroto.ObjetoLiviano, "LADRILLO DE OBRA", "", new Vector3(0.24f, 0.10f, 0.12f), 1.8f, 16.0f, 0),
 		new CorotoSpec(TipoCoroto.SofaYCama, "CAMA MATRIMONIAL", "res://modelos/interiores/corotos/cama_matrimonial.glb", new Vector3(1.68f, 0.62f, 1.98f), 34.0f, 50.0f),
 		new CorotoSpec(TipoCoroto.Televisor, "TV PANTALLA PLANA", "res://modelos/interiores/corotos/televisor_pantalla_plana.glb", new Vector3(1.02f, 0.64f, 0.18f), 10.0f, 15.0f),

@@ -169,27 +169,31 @@ float noise2(vec2 p) {
 
 void fragment() {
 	float mag = clamp(impact_red, 0.0, 1.0);
-	vec2 d = UV - impact_uv;
-	float r = length(d * vec2(1.45, 1.0));
-	float ang = atan(d.y, d.x);
 
-	// Salpicadura orgánica radial + escurrimiento + grietas del impacto en el parabrisas
-	float n1 = noise2(UV * 10.0 + vec2(0.0, -mag * 0.4));
-	float n2 = noise2(UV * 26.0);
-	float splat = smoothstep(0.58 + mag * 0.45, 0.04, r - (n1 - 0.5) * 0.34);
-	float edgeVignette = smoothstep(0.18, 0.72, length((UV - vec2(0.5)) * vec2(1.15, 1.05)));
+	// Centro del parabrisas SIEMPRE 100% despejado para ver la vía: el tinte rojo y grietas rodean solo los bordes
+	vec2 pCenter = (UV - vec2(0.5)) * vec2(1.88, 1.96);
+	float distBorde = length(pCenter);
+	float distCaja = max(abs(UV.x - 0.5) * 2.0, abs(UV.y - 0.5) * 2.0);
+	float bordeMetric = mix(distBorde, distCaja, 0.45);
 
-	// Grietas radiales sutiles desde el punto de golpe (solo en golpes fuertes >= 0.45)
-	float rays = abs(sin(ang * 9.0 + n1 * 2.2));
-	float crack = smoothstep(0.955, 0.995, rays) * smoothstep(0.48, 0.05, r) * smoothstep(0.35, 0.75, mag);
-	float ringCrack = smoothstep(0.022, 0.004, abs(r - (0.14 + n2 * 0.03))) * smoothstep(0.42, 0.80, mag);
+	// Ventana central limpia (cierra levemente según intensidad del choque pero siempre deja ver claramente)
+	float radioLimpio = mix(0.68, 0.50, mag);
+	float maskBorde = smoothstep(radioLimpio, 1.02, bordeMetric);
 
-	// Tinte rojo del vidrio proporcional a la magnitud del choque
-	float tintBase = mag * 0.32 + edgeVignette * mag * 0.28 + splat * mag * 0.48;
-	float alpha = clamp(tintBase + (crack + ringCrack) * 0.42, 0.0, 0.84);
+	float n1 = noise2(UV * 10.0 + vec2(0.0, -mag * 0.35));
+	float n2 = noise2(UV * 24.0);
+	float ang = atan(pCenter.y, pCenter.x);
 
-	vec3 colSangre = mix(vec3(0.62, 0.02, 0.02), vec3(0.88, 0.05, 0.04), splat * 0.6 + n2 * 0.4);
-	vec3 colFinal = mix(colSangre, vec3(0.96, 0.72, 0.70), clamp((crack + ringCrack) * 0.65, 0.0, 0.75));
+	// Grietas finas exclusivamente en el marco/esquinas periféricas en choques fuertes
+	float rays = abs(sin(ang * 11.0 + n1 * 2.6));
+	float crackBorde = smoothstep(0.96, 0.996, rays) * smoothstep(radioLimpio + 0.04, 0.98, bordeMetric) * smoothstep(0.32, 0.78, mag);
+
+	// Tinte rojo degradado SOLO por los alrededores proporcional a la intensidad del choque
+	float edgeOrganic = clamp(maskBorde + (n1 - 0.5) * 0.16 * maskBorde, 0.0, 1.0);
+	float alpha = clamp(edgeOrganic * mag * 0.76 + crackBorde * 0.38, 0.0, 0.80);
+
+	vec3 colSangre = mix(vec3(0.58, 0.02, 0.02), vec3(0.92, 0.06, 0.04), n2 * 0.55 + edgeOrganic * 0.45);
+	vec3 colFinal = mix(colSangre, vec3(0.98, 0.76, 0.74), clamp(crackBorde * 0.70, 0.0, 0.75));
 	ALBEDO = colFinal;
 	ALPHA = alpha;
 }
@@ -287,6 +291,7 @@ void fragment() {
 	public bool Destruido { get; private set; } = false;
 	public bool Desintegrado { get; private set; } = false;
 	public bool Ardiendo { get; private set; } = false;
+	public bool VidriosRotos { get; private set; } = false;
 	private float _hpChatarra = 110.0f;
 
 	public bool OcupadoPorJugador => _piloto != null && IsInstanceValid(_piloto);
@@ -1252,6 +1257,153 @@ void fragment() {
 
 	public Node3D ObtenerRaizModelo() => _modeloRaiz;
 
+	/// <summary>
+	/// Procesa un golpe cuerpo a cuerpo realista (cuchillo o palanca):
+	/// - Vidrios/parabrisas se revientan al primer golpe.
+	/// - Cauchos se ponchan si se golpea la rueda.
+	/// - Cuchillo jamás hace explotar ni incendia un vehículo.
+	/// - Palanca abolla, daña focos y tras múltiples golpes inutiliza mecánicamente el vehículo (sin explosión).
+	/// </summary>
+	public bool RecibirGolpeMelee(
+		bool esPalanca,
+		Vector3 puntoImpacto,
+		Vector3 normalImpacto,
+		Vector3 impulso,
+		GestorDestruccion gestor,
+		out bool rompioVidrio,
+		out bool ponchCaucho)
+	{
+		rompioVidrio = false;
+		ponchCaucho = false;
+		if (Destruido || Desintegrado) return true;
+		_gestor = gestor ?? _gestor;
+
+		Transform3D inv = GlobalTransform.AffineInverse();
+		Vector3 lp = inv * puntoImpacto;
+		Vector3 ln = (inv.Basis * normalImpacto).Normalized();
+
+		// 1. Impacto en vidrio / parabrisas / ventanilla (zona de ventanas sobre la cintura de puerta, no techo plano horizontal)
+		float minYVidrio = Spec.Dim.Y * (EsAutobus ? 0.44f : 0.56f);
+		float maxYVidrio = Spec.Dim.Y * 0.96f;
+		float minZVidrio = EsAutobus ? -Spec.Dim.Z * 0.49f : -Spec.Dim.Z * 0.42f;
+		float maxZVidrio = EsAutobus ? Spec.Dim.Z * 0.48f : Spec.Dim.Z * 0.38f;
+		bool enCabinaY = lp.Y >= minYVidrio && lp.Y <= maxYVidrio && ln.Y < 0.82f;
+		bool enCabinaZ = lp.Z >= minZVidrio && lp.Z <= maxZVidrio;
+		if (enCabinaY && enCabinaZ && !VidriosRotos)
+		{
+			VidriosRotos = true;
+			rompioVidrio = true;
+			if (_matVidrio != null)
+			{
+				_matVidrio.AlbedoColor = new Color(0.14f, 0.16f, 0.18f, 0.06f);
+				_matVidrio.Roughness = 0.94f;
+			}
+			_gestor?.Audio?.ReproducirVidrioRoto(puntoImpacto);
+			Vector3 dirExp = (normalImpacto + Vector3.Up * 0.45f).Normalized();
+			_gestor?.CrearPuffVfx(puntoImpacto, dirExp * 2.2f, 0.18f, 0.78f, 0.36f, new Color(0.80f, 0.92f, 1.0f, 0.80f), false);
+			_gestor?.CrearPuffVfx(puntoImpacto, dirExp * 1.4f + Vector3.Up * 0.8f, 0.12f, 0.50f, 0.28f, new Color(0.92f, 0.96f, 1.0f, 0.85f), false);
+			DespertarFisica();
+			ApplyImpulse(impulso * (esPalanca ? 22.0f : 7.5f), puntoImpacto - GlobalPosition);
+			return false;
+		}
+
+		// 2. Impacto directo en caucho
+		int ruedaHit = DetectarCauchoImpactado(puntoImpacto);
+		if (ruedaHit >= 0)
+		{
+			ponchCaucho = ReventarCaucho(ruedaHit, puntoImpacto);
+			DespertarFisica();
+			ApplyImpulse(impulso * (esPalanca ? 20.0f : 6.0f), puntoImpacto - GlobalPosition);
+			return false;
+		}
+
+		float ladoLocal = Mathf.Clamp(lp.X / Mathf.Max(0.4f, Spec.Dim.X * 0.5f), -1.0f, 1.0f);
+
+		// 3. Cuchillo en carrocería metálica: solo raya pintura + chispas leves, NUNCA destruye ni explota el carro
+		if (!esPalanca)
+		{
+			DespertarFisica();
+			ApplyImpulse(impulso * 4.5f, puntoImpacto - GlobalPosition);
+			ActualizarVisualesDano(0.08f, ladoLocal);
+			if (VidriosRotos && _matVidrio != null)
+			{
+				_matVidrio.AlbedoColor = new Color(0.14f, 0.16f, 0.18f, 0.06f);
+				_matVidrio.Roughness = 0.94f;
+			}
+			return false;
+		}
+
+		// 4. Palanca (Crowbar) en carrocería / faros: abolla, daña motor progresivamente e inutiliza sin explotar
+		DespertarFisica();
+		ApplyImpulse(impulso * 32.0f, puntoImpacto - GlobalPosition);
+
+		bool enZonaFocos = Mathf.Abs(lp.Z) >= Spec.Dim.Z * 0.39f && lp.Y >= 0.30f && lp.Y <= Spec.Dim.Y * 0.56f;
+		if (enZonaFocos && _matOptics != null && _matOptics.EmissionEnergyMultiplier > 0.05f)
+		{
+			_matOptics.EmissionEnergyMultiplier = 0.0f;
+			if (_faroIzq != null) _faroIzq.Visible = false;
+			if (_faroDer != null) _faroDer.Visible = false;
+			_gestor?.Audio?.ReproducirVidrioRoto(puntoImpacto);
+			rompioVidrio = true;
+		}
+
+		float danoGolpe = EsAutobus ? 24.0f : 22.0f;
+		Salud = Mathf.Max(0.0f, Salud - danoGolpe);
+		ActualizarVisualesDano(0.45f, ladoLocal);
+		if (VidriosRotos && _matVidrio != null)
+		{
+			_matVidrio.AlbedoColor = new Color(0.14f, 0.16f, 0.18f, 0.06f);
+			_matVidrio.Roughness = 0.94f;
+		}
+
+		if (Salud <= SaludMax * 0.50f)
+		{
+			Vector3 capot = GlobalPosition + GlobalTransform.Basis.Z * (Spec.Dim.Z * 0.34f) + Vector3.Up * (Spec.Dim.Y * 0.58f);
+			_gestor?.CrearPuffVfx(capot, Vector3.Up * 1.9f, 0.24f, 0.95f, 0.58f, new Color(0.24f, 0.24f, 0.26f, 0.66f), false);
+		}
+
+		if (Salud <= 0.0f)
+		{
+			InutilizarPorGolpes(puntoImpacto);
+			return true;
+		}
+		return false;
+	}
+
+	private void InutilizarPorGolpes(Vector3 puntoImpacto)
+	{
+		if (Destruido) return;
+		Destruido = true;
+		Ardiendo = false;
+		VidriosRotos = true;
+		Salud = 0.0f;
+		_velAdelante = 0.0f;
+
+		if (_faroIzq != null) _faroIzq.Visible = false;
+		if (_faroDer != null) _faroDer.Visible = false;
+		if (_matOptics != null) _matOptics.EmissionEnergyMultiplier = 0.0f;
+		if (_matVidrio != null)
+		{
+			_matVidrio.AlbedoColor = new Color(0.14f, 0.16f, 0.18f, 0.06f);
+			_matVidrio.Roughness = 0.94f;
+		}
+		if (_matCarroceriaShader != null)
+		{
+			_matCarroceriaShader.SetShaderParameter("damage", 1.0f);
+			_matCarroceriaShader.SetShaderParameter("charred", 0.42f);
+		}
+
+		TieneConductorNpc = false;
+		if (_conductorVisual != null && IsInstanceValid(_conductorVisual)) _conductorVisual.Visible = false;
+		ActualizarVisibilidadCabina1P();
+
+		Vector3 humoMotor = GlobalPosition + GlobalTransform.Basis.Z * (Spec.Dim.Z * 0.34f) + Vector3.Up * (Spec.Dim.Y * 0.62f);
+		_gestor?.CrearPuffVfx(humoMotor, Vector3.Up * 2.4f, 0.40f, 1.55f, 0.95f, new Color(0.18f, 0.18f, 0.20f, 0.78f), false);
+		_gestor?.CrearPuffVfx(puntoImpacto, Vector3.Up * 1.6f, 0.16f, 0.55f, 0.26f, new Color(0.95f, 0.82f, 0.28f, 0.90f), true);
+		AlDestruirse?.Invoke();
+		_combate?.MostrarAlerta($"🔧 {Spec.Nombre} INUTILIZADO A GOLPES", 2.2f);
+	}
+
 	public void DespertarFisica()
 	{
 		if (Freeze)
@@ -1831,18 +1983,29 @@ void fragment() {
 		{
 			_matCarroceriaShader.SetShaderParameter("damage_amount", 1.0f);
 			_matCarroceriaShader.SetShaderParameter("charred", 0.92f);
-			_matCarroceriaShader.SetShaderParameter("ember_heat", 1.0f);
+			_matCarroceriaShader.SetShaderParameter("ember_heat", 0.65f);
+		}
+		else if (_matCarroceriaFallback != null)
+		{
+			// Autobús / vehículos con textura GLB: carbonizar conservando su textura original y detalles (nunca pintarlo rojo sólido!)
+			_matCarroceriaFallback.AlbedoColor = new Color(0.24f, 0.22f, 0.21f);
+			_matCarroceriaFallback.Roughness = 0.94f;
+			_matCarroceriaFallback.Metallic = 0.16f;
+			_matCarroceriaFallback.EmissionEnabled = false;
+			if (_matVidrio != null)
+			{
+				_matVidrio.AlbedoColor = new Color(0.08f, 0.09f, 0.11f, 0.58f);
+				_matVidrio.Roughness = 0.85f;
+			}
 		}
 		else if (_bodyMesh != null && _bodyMesh.Mesh != null)
 		{
 			var matChatarra = new StandardMaterial3D
 			{
-				AlbedoColor = new Color(0.24f, 0.19f, 0.16f),
-				Roughness = 0.90f,
-				Metallic = 0.28f,
-				EmissionEnabled = true,
-				Emission = new Color(0.85f, 0.28f, 0.04f),
-				EmissionEnergyMultiplier = 0.45f
+				AlbedoColor = new Color(0.20f, 0.19f, 0.18f),
+				Roughness = 0.94f,
+				Metallic = 0.22f,
+				EmissionEnabled = false
 			};
 			for (int s = 0; s < _bodyMesh.Mesh.GetSurfaceCount(); s++)
 			{
@@ -2463,8 +2626,15 @@ void fragment() {
 			}
 		}
 
-		// 1D. Salpicadura de agua si el vehículo cruza el Canal Río Güey
-		if (velImpacto > 2.2f && (_tickFisica % 3 == 0) && _mundo?.ParqueSantos != null && _mundo.ParqueSantos.EstaEnAguaCanal(GlobalPosition, out float yAguaVeh))
+		// 1D. Salpicadura de agua si el vehículo cruza el Canal Río Güey o una calle inundada (Extreme Weather)
+		float yAguaVeh = GlobalPosition.Y;
+		bool vehEnCanal = _mundo?.ParqueSantos != null && _mundo.ParqueSantos.EstaEnAguaCanal(GlobalPosition, out yAguaVeh);
+		bool vehEnInund = !vehEnCanal &&
+			(_mundo?.Clima?.NivelInundacion ?? 0.0f) > 0.22f &&
+			_mundo != null &&
+			Mathf.Abs(GlobalPosition.Y - _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z)) <= 1.8f;
+		if (vehEnInund) yAguaVeh = GlobalPosition.Y + 0.08f;
+		if (velImpacto > 2.2f && (_tickFisica % 3 == 0) && (vehEnCanal || vehEnInund))
 		{
 			float fVel = Mathf.Clamp(velImpacto / 16.0f, 0.25f, 1.0f);
 			Vector3 derV = GlobalTransform.Basis.X;

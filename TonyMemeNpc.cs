@@ -56,6 +56,8 @@ public partial class TonyMemeNpc : CharacterBody3D
 
 		CollisionLayer = 4; // Misma capa de NPCs/Enemigos
 		CollisionMask = 1;
+		FloorMaxAngle = Mathf.DegToRad(62.0f);
+		FloorSnapLength = 0.28f;
 
 		GlobalPosition = posAcera;
 		Rotation = new Vector3(0.0f, yawMirandoMinasGrill, 0.0f);
@@ -725,8 +727,19 @@ public partial class TonyMemeNpc : CharacterBody3D
 			{
 				Vector3 dir = new Vector3(deltaXZ.X, 0.0f, deltaXZ.Y).Normalized();
 				float vel = dist > 6.0f ? 6.2f : 4.2f;
+				Vector3 posAntes = GlobalPosition;
 				Velocity = new Vector3(dir.X * vel, Velocity.Y, dir.Z * vel);
 				MoveAndSlide();
+				Vector3 avance = GlobalPosition - posAntes;
+				avance.Y = 0.0f;
+				float esperado = vel * dt;
+				if (IsOnFloor() && esperado > 0.004f && avance.Length() < esperado * 0.35f)
+				{
+					if (!IntentarSubirAcera(dir, Mathf.Max(0.45f, vel * dt * 2.5f)) && Velocity.Y <= 0.1f)
+					{
+						Velocity = new Vector3(dir.X * vel, 3.2f, dir.Z * vel);
+					}
+				}
 				_rig?.ActualizarMovimiento(new Vector2(0.0f, dist > 6.0f ? 0.95f : 0.55f), IsOnFloor(), false, false, 0.0f, false);
 			}
 			else
@@ -752,5 +765,25 @@ public partial class TonyMemeNpc : CharacterBody3D
 				}
 			}
 		}
+	}
+
+	private bool IntentarSubirAcera(Vector3 dirHoriz, float paso)
+	{
+		var space = GetWorld3D()?.DirectSpaceState;
+		if (space == null || dirHoriz.LengthSquared() < 0.01f) return false;
+		Vector3 probe = GlobalPosition + dirHoriz * paso;
+		var q = PhysicsRayQueryParameters3D.Create(probe + Vector3.Up * 0.55f, probe - Vector3.Up * 0.12f);
+		q.CollisionMask = 1;
+		q.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
+		var hit = space.IntersectRay(q);
+		if (hit.Count == 0) return false;
+		float deltaY = hit["position"].AsVector3().Y - GlobalPosition.Y;
+		if (deltaY < 0.04f || deltaY > 0.48f) return false;
+
+		Transform3D xfUp = GlobalTransform;
+		xfUp.Origin += Vector3.Up * (deltaY + 0.04f);
+		if (TestMove(xfUp, dirHoriz * (paso * 0.85f))) return false;
+		GlobalPosition = xfUp.Origin + dirHoriz * (paso * 0.45f);
+		return true;
 	}
 }

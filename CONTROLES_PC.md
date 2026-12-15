@@ -7,15 +7,15 @@
 | `Ratón` / `↑ ↓ ← →` | Girar cámara y apuntar |
 | `Espacio` | Saltar / soltar gancho táctico / reaparecer al morir |
 | `Q` | Correr (sprint) / Turbo en vehículos y dron |
-| `C` | Alternar trote constante |
-| `Alt` | Mantener trote mientras se presiona |
+| `C` | Alternar marcha (Caminar → Trote → Correr → Casual) |
+| `Alt` | Cuerpo a tierra (**Prone** — sin arma en Casual / con arma si tienes una equipada) |
 | `V` | Cambiar vista (1ª Persona ⇄ 3ª Persona / cámara de vehículo) |
 | `+` | Acercar zoom óptico universal |
 | `-` | Alejar zoom óptico universal |
 | `Rueda del ratón` | Zoom óptico rápido / altura orbital en Satélite |
 | `E` | Usar / Interactuar (puertas, vehículos, ascensores, tanques de agua, sofás/sentarse, Control Remoto Smart TV 55", objetos/corotos, accesos del parque) |
 
-## 2. Combate, Arsenal (17 Armas + La Hora del Kung Fu) y Mochila
+## 2. Combate, Arsenal (19 Armas + La Hora del Kung Fu) y Mochila
 | Tecla | Función |
 | :--- | :--- |
 | `K` | Activar / desactivar **FIGHT (La Hora del Kung Fu)** |
@@ -24,9 +24,9 @@
 | `H` | Patada Giratoria (`Hurricane Kick`) en modo Fight |
 | `Ctrl` | Esquive rodando (`Roll`) / Barrida (`Slide` corriendo) en modo Fight |
 | `U` | Provocación (`Taunt`) en modo Fight *(a pie)* |
-| `G` | Siguiente arma (cicla las 17 armas) |
-| `[` | Arma anterior (cicla hacia atrás las 17 armas) |
-| `F6` | Abrir / cerrar Menú Holográfico de Arsenal (17 armas) |
+| `G` | Siguiente arma (cicla las 19 armas) |
+| `[` | Arma anterior (cicla hacia atrás las 19 armas) |
+| `F6` | Abrir / cerrar Menú Holográfico de Arsenal (19 armas: incluye Cuchillo Táctico y Palanca Crowbar) |
 | `R` | Recargar cargador (M16A2 / Dual SMG / Revólver .44) |
 | `Tab` | Abrir / cerrar Mochila Holográfica (4 slots · máx. 8.0 kg; selección con clic) |
 
@@ -34,8 +34,8 @@
 | Tecla | Función |
 | :--- | :--- |
 | `F` | Invocar / salir del Dron FPV |
-| `Numpad 8` | Subir altura del Dron FPV *(y altura orbital en Satélite)* |
-| `Numpad 2` | Bajar altura del Dron FPV *(y altura orbital en Satélite)* |
+| `8` / `Numpad 8` | Subir altura del Dron FPV *(y altura orbital en Satélite)* |
+| `2` / `Numpad 2` | Bajar altura del Dron FPV *(y altura orbital en Satélite)* |
 | `Q` | Turbo del Dron FPV *(y paneo rápido en Satélite)* |
 | *(Satélite #15)* | `WASD` / `Flechas` mover · `Clic Izq.` Ataque Aéreo · `Clic Der.` Suministro · `X` Sonar · `Esc` Salir |
 
@@ -57,10 +57,12 @@
 | Tecla | Función |
 | :--- | :--- |
 | `M` | Abrir / cerrar Mapa Grande táctico |
-| `N` | Cambiar Clima / Horario (`Real 24h → Día Soleado → Atardecer → Noche → Lluvia Nocturna`, permanece fijo) |
+| `N` | Cambiar Clima / Horario + **Extreme Weather** (`Real 24h (+eventos sorpresivos) → Día Soleado → Atardecer → Noche → Lluvia Nocturna → Tormenta Eléctrica → Huracán + Granizo + Inundación → Tornado EF-4 → Apocalipsis Climático`) |
 | `X` | Pulso de Sonar (Rayos X) |
 | `I` | Visión Nocturna (NVG) |
 | `Z` | Linterna de cabecera *(Auto / Encendida / Apagada, a pie)* |
+| `F8` | Abrir / cerrar **Binoculares Astronómicos** (`10x–45x` · rueda / `+/-` zoom · seguimiento ISS en vivo) |
+| `F9` | Simular paso orbital de la **Estación Espacial Internacional (ISS)** sobre Maracay (`95s`) |
 | `J` | Cambiar calidad gráfica (`Bajo / Medio / Alto / Ultra+`) |
 | `L` | Mostrar / ocultar etiquetas y marcadores 3D |
 | `F1` / `F2` / `F3` | Waypoints rápidos |

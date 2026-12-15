@@ -12,7 +12,7 @@ using System.Collections.Generic;
 /// </summary>
 public partial class AvatarRigController : Node3D
 {
-	public const int TotalArmas = 17;
+	public const int TotalArmas = 19;
 
 	private sealed class WeaponRigDef
 	{
@@ -22,6 +22,7 @@ public partial class AvatarRigController : Node3D
 		public float Escala = 1.0f;
 		public float TorsoBladeDeg = 0.0f;
 		public bool DedoIndiceGatillo = true;
+		public bool HandSigueRotacionArma = false;
 		public bool UsaIkDer = true;
 		public Vector3 GripR;
 		public Vector3 FingerDirR = Vector3.Forward;
@@ -177,12 +178,31 @@ public partial class AvatarRigController : Node3D
 			GripL = new Vector3(-0.020f, -0.004f, -0.006f), FingerDirL = new Vector3(0.66f, 0.08f, -0.75f), PalmDirL = new Vector3(0.78f, 0.22f, 0.58f),
 			PoleL = new Vector3(-0.62f, -0.72f, 0.30f), CurlIzq = 74.0f
 		},
+		// [17] Cuchillo Táctico de Combate (knife_clean.glb: filo al frente -Z, hoja +Y, empuñadura centrada en 0,0,0)
+		new()
+		{
+			Pos = new Vector3(0.24f, -0.18f, -0.35f), Offset1P = new Vector3(-0.045f, 0.085f, -0.02f),
+			RotDeg = new Vector3(-20.0f, 12.0f, 10.0f), Escala = 1.0f, TorsoBladeDeg = 12.0f,
+			DedoIndiceGatillo = false, HandSigueRotacionArma = true,
+			GripR = new Vector3(0.006f, 0.0f, 0.005f), FingerDirR = new Vector3(-0.08f, 0.0f, -0.996f), PalmDirR = Vector3.Left,
+			PoleR = new Vector3(0.78f, -0.52f, 0.34f), CurlDer = 82.0f, UsaIkIzq = false
+		},
+		// [18] Palanca Industrial Crowbar (crowbar_clean.glb: gancho curvo al frente -Z, barra +Y, agarre en 0,0,0)
+		new()
+		{
+			Pos = new Vector3(0.26f, -0.22f, -0.35f), Offset1P = new Vector3(-0.045f, 0.085f, -0.02f),
+			RotDeg = new Vector3(-24.0f, 8.0f, 12.0f), Escala = 1.0f, TorsoBladeDeg = 14.0f,
+			DedoIndiceGatillo = false, HandSigueRotacionArma = true,
+			GripR = new Vector3(0.008f, 0.0f, 0.005f), FingerDirR = new Vector3(-0.08f, 0.0f, -0.996f), PalmDirR = Vector3.Left,
+			PoleR = new Vector3(0.80f, -0.50f, 0.34f), CurlDer = 84.0f, UsaIkIzq = false
+		},
 	};
 
 	public int AvatarId { get; private set; } = -1;
 	public bool Cargado => _skeleton != null && GodotObject.IsInstanceValid(_skeleton);
 	public bool EnPrimeraPersona { get; private set; } = false;
 	public bool ModoCasual { get; private set; } = false;
+	public bool EnProne { get; private set; } = false;
 	public bool AnimacionCongelada { get; private set; } = false;
 	public float HipsRestY { get; private set; } = 1.00f;
 
@@ -237,6 +257,11 @@ public partial class AvatarRigController : Node3D
 	private float _recoilPitch = 0.0f;
 	private float _recoilDualDerZ = 0.0f;
 	private float _recoilDualIzqZ = 0.0f;
+	private float _meleeSwingTimer = 0.0f;
+	private float _meleeSwingDur = 0.30f;
+	private int _meleeSwingCombo = 0;
+	private bool _meleeSwingEsPalanca = false;
+	private int _meleeAutoComboCounter = 0;
 
 	private int _armaActual = 0;
 	private float _timerOcultarMano = 0.0f;
@@ -518,7 +543,9 @@ public partial class AvatarRigController : Node3D
 
 		var rootTree = new AnimationNodeBlendTree();
 
-		// 1. BlendSpace2D SOLO para movimiento (SyncMode.Independent, SIN idle en el centro -> cero patinaje al empezar a caminar)
+		string ClipLoc(string nombre, string fallback) => (lib != null && lib.HasAnimation(nombre)) ? nombre : fallback;
+
+		// 1. BlendSpace2D SOLO para movimiento (aceleración progresiva real: Walking -> Running -> Medium Run -> Fast Run)
 		var bsMove = new AnimationNodeBlendSpace2D
 		{
 			BlendMode = AnimationNodeBlendSpace2D.BlendModeEnum.Interpolated,
@@ -526,8 +553,10 @@ public partial class AvatarRigController : Node3D
 			MinSpace = new Vector2(-1.1f, -1.1f),
 			MaxSpace = new Vector2(1.1f, 1.1f)
 		};
-		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "walk" }, new Vector2(0.0f, 0.48f), -1, "walk");
-		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_run" }, new Vector2(0.0f, 1.0f), -1, "run");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("loco_walk", "walk") }, new Vector2(0.0f, 0.36f), -1, "walk");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("loco_jog", "walk") }, new Vector2(0.0f, 0.62f), -1, "jog");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("loco_run_med", "rifle_run") }, new Vector2(0.0f, 0.82f), -1, "run_med");
+		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("loco_run_fast", "rifle_run") }, new Vector2(0.0f, 1.0f), -1, "run_fast");
 		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_walk_back" }, new Vector2(0.0f, -0.48f), -1, "walk_b");
 		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_run_back" }, new Vector2(0.0f, -1.0f), -1, "run_b");
 		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_strafe_left" }, new Vector2(-0.85f, 0.0f), -1, "strafe_l");
@@ -557,7 +586,9 @@ public partial class AvatarRigController : Node3D
 		stateTrans.AddInput("kf_hit_chest");
 		stateTrans.AddInput("kf_hit_head");
 		stateTrans.AddInput("kf_knockback");
-		stateTrans.SetInputReset(2, true); // Reiniciar siempre el salto desde el despegue exacto de D:\o_s_s
+		stateTrans.AddInput("prone_idle");
+		stateTrans.AddInput("prone_crawl");
+		stateTrans.SetInputReset(2, true); // Reiniciar siempre el salto desde el despegue
 		stateTrans.SetInputReset(6, true);
 		stateTrans.SetInputReset(9, true);
 		for (int kfReset = 11; kfReset <= 22; kfReset++)
@@ -565,11 +596,13 @@ public partial class AvatarRigController : Node3D
 			if (kfReset != 16 && kfReset != 18) stateTrans.SetInputReset(kfReset, true);
 		}
 
-		var animIdleStand = new AnimationNodeAnimation { Animation = "idle" };
+		var animIdleStand = new AnimationNodeAnimation { Animation = ClipLoc("loco_idle", "idle") };
 		var moveScale = new AnimationNodeTimeScale();
-		string clipJump = lib != null && lib.HasAnimation("jump_oss")
-			? "jump_oss"
-			: (lib != null && lib.HasAnimation("rifle_jump_clean") ? "rifle_jump_clean" : "rifle_jump");
+		string clipJump = lib != null && lib.HasAnimation("loco_jump")
+			? "loco_jump"
+			: (lib != null && lib.HasAnimation("jump_oss")
+				? "jump_oss"
+				: (lib != null && lib.HasAnimation("rifle_jump_clean") ? "rifle_jump_clean" : "rifle_jump"));
 		var animJump = new AnimationNodeAnimation { Animation = clipJump };
 		var animDriving = new AnimationNodeAnimation { Animation = "driving" };
 		var animPlantGround = new AnimationNodeAnimation { Animation = "plant_c4_ground" };
@@ -639,9 +672,12 @@ public partial class AvatarRigController : Node3D
 		rootTree.AddNode("kf_hit_chest", new AnimationNodeAnimation { Animation = ClipKf("kf_hit_chest", "hit_reaction") });
 		rootTree.AddNode("kf_hit_head", new AnimationNodeAnimation { Animation = ClipKf("kf_hit_head", "hit_reaction") });
 		rootTree.AddNode("kf_knockback", new AnimationNodeAnimation { Animation = ClipKf("kf_knockback", "hit_reaction") });
+		rootTree.AddNode("prone_idle", new AnimationNodeAnimation { Animation = ClipLoc("prone_idle", "crouch_idle") });
+		rootTree.AddNode("prone_crawl_anim", new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl", "crouch_walk") });
+		rootTree.AddNode("prone_crawl", new AnimationNodeTimeScale());
 		rootTree.AddNode("state", stateTrans);
 
-		rootTree.AddNode("pose_idle", new AnimationNodeAnimation { Animation = "idle" });
+		rootTree.AddNode("pose_idle", new AnimationNodeAnimation { Animation = ClipLoc("loco_idle", "idle") });
 		rootTree.AddNode("pose_tablet", new AnimationNodeAnimation { Animation = "satellite_tablet" });
 		rootTree.AddNode("upper_pose", upperPoseTrans);
 
@@ -681,6 +717,9 @@ public partial class AvatarRigController : Node3D
 		rootTree.ConnectNode("state", 20, "kf_hit_chest");
 		rootTree.ConnectNode("state", 21, "kf_hit_head");
 		rootTree.ConnectNode("state", 22, "kf_knockback");
+		rootTree.ConnectNode("prone_crawl", 0, "prone_crawl_anim");
+		rootTree.ConnectNode("state", 23, "prone_idle");
+		rootTree.ConnectNode("state", 24, "prone_crawl");
 
 		rootTree.ConnectNode("upper_pose", 0, "pose_idle");
 		rootTree.ConnectNode("upper_pose", 1, "pose_tablet");
@@ -711,6 +750,7 @@ public partial class AvatarRigController : Node3D
 
 		CambiarEstadoAnim("idle_stand");
 		_animTree.Set("parameters/move_scale/scale", 1.0f);
+		_animTree.Set("parameters/prone_crawl/scale", 1.0f);
 		_animTree.Set("parameters/upper_pose/transition_request", "idle");
 		_animTree.Set("parameters/plant_ground/scale", 2.1f);
 		_animTree.Set("parameters/action_scale/scale", 1.0f);
@@ -882,6 +922,12 @@ public partial class AvatarRigController : Node3D
 			_revolverTrigger = _propsArma[16].FindChild("trigger", true, false) as Node3D;
 			_revolverUnloader = _propsArma[16].FindChild("unloader", true, false) as Node3D;
 		}
+
+		// [17] Cuchillo Táctico de Combate (knife_clean.glb)
+		MontarGlbEnAimPivot(17, AvatarCatalog.RutaCuchillo, "WeaponSlot_17_Cuchillo");
+
+		// [18] Palanca Industrial Crowbar (crowbar_clean.glb)
+		MontarGlbEnAimPivot(18, AvatarCatalog.RutaPalanca, "WeaponSlot_18_Palanca");
 	}
 
 	private static Node3D CrearModeloHumoM18()
@@ -1011,13 +1057,14 @@ public partial class AvatarRigController : Node3D
 
 	public void EquiparArma(int armaTipo)
 	{
-		if (armaTipo == 17)
+		if (armaTipo == 254)
 		{
 			EstablecerModoKungFu(true);
 			return;
 		}
 		EstablecerModoKungFu(false);
 		_armaActual = Mathf.Clamp(armaTipo, 0, TotalArmas - 1);
+		_meleeSwingTimer = 0.0f;
 		ActualizarVisibilidadArmas();
 
 		if (_animTree != null)
@@ -1057,6 +1104,13 @@ public partial class AvatarRigController : Node3D
 		if (ModoKungFu == activo) return;
 		ModoKungFu = activo;
 		if (!activo) BloqueandoKungFu = false;
+		ActualizarVisibilidadArmas();
+	}
+
+	public void EstablecerProne(bool prone)
+	{
+		if (EnProne == prone) return;
+		EnProne = prone;
 		ActualizarVisibilidadArmas();
 	}
 
@@ -1262,6 +1316,22 @@ public partial class AvatarRigController : Node3D
 			return;
 		}
 
+		if (EnProne && enSuelo)
+		{
+			_corriendoAnim = false;
+			bool gateando = velLocal.LengthSquared() > 0.004f;
+			CambiarEstadoAnim(gateando ? "prone_crawl" : "prone_idle");
+			if (gateando)
+			{
+				float scProne = velLocal.Y < -0.10f ? -1.0f : Mathf.Clamp(moveTimeScale, 0.70f, 1.35f);
+				_animTree.Set("parameters/prone_crawl/scale", scProne);
+			}
+			bool oneShotProne = (bool)_animTree.Get("parameters/upper_oneshot/active");
+			float curU = (float)_animTree.Get("parameters/upper_blend/blend_amount");
+			_animTree.Set("parameters/upper_blend/blend_amount", Mathf.MoveToward(curU, oneShotProne ? 1.0f : 0.0f, 0.35f));
+			return;
+		}
+
 		if (!enSuelo)
 		{
 			CambiarEstadoAnim("jump");
@@ -1283,15 +1353,33 @@ public partial class AvatarRigController : Node3D
 		}
 
 		bool oneShotActivo = (bool)_animTree.Get("parameters/upper_oneshot/active");
-		bool casualSinRifleUpper = ModoCasual && enSuelo && velLocal.LengthSquared() > 0.0025f &&
-								   (velLocal.Y < -0.10f || Mathf.Abs(velLocal.X) > 0.25f || velLocal.Y > 0.52f);
-		float targetUpper = oneShotActivo ? 1.0f : (casualSinRifleUpper ? 0.88f : (enModoSatelite && !ModoCasual ? 0.85f : 0.0f));
+		// En avance hacia adelante (Walk/Jog/Medium Run/Fast Run) NO bloquear brazos con idle;
+		// solo suavizar upper body en retroceso o strafe lateral sin armas.
+		bool retrocesoOStrafeCasual = ModoCasual && enSuelo && velLocal.LengthSquared() > 0.0025f &&
+									  (velLocal.Y < -0.10f || Mathf.Abs(velLocal.X) > 0.30f);
+		float targetUpper = oneShotActivo ? 1.0f : (retrocesoOStrafeCasual ? 0.78f : (enModoSatelite && !ModoCasual ? 0.85f : 0.0f));
 		float curUpper = (float)_animTree.Get("parameters/upper_blend/blend_amount");
 		_animTree.Set("parameters/upper_blend/blend_amount", Mathf.MoveToward(curUpper, targetUpper, 0.35f));
 	}
 
+	public void ReproducirAtaqueMelee(bool esPalanca, int comboIdx)
+	{
+		_meleeSwingEsPalanca = esPalanca;
+		_meleeSwingCombo = esPalanca ? Mathf.PosMod(comboIdx, 2) : Mathf.PosMod(comboIdx, 3);
+		_meleeSwingDur = esPalanca
+			? (_meleeSwingCombo == 0 ? 0.44f : 0.46f)
+			: (_meleeSwingCombo == 2 ? 0.31f : 0.27f);
+		_meleeSwingTimer = _meleeSwingDur;
+	}
+
 	public void ReproducirDisparo()
 	{
+		if (_armaActual == 17 || _armaActual == 18)
+		{
+			bool esPal = _armaActual == 18;
+			ReproducirAtaqueMelee(esPal, _meleeAutoComboCounter++);
+			return;
+		}
 		if (_armaActual == 4) _minigunSpinSpeed = 48.0f;
 		if (_armaActual == 0 || _armaActual == 1 || _armaActual == 2 || _armaActual == 3 || _armaActual == 4 || _armaActual == 7 || _armaActual == 16)
 		{
@@ -1393,12 +1481,110 @@ public partial class AvatarRigController : Node3D
 		_animTree.Set("parameters/upper_blend/blend_amount", 1.0f);
 	}
 
+	private void EvaluarAnimacionMelee(out Vector3 posOff, out Vector3 rotDegOff, out float torsoYawExtraDeg)
+	{
+		posOff = Vector3.Zero;
+		rotDegOff = Vector3.Zero;
+		torsoYawExtraDeg = 0.0f;
+		if (_meleeSwingTimer <= 0.0f || _meleeSwingDur <= 0.001f || (_armaActual != 17 && _armaActual != 18)) return;
+
+		float p = 1.0f - Mathf.Clamp(_meleeSwingTimer / _meleeSwingDur, 0.0f, 1.0f);
+		// Fases fluidas: 0..0.24 preparación (windup), 0.24..0.58 golpe rápido (strike), 0.58..1.0 retorno a guardia
+		Vector3 windPos, strikePos;
+		Vector3 windRot, strikeRot;
+		float windTorso, strikeTorso;
+
+		if (!_meleeSwingEsPalanca)
+		{
+			// CUCHILLO TÁCTICO: combo de 3 golpes (tajo diagonal der->izq, revés izq->der, estocada frontal)
+			if (_meleeSwingCombo == 0)
+			{
+				windPos = new Vector3(0.11f, 0.10f, 0.06f);
+				windRot = new Vector3(24.0f, -26.0f, -28.0f);
+				windTorso = -10.0f;
+				strikePos = new Vector3(-0.34f, -0.06f, -0.14f);
+				strikeRot = new Vector3(-56.0f, 54.0f, 70.0f);
+				strikeTorso = 24.0f;
+			}
+			else if (_meleeSwingCombo == 1)
+			{
+				windPos = new Vector3(-0.26f, 0.02f, -0.05f);
+				windRot = new Vector3(-22.0f, 46.0f, 66.0f);
+				windTorso = 16.0f;
+				strikePos = new Vector3(0.16f, 0.06f, -0.12f);
+				strikeRot = new Vector3(-42.0f, -40.0f, -52.0f);
+				strikeTorso = -20.0f;
+			}
+			else
+			{
+				windPos = new Vector3(0.04f, -0.05f, 0.10f);
+				windRot = new Vector3(-62.0f, 8.0f, 16.0f);
+				windTorso = -8.0f;
+				strikePos = new Vector3(-0.08f, 0.03f, -0.22f);
+				strikeRot = new Vector3(-82.0f, 12.0f, 34.0f);
+				strikeTorso = 18.0f;
+			}
+		}
+		else
+		{
+			// PALANCA CROWBAR: combo de 2 golpes pesados (martillazo diagonal superior y barrido cruzado industrial)
+			if (_meleeSwingCombo == 0)
+			{
+				windPos = new Vector3(0.10f, 0.22f, 0.09f);
+				windRot = new Vector3(42.0f, -18.0f, -22.0f);
+				windTorso = -16.0f;
+				strikePos = new Vector3(-0.32f, -0.16f, -0.16f);
+				strikeRot = new Vector3(-92.0f, 44.0f, 56.0f);
+				strikeTorso = 28.0f;
+			}
+			else
+			{
+				windPos = new Vector3(-0.26f, -0.03f, 0.04f);
+				windRot = new Vector3(-28.0f, 50.0f, 72.0f);
+				windTorso = 18.0f;
+				strikePos = new Vector3(0.15f, 0.09f, -0.15f);
+				strikeRot = new Vector3(-76.0f, -36.0f, -62.0f);
+				strikeTorso = -24.0f;
+			}
+		}
+
+		if (p < 0.24f)
+		{
+			float t = p / 0.24f;
+			float e = t * t * (3.0f - 2.0f * t);
+			posOff = Vector3.Zero.Lerp(windPos, e);
+			rotDegOff = Vector3.Zero.Lerp(windRot, e);
+			torsoYawExtraDeg = Mathf.Lerp(0.0f, windTorso, e);
+		}
+		else if (p < 0.56f)
+		{
+			float t = (p - 0.24f) / 0.32f;
+			// Curva explosiva de impacto (acelera rápido hacia el pico del tajo/golpe)
+			float e = 1.0f - Mathf.Pow(1.0f - t, 3.0f);
+			posOff = windPos.Lerp(strikePos, e);
+			rotDegOff = windRot.Lerp(strikeRot, e);
+			torsoYawExtraDeg = Mathf.Lerp(windTorso, strikeTorso, e);
+		}
+		else
+		{
+			float t = (p - 0.56f) / 0.44f;
+			float e = t * t * (3.0f - 2.0f * t);
+			posOff = strikePos.Lerp(Vector3.Zero, e);
+			rotDegOff = strikeRot.Lerp(Vector3.Zero, e);
+			torsoYawExtraDeg = Mathf.Lerp(strikeTorso, 0.0f, e);
+		}
+	}
+
 	private void ActualizarAimPivotTransform(Vector3 extraLocalOffset = default)
 	{
 		if (_aimPivot == null || !GodotObject.IsInstanceValid(_aimPivot)) return;
-		float pitch = _modoPreview ? 0.0f : (_aimPitchRad + _recoilPitch);
-		float pivY = (EnPrimeraPersona && !_modoPreview) ? _shoulderHeight : _liveAimPivotY;
-		float pivZ = (EnPrimeraPersona && !_modoPreview) ? 0.0f : _liveAimPivotZ;
+		float pitch = _modoPreview ? 0.0f : (EnProne ? Mathf.Clamp(_aimPitchRad, Mathf.DegToRad(-20.0f), Mathf.DegToRad(28.0f)) : (_aimPitchRad + _recoilPitch));
+		float pivY = EnProne
+			? Mathf.Clamp(_liveAimPivotY + 0.06f, 0.24f, 0.52f)
+			: ((EnPrimeraPersona && !_modoPreview) ? _shoulderHeight : _liveAimPivotY);
+		float pivZ = EnProne
+			? (_liveAimPivotZ - (EnPrimeraPersona && !_modoPreview ? 0.14f : 0.06f))
+			: ((EnPrimeraPersona && !_modoPreview) ? 0.0f : _liveAimPivotZ);
 		_aimPivot.Position = new Vector3(0.0f, pivY, pivZ + _recoilBackZ);
 		_aimPivot.Rotation = new Vector3(pitch, 0.0f, 0.0f);
 
@@ -1416,7 +1602,11 @@ public partial class AvatarRigController : Node3D
 		}
 		else if (_propsArma[_armaActual] != null)
 		{
-			_propsArma[_armaActual].Position = def.Pos + off1p + extraLocalOffset;
+			EvaluarAnimacionMelee(out Vector3 meleePos, out Vector3 meleeRotDeg, out _);
+			// Escala el arco de movimiento melee según el alcance real de brazo de cada avatar (avatar_01..07)
+			float reachScale = Mathf.Clamp(_armReach / 0.48f, 0.86f, 1.08f);
+			_propsArma[_armaActual].Position = def.Pos + off1p + extraLocalOffset + meleePos * reachScale;
+			_propsArma[_armaActual].RotationDegrees = def.RotDeg + meleeRotDeg;
 		}
 	}
 
@@ -1458,6 +1648,7 @@ public partial class AvatarRigController : Node3D
 		_recoilPitch = Mathf.MoveToward(_recoilPitch, 0.0f, dt * 0.35f);
 		_recoilDualDerZ = Mathf.MoveToward(_recoilDualDerZ, 0.0f, dt * 0.55f);
 		_recoilDualIzqZ = Mathf.MoveToward(_recoilDualIzqZ, 0.0f, dt * 0.55f);
+		if (_meleeSwingTimer > 0.0f) _meleeSwingTimer = Mathf.Max(0.0f, _meleeSwingTimer - dt);
 
 		ActualizarAimPivotTransform();
 
@@ -1639,12 +1830,14 @@ public partial class AvatarRigController : Node3D
 
 		if (_enVehiculo) return;
 
-		// 3. Inclinación natural de cintura para arriba (Spine -> Chest -> UpperChest -> Neck -> Head) al apuntar/mirar arriba o abajo (como en o_s_s)
+		// 3. Inclinación natural de cintura para arriba (en Modo Casual 3P / Prone no doblar columna para evitar joroba)
 		bool enAccion = EnAccionAnimadaMano();
 		if (!_modoPreview && !enAccion && Mathf.Abs(_aimPitchRad) >= 0.008f)
 		{
-			float factorPitch = _enAsiento ? 0.55f : (EnPrimeraPersona ? 0.45f : 1.0f);
-			float pTotal = _aimPitchRad * factorPitch;
+			bool soloCuelloCabeza = EnProne || (ModoCasual && !EnPrimeraPersona);
+			float maxPitchProne = EnProne ? Mathf.Clamp(_aimPitchRad, Mathf.DegToRad(-20.0f), Mathf.DegToRad(28.0f)) : _aimPitchRad;
+			float factorPitch = _enAsiento ? 0.55f : (EnPrimeraPersona ? 0.45f : (soloCuelloCabeza ? 0.65f : 1.0f));
+			float pTotal = maxPitchProne * factorPitch;
 			void AplicarPitchHueso(int boneIdx, float peso)
 			{
 				if (boneIdx < 0 || Mathf.Abs(peso) < 0.001f) return;
@@ -1652,11 +1845,14 @@ public partial class AvatarRigController : Node3D
 				_skeleton.SetBonePoseRotation(boneIdx, q * new Quaternion(Vector3.Right, -pTotal * peso));
 				_skeleton.ForceUpdateBoneChildTransform(boneIdx);
 			}
-			AplicarPitchHueso(_boneSpineIdx, _enAsiento ? 0.14f : 0.22f);
-			AplicarPitchHueso(_boneChestIdx, _enAsiento ? 0.18f : 0.26f);
-			AplicarPitchHueso(_boneUpperChestIdx, _enAsiento ? 0.18f : 0.22f);
-			AplicarPitchHueso(_boneNeckIdx, 0.14f);
-			AplicarPitchHueso(_boneHeadIdx, 0.16f);
+			if (!soloCuelloCabeza)
+			{
+				AplicarPitchHueso(_boneSpineIdx, _enAsiento ? 0.14f : 0.22f);
+				AplicarPitchHueso(_boneChestIdx, _enAsiento ? 0.18f : 0.26f);
+				AplicarPitchHueso(_boneUpperChestIdx, _enAsiento ? 0.18f : 0.22f);
+			}
+			AplicarPitchHueso(_boneNeckIdx, soloCuelloCabeza ? 0.24f : 0.14f);
+			AplicarPitchHueso(_boneHeadIdx, soloCuelloCabeza ? 0.36f : 0.16f);
 		}
 
 		if (_enAsiento) return;
@@ -1674,11 +1870,13 @@ public partial class AvatarRigController : Node3D
 		// En Modo Casual o Kung Fu el avatar combate/camina desarmado (sin giro táctico ni IK de arma)
 		if (ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu) return;
 
-		// 4. Giro táctico de torso (bladed stance) para rifles/lanzadores y compensación de cabeza al frente
+		// 4. Giro táctico de torso (bladed stance) para rifles/lanzadores + torsión dinámica en tajos/golpes melee (omitir en Prone)
 		var def = ArmaRigs[_armaActual];
-		if (Mathf.Abs(def.TorsoBladeDeg) > 0.1f)
+		EvaluarAnimacionMelee(out _, out _, out float torsoMeleeExtraDeg);
+		float bladeTotalDeg = EnProne ? 0.0f : (def.TorsoBladeDeg + torsoMeleeExtraDeg);
+		if (Mathf.Abs(bladeTotalDeg) > 0.1f)
 		{
-			float bladeRad = Mathf.DegToRad(def.TorsoBladeDeg);
+			float bladeRad = Mathf.DegToRad(bladeTotalDeg);
 			if (_boneChestIdx >= 0)
 			{
 				var q = _skeleton.GetBonePoseRotation(_boneChestIdx);
@@ -1705,16 +1903,23 @@ public partial class AvatarRigController : Node3D
 			}
 		}
 
-		// 5. Seguir en vivo la altura y avance real de los hombros del avatar en 3ª persona
-		// (evita que al correr, trotar o saltar el arma quede flotando a la altura de la cabeza/cuello)
-		if ((!EnPrimeraPersona || _modoPreview) && _boneLeftUpperArmIdx >= 0 && _boneRightUpperArmIdx >= 0)
+		// 5. Seguir en vivo la altura y avance real de los hombros del avatar en 3ª persona (y también en 1P cuando está en Prone)
+		if ((EnProne || !EnPrimeraPersona || _modoPreview) && _boneLeftUpperArmIdx >= 0 && _boneRightUpperArmIdx >= 0)
 		{
 			Transform3D invRig = GlobalTransform.AffineInverse();
 			Vector3 shL = invRig * (_skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin);
 			Vector3 shR = invRig * (_skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin);
 			Vector3 shMid = 0.5f * (shL + shR);
-			_liveAimPivotY = Mathf.Clamp(shMid.Y, _shoulderHeight - 0.42f, _shoulderHeight + 0.38f);
-			_liveAimPivotZ = Mathf.Clamp(shMid.Z, -0.26f, 0.16f);
+			if (EnProne)
+			{
+				_liveAimPivotY = Mathf.Clamp(shMid.Y, 0.14f, 0.56f);
+				_liveAimPivotZ = Mathf.Clamp(shMid.Z, -0.35f, 0.45f);
+			}
+			else
+			{
+				_liveAimPivotY = Mathf.Clamp(shMid.Y, _shoulderHeight - 0.42f, _shoulderHeight + 0.38f);
+				_liveAimPivotZ = Mathf.Clamp(shMid.Z, -0.26f, 0.16f);
+			}
 		}
 		else
 		{
@@ -1755,9 +1960,10 @@ public partial class AvatarRigController : Node3D
 
 		if (def.UsaIkDer)
 		{
+			Basis handRefBasis = def.HandSigueRotacionArma ? xfDer.Basis.Orthonormalized() : rigBasis;
 			Vector3 targetDerW = xfDer * def.GripR;
-			Vector3 fingerDerW = (rigBasis * def.FingerDirR).Normalized();
-			Vector3 palmDerW = (rigBasis * def.PalmDirR).Normalized();
+			Vector3 fingerDerW = (handRefBasis * def.FingerDirR).Normalized();
+			Vector3 palmDerW = (handRefBasis * def.PalmDirR).Normalized();
 			Vector3 poleDerW = (GlobalTransform.Basis * def.PoleR).Normalized();
 			ResolverIkBrazo(_boneRightShoulderIdx, _boneRightUpperArmIdx, _boneRightLowerArmIdx, _boneRightHandIdx,
 				targetDerW, fingerDerW, palmDerW, poleDerW, 0.052f, true);
@@ -1777,18 +1983,22 @@ public partial class AvatarRigController : Node3D
 				targetIzqW, fingerIzqW, palmIzqW, poleIzqW, 0.052f, false);
 			AplicarCierreDedos(_dedosIzq, _pulgarIzq, def.CurlIzq, false, def.EsDual && def.DedoIndiceGatillo);
 		}
-		else if (_estadoAnimActual == "move" && _corriendoAnim && _boneLeftUpperArmIdx >= 0)
+		else if (_boneLeftUpperArmIdx >= 0 && (_armaActual == 17 || _armaActual == 18))
 		{
-			// Con armas de una mano (C4/Granadas) corriendo, evitar que rifle_run estire el brazo izquierdo sosteniendo un rifle invisible
+			// Guardia natural / contrapeso del brazo izquierdo con Cuchillo o Palanca (evita pose fantasma de rifle en cualquier movimiento)
 			Vector3 shLW = _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin;
 			Vector3 fwdW = -GlobalTransform.Basis.Z;
 			Vector3 rightW = GlobalTransform.Basis.X;
-			Vector3 targetLibre = shLW + Vector3.Down * 0.34f + fwdW * 0.14f - rightW * 0.06f;
-			Vector3 fingerLibre = (fwdW * 0.70f + Vector3.Down * 0.70f).Normalized();
-			Vector3 poleLibre = (-rightW * 0.55f + Vector3.Down * 0.55f - fwdW * 0.62f).Normalized();
+			float swingRetro = Mathf.Clamp(torsoMeleeExtraDeg / 30.0f, -0.8f, 1.0f);
+			Vector3 targetGuard = shLW
+				+ Vector3.Down * (_corriendoAnim ? 0.30f : 0.24f)
+				+ fwdW * (0.20f - swingRetro * 0.12f)
+				- rightW * (0.04f + swingRetro * 0.08f);
+			Vector3 fingerGuard = (fwdW * 0.78f + rightW * 0.24f + Vector3.Down * 0.42f).Normalized();
+			Vector3 poleGuard = (-rightW * 0.65f + Vector3.Down * 0.58f - fwdW * 0.48f).Normalized();
 			ResolverIkBrazo(_boneLeftShoulderIdx, _boneLeftUpperArmIdx, _boneLeftLowerArmIdx, _boneLeftHandIdx,
-				targetLibre, fingerLibre, rightW, poleLibre, 0.045f, false);
-			AplicarCierreDedos(_dedosIzq, _pulgarIzq, 32.0f, false, false);
+				targetGuard, fingerGuard, rightW, poleGuard, 0.045f, false);
+			AplicarCierreDedos(_dedosIzq, _pulgarIzq, 48.0f, false, false);
 		}
 	}
 

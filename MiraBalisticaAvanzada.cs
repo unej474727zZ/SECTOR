@@ -97,7 +97,8 @@ public partial class MiraBalisticaAvanzada : Control
 	{
 		if (_contenedorTexto != null && GodotObject.IsInstanceValid(_contenedorTexto)) return;
 
-		var shContraste = !_esMovil ? ResourceLoader.Load<Shader>("res://shaders/texto_contraste_dinamico.gdshader") : null;
+		// Desactivar hint_screen_texture en móvil y GPU integrada (evita 4 blits completos de pantalla por frame)
+		var shContraste = (!_esMovil && !GestorGraficosMaracay.EsGpuIntegradaActual) ? ResourceLoader.Load<Shader>("res://shaders/texto_contraste_dinamico.gdshader") : null;
 		ShaderMaterial CrearMat() => shContraste != null ? new ShaderMaterial { Shader = shContraste } : null;
 
 		_contenedorTexto = new VBoxContainer
@@ -178,10 +179,12 @@ public partial class MiraBalisticaAvanzada : Control
 		_mundo.AddChild(_nodoMesh3D);
 	}
 
+	public bool EstaActiva => _activo;
+
 	private ModoBalistico DeterminarModoActivo()
 	{
 		if (_jugador == null || !GodotObject.IsInstanceValid(_jugador)) return ModoBalistico.Ninguno;
-		if (_jugador.EstaMuerto || _jugador.EnModoGeneral) return ModoBalistico.Ninguno;
+		if (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnModoCasual || _jugador.EnModoKungFu || _jugador.BinocularesActivos) return ModoBalistico.Ninguno;
 		if (_jugador.EnTanque) return ModoBalistico.Tanque125mm;
 		if (_jugador.EnVehiculo) return ModoBalistico.Ninguno;
 		if (_jugador.ArmaActualEsRpg) return ModoBalistico.Rpg7;

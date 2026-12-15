@@ -531,6 +531,13 @@ def main():
             run_cmd(["scp", *ssh_opts, tv_srv, f"{VPS_HOST}:/opt/sector5/tv_stream_server.py"])
             run_cmd(["ssh", *ssh_opts, VPS_HOST, "systemctl restart sector5-tv && systemctl is-active sector5-tv"])
 
+        sky_srv = os.path.join(PROJECT_DIR, "vps_server", "cielo_astronomico_server.py")
+        sky_cat = os.path.join(PROJECT_DIR, "vps_server", "sky_catalog_maracay.json")
+        if os.path.isfile(sky_srv):
+            files_sky = [sky_srv] + ([sky_cat] if os.path.isfile(sky_cat) else [])
+            run_cmd(["scp", *ssh_opts, *files_sky, f"{VPS_HOST}:/opt/sector5/"])
+            run_cmd(["ssh", *ssh_opts, VPS_HOST, "systemctl restart sector5-sky && systemctl is-active sector5-sky"])
+
         if os.path.isfile(server_bin):
             print("\n[SERVER] Subiendo Servidor Dedicado Sector 5 al VPS (/opt/sector5)...")
             srv_staging = "/opt/sector5/.staging"

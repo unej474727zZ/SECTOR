@@ -5,8 +5,9 @@ using System.Collections.Generic;
 /// <summary>
 /// Controles táctiles automáticos para Android (.apk), modelados exactamente sobre D:\o_s_s_vr:
 /// - Pantalla libre (TouchLookZone):
-///     * Toque rápido = 1 disparo inmediato (sin disparar al deslizar cámara o hacer zoom con 2 dedos).
-///     * Dejar el dedo pegado (>= 165 ms) o doble toque sostenido = disparo continuo hasta soltar el dedo.
+///     * 1 toque (corto, pegado o arrastrando) = solo cámara (NUNCA dispara por accidente).
+///     * Doble toque rápido = 1 disparo inmediato (sin disparar al deslizar cámara o hacer zoom con 2 dedos).
+///     * Doble toque dejando el dedo pegado en el 2º toque (>= 165 ms) = disparo continuo hasta soltar (incluso rotando cámara).
 /// - Botón FUEGO dedicado (abajo-derecha): tocar 1 vez fija el DISPARO AUTOMÁTICO (FUEGO: FIJADO), volver a tocar lo detiene.
 /// - Botón ARMAS (debajo del minimapa, mismo diseño e icono SVG que BtnSwitch de o_s_s_vr):
 ///     * Toque = abre/cierra Menú Holográfico de 15 armas.
@@ -15,11 +16,11 @@ using System.Collections.Generic;
 /// </summary>
 public partial class ControlesTactiles : Control
 {
-	private const long TapMaxDurationMs = 240;
+	private const long TapMaxDurationMs = 250;
 	private const long HoldStartMs = 165;
-	private const long DoubleTapMaxIntervalMs = 300;
-	private const float TapMaxDragBasePx = 26.0f;
-	private const float DoubleTapMaxDistBasePx = 65.0f;
+	private const long DoubleTapMaxIntervalMs = 340;
+	private const float TapMaxDragBasePx = 28.0f;
+	private const float DoubleTapMaxDistBasePx = 92.0f;
 	private const float SwitchSwipeThresholdBasePx = 28.0f;
 	private const float SwitchHoldFlashlightSec = 2.0f;
 	private const float VistaHoldInspectorSec = 3.0f;
@@ -30,15 +31,15 @@ public partial class ControlesTactiles : Control
 	public bool AutoFireActivo => _autoFireActivo;
 	public bool DisparandoSecundario => _btnSecundarioPresionado;
 	public bool TurboTanque => _btnTurboPresionado || _turboToggle;
-	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr, 3 = Guardar arma (Casual).</summary>
+	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr, 3 = Prone, 4 = Guardar arma (Casual).</summary>
 	public int ModoMarchaMovil { get; private set; } = 0;
 
 	public void EstablecerModoMarcha(int modo)
 	{
-		int clamped = Mathf.PosMod(modo, 4);
+		int clamped = Mathf.PosMod(modo, 5);
 		if (ModoMarchaMovil == clamped) return;
 		ModoMarchaMovil = clamped;
-		if (ModoMarchaMovil == 3) _autoFireActivo = false;
+		if (ModoMarchaMovil == 4) _autoFireActivo = false;
 		QueueRedraw();
 	}
 	public bool FrenandoVehiculo => _btnFrenoPresionado;
@@ -66,6 +67,7 @@ public partial class ControlesTactiles : Control
 		public Vector2 StartPos;
 		public Vector2 LastPos;
 		public bool MovedFar;
+		public bool EsSegundoToque;
 		public bool HoldFiring;
 	}
 
@@ -86,6 +88,14 @@ public partial class ControlesTactiles : Control
 	private int _dedoDisparoPantalla = -1;
 	private long _ultimoTapMs = 0;
 	private Vector2 _ultimoTapPos = Vector2.Zero;
+
+	// Doble toque en el centro de la palanca para activar/desactivar BINOC
+	private int _padCenterDedo = -1;
+	private long _padCenterStartMs = 0;
+	private Vector2 _padCenterStartPos = Vector2.Zero;
+	private bool _padCenterMoved = false;
+	private long _padCenterLastTapMs = 0;
+	private const long PadDoubleTapMaxMs = 380;
 
 	private bool _btnSecundarioPresionado = false;
 	private bool _btnKfBloqPresionado = false;
@@ -506,6 +516,17 @@ public partial class ControlesTactiles : Control
 			FontSize = fsMed
 		});
 
+		// Botón ZOOM rápido (reemplaza a BINOC; 1 toque = zoom máximo / apagar, complementa pinch 2 dedos) debajo de MOTO
+		_botones.Add(new RectBoton
+		{
+			Id = "ZOOM",
+			Texto = "ZOOM",
+			ColorFondo = new Color(0.08f, 0.36f, 0.54f, 0.28f),
+			ColorBorde = new Color(0.36f, 0.94f, 1.0f, 0.82f),
+			Rect = new Rect2(xMoto, yHud + hHud + gap * 0.6f, wMoto, 46.0f * _escala),
+			FontSize = Mathf.Max(13, Mathf.RoundToInt(13.5f * _escala))
+		});
+
 		float wLogs = 92.0f * _escala;
 		float xLogs = xMoto - gap - wLogs;
 		_botones.Add(new RectBoton
@@ -613,7 +634,9 @@ public partial class ControlesTactiles : Control
 	private bool BotonVisible(RectBoton btn)
 	{
 		if (_jugador == null) return true;
+		if (_jugador.BinocularesActivos) return false;
 		bool enVeh = _jugador.EnVehiculo;
+		if (btn.Id == "ZOOM") return true;
 		if (btn.Id == "ARMAS") return !enVeh;
 		if (btn.Id == "MOCHILA") return !enVeh && !_jugador.EscondidoEnTanqueAgua;
 		if (btn.Id == "FRENO") return enVeh;
@@ -652,6 +675,9 @@ public partial class ControlesTactiles : Control
 		_autoFireActivo = false;
 		_dedoDisparoPantalla = -1;
 		_ultimoTapMs = 0;
+		_padCenterDedo = -1;
+		_padCenterMoved = false;
+		_padCenterLastTapMs = 0;
 		_btnSecundarioPresionado = false;
 		_btnKfBloqPresionado = false;
 		_jugador?.EstablecerBloqueoKungFuMovil(false);
@@ -736,18 +762,18 @@ public partial class ControlesTactiles : Control
 			}
 		}
 
-		// Dejar el dedo pegado en pantalla (>= 165 ms sin arrastrar cámara) -> disparo continuo hasta soltar
-		if (_dedoDisparoPantalla == -1 && _dedosCamara.Count == 1 && !_jugador.EstaMuerto && !_jugador.EnModoGeneral)
+		// Doble toque dejando el dedo pegado en el 2º toque (>= 165 ms) -> disparo continuo hasta soltar
+		// (1 solo toque quieto o corto NUNCA dispara por accidente; en el 2º toque incluso puedes rotar cámara mientras disparas)
+		if (_dedoDisparoPantalla == -1 && _dedosCamara.Count == 1 && !_jugador.EstaMuerto && !_jugador.EnModoGeneral && !_jugador.BinocularesActivos)
 		{
 			long nowMs = (long)Time.GetTicksMsec();
 			foreach (var kv in _toquesPantalla)
 			{
 				var info = kv.Value;
-				if (!info.MovedFar && !info.HoldFiring && (nowMs - info.StartMs) >= HoldStartMs)
+				if (info.EsSegundoToque && !info.HoldFiring && (nowMs - info.StartMs) >= HoldStartMs)
 				{
 					info.HoldFiring = true;
 					_dedoDisparoPantalla = kv.Key;
-					DispararPantallaInmediato();
 					necesitaRedraw = true;
 					break;
 				}
@@ -759,7 +785,7 @@ public partial class ControlesTactiles : Control
 
 	private void DispararPantallaInmediato()
 	{
-		if (_jugador == null || _jugador.EstaMuerto || _jugador.EnModoGeneral) return;
+		if (_jugador == null || _jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.BinocularesActivos) return;
 		if (_jugador.EnVehiculo)
 		{
 			_disparoCanonPendiente = true;
@@ -815,6 +841,33 @@ public partial class ControlesTactiles : Control
 
 	private void ManejarTouchDown(InputEventScreenTouch touch, Vector2 vp, long nowMs)
 	{
+		// 0A. En modo Binoculares: botones superiores pasan directo al UI; doble toque en el centro de la palanca desactiva; el resto es cámara + pinch zoom
+		if (_jugador.BinocularesActivos)
+		{
+			if (_jugador.PuntoEnBarraBinoculares(touch.Position))
+			{
+				_dedosUiBloqueados.Add(touch.Index);
+				return;
+			}
+			if (_padCenterDedo == -1 && touch.Position.DistanceTo(_centroPad) <= _radioStick * 1.35f)
+			{
+				_padCenterDedo = touch.Index;
+				_padCenterStartMs = nowMs;
+				_padCenterStartPos = touch.Position;
+				_padCenterMoved = false;
+				return;
+			}
+			_dedosCamara[touch.Index] = touch.Position;
+			if (_dedosCamara.Count == 2)
+			{
+				using var enB = _dedosCamara.Values.GetEnumerator();
+				enB.MoveNext(); Vector2 p0 = enB.Current;
+				enB.MoveNext(); Vector2 p1 = enB.Current;
+				_prevPinchDist = p0.DistanceTo(p1);
+			}
+			return;
+		}
+
 		// 0. Si el selector en vivo de caja de velocidades de la moto está abierto y tocan dentro -> dejar pasar al UI
 		if (_jugador.SelectorTransmisionAbierto && _jugador.PuntoEnSelectorTransmision(touch.Position))
 		{
@@ -851,6 +904,7 @@ public partial class ControlesTactiles : Control
 			Rect2 hitRect = btn.Rect.Grow(8.0f * _escala);
 			if (hitRect.HasPoint(touch.Position))
 			{
+				_ultimoTapMs = 0;
 				_dedosUiBloqueados.Add(touch.Index);
 				btn.Dedo = touch.Index;
 				if (btn.Id == "ARMAS")
@@ -872,17 +926,25 @@ public partial class ControlesTactiles : Control
 			}
 		}
 
-		// 4. Joystick virtual en zona inferior izquierda
+		// 4. Joystick virtual en zona inferior izquierda (doble toque en el centro activa BINOC sin estorbar al caminar)
 		if (touch.Position.X < vp.X * 0.40f && touch.Position.Y > vp.Y * 0.42f && _dedoMovimiento == -1)
 		{
 			_dedoMovimiento = touch.Index;
+			if (!_jugador.EnVehiculo && !_jugador.EnModoDron && !_jugador.EnAsiento &&
+				touch.Position.DistanceTo(_centroPad) <= _radioStick * 1.25f)
+			{
+				_padCenterDedo = touch.Index;
+				_padCenterStartMs = nowMs;
+				_padCenterStartPos = touch.Position;
+				_padCenterMoved = false;
+			}
 			ActualizarPad(touch.Position);
 			return;
 		}
 
-		// 5. Pantalla libre (TouchLookZone estilo o_s_s_vr):
-		//    - Cámara + Pinch Zoom
-		//    - Toque corto = 1 tiro; dejar dedo pegado / doble toque sostenido = disparo continuo
+		// 5. Pantalla libre (TouchLookZone):
+		//    - Cámara + Pinch Zoom (1 solo toque nunca dispara)
+		//    - Doble toque rápido = 1 tiro inmediato; doble toque dejando el dedo pegado = disparo continuo hasta soltar
 		_dedosCamara[touch.Index] = touch.Position;
 		if (_dedosCamara.Count == 2)
 		{
@@ -894,14 +956,17 @@ public partial class ControlesTactiles : Control
 			foreach (var infoEx in _toquesPantalla.Values)
 			{
 				infoEx.MovedFar = true;
+				infoEx.EsSegundoToque = false;
+				infoEx.HoldFiring = false;
 			}
+			_dedoDisparoPantalla = -1;
 			_ultimoTapMs = 0;
 		}
 
-		bool dobleToqueSostenido = _dedosCamara.Count == 1 &&
-								   _ultimoTapMs > 0 &&
-								   (nowMs - _ultimoTapMs) <= DoubleTapMaxIntervalMs &&
-								   touch.Position.DistanceTo(_ultimoTapPos) <= DoubleTapMaxDistBasePx * _escala;
+		bool esDobleToque = _dedosCamara.Count == 1 &&
+							_ultimoTapMs > 0 &&
+							(nowMs - _ultimoTapMs) <= DoubleTapMaxIntervalMs &&
+							touch.Position.DistanceTo(_ultimoTapPos) <= DoubleTapMaxDistBasePx * _escala;
 
 		var info = new InfoToquePantalla
 		{
@@ -909,13 +974,13 @@ public partial class ControlesTactiles : Control
 			StartPos = touch.Position,
 			LastPos = touch.Position,
 			MovedFar = _dedosCamara.Count >= 2,
-			HoldFiring = dobleToqueSostenido
+			EsSegundoToque = esDobleToque,
+			HoldFiring = false
 		};
 		_toquesPantalla[touch.Index] = info;
 
-		if (dobleToqueSostenido)
+		if (esDobleToque)
 		{
-			_dedoDisparoPantalla = touch.Index;
 			_ultimoTapMs = 0;
 			DispararPantallaInmediato();
 		}
@@ -923,6 +988,27 @@ public partial class ControlesTactiles : Control
 
 	private void ManejarTouchDrag(InputEventScreenDrag drag, Vector2 vp)
 	{
+		if (drag.Index == _padCenterDedo)
+		{
+			if (!_padCenterMoved && drag.Position.DistanceTo(_padCenterStartPos) > 22.0f * _escala)
+			{
+				_padCenterMoved = true;
+				_padCenterLastTapMs = 0;
+				if (_jugador.BinocularesActivos)
+				{
+					_dedosCamara[drag.Index] = drag.Position;
+				}
+			}
+			if (_jugador.BinocularesActivos)
+			{
+				if (_padCenterMoved && _dedosCamara.ContainsKey(drag.Index))
+				{
+					_dedosCamara[drag.Index] = drag.Position;
+					if (drag.Relative.Length() < 300.0f * _escala) _jugador.RotarCamaraTactil(drag.Relative);
+				}
+				return;
+			}
+		}
 		if (drag.Index == _dedoMovimiento)
 		{
 			ActualizarPad(drag.Position);
@@ -963,7 +1049,7 @@ public partial class ControlesTactiles : Control
 		if (_toquesPantalla.TryGetValue(drag.Index, out var info))
 		{
 			info.LastPos = drag.Position;
-			if (!info.HoldFiring && drag.Position.DistanceTo(info.StartPos) > TapMaxDragBasePx * _escala)
+			if (!info.HoldFiring && !info.EsSegundoToque && drag.Position.DistanceTo(info.StartPos) > TapMaxDragBasePx * _escala)
 			{
 				info.MovedFar = true;
 				_ultimoTapMs = 0;
@@ -973,6 +1059,28 @@ public partial class ControlesTactiles : Control
 
 	private void ManejarTouchUp(InputEventScreenTouch touch, long nowMs)
 	{
+		if (touch.Index == _padCenterDedo)
+		{
+			bool fueTapCorto = !_padCenterMoved && (nowMs - _padCenterStartMs) <= TapMaxDurationMs;
+			_padCenterDedo = -1;
+			_padCenterMoved = false;
+			if (fueTapCorto)
+			{
+				if (_padCenterLastTapMs > 0 && (nowMs - _padCenterLastTapMs) <= PadDoubleTapMaxMs)
+				{
+					_padCenterLastTapMs = 0;
+					_jugador.AlternarBinocularesMovil();
+				}
+				else
+				{
+					_padCenterLastTapMs = nowMs;
+				}
+			}
+			else
+			{
+				_padCenterLastTapMs = 0;
+			}
+		}
 		if (touch.Index == _dedoMovimiento)
 		{
 			_dedoMovimiento = -1;
@@ -1031,13 +1139,13 @@ public partial class ControlesTactiles : Control
 
 		if (_toquesPantalla.TryGetValue(touch.Index, out var info))
 		{
-			if (!info.HoldFiring && !info.MovedFar)
+			if (!info.EsSegundoToque && !info.HoldFiring && !info.MovedFar)
 			{
 				long dur = nowMs - info.StartMs;
 				float dist = touch.Position.DistanceTo(info.StartPos);
 				if (dur <= TapMaxDurationMs && dist <= TapMaxDragBasePx * _escala)
 				{
-					DispararPantallaInmediato();
+					// 1er toque rápido: NO dispara; solo arma la ventana de doble toque
 					_ultimoTapMs = nowMs;
 					_ultimoTapPos = touch.Position;
 				}
@@ -1189,12 +1297,14 @@ public partial class ControlesTactiles : Control
 			{
 				if (_jugador != null && _jugador.EnModoCasual)
 				{
-					ModoMarchaMovil = (ModoMarchaMovil + 1) % 3;
+					// Casual: Caminar(0) -> Trote(1) -> Correr(2) -> Prone sin armas(3)
+					ModoMarchaMovil = (ModoMarchaMovil + 1) % 4;
 				}
 				else
 				{
-					ModoMarchaMovil = (ModoMarchaMovil + 1) % 4;
-					if (ModoMarchaMovil == 3) _autoFireActivo = false;
+					// Armado: Caminar(0) -> Trote(1) -> Correr(2) -> Prone con arma(3) -> Casual(4)
+					ModoMarchaMovil = (ModoMarchaMovil + 1) % 5;
+					if (ModoMarchaMovil == 4) _autoFireActivo = false;
 				}
 				_jugador?.NotificarCambioMarchaMovil(ModoMarchaMovil);
 			}
@@ -1234,6 +1344,12 @@ public partial class ControlesTactiles : Control
 		if (id == "FIGHT")
 		{
 			_jugador.AlternarModoFight();
+			QueueRedraw();
+			return;
+		}
+		if (id == "ZOOM")
+		{
+			_jugador.AlternarZoomMaximoMovil();
 			QueueRedraw();
 			return;
 		}
@@ -1328,14 +1444,42 @@ public partial class ControlesTactiles : Control
 		}
 
 		Font font = ThemeDB.FallbackFont;
+		if (_jugador != null && _jugador.BinocularesActivos)
+		{
+			// Indicador sutil en el centro de la palanca para salir con doble toque sin tapar la vista binocular
+			DrawCircle(_centroPad, _radioStick * 0.92f, new Color(0.04f, 0.14f, 0.22f, 0.42f));
+			DrawArc(_centroPad, _radioStick * 0.92f, 0, Mathf.Tau, 32, new Color(0.38f, 0.94f, 1.0f, 0.72f), 2.0f);
+			if (font != null)
+			{
+				int fsBin = Mathf.Max(11, Mathf.RoundToInt(11.5f * _escala));
+				string tBin = "BINOC ×2";
+				Vector2 szBin = font.GetStringSize(tBin, HorizontalAlignment.Left, -1, fsBin);
+				DrawString(font, _centroPad + new Vector2(-szBin.X * 0.5f, szBin.Y * 0.32f), tBin, HorizontalAlignment.Left, -1, fsBin, new Color(0.75f, 0.98f, 1.0f, 0.92f));
+			}
+			return;
+		}
 
-		// Joystick grande y muy transparente
+		// Joystick grande y muy transparente + icono BINOC ×2 en el centro de la palanca
 		DrawCircle(_centroPad, _radioPad, new Color(0.55f, 0.45f, 0.85f, 0.10f));
 		DrawArc(_centroPad, _radioPad, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, 0.30f), 2.2f);
 		DrawArc(_centroPad, _radioPad * 0.55f, 0, Mathf.Tau, 36, new Color(1.0f, 1.0f, 1.0f, 0.14f), 1.2f);
 		float alphaStick = _dedoMovimiento >= 0 ? 0.42f : 0.24f;
 		DrawCircle(_posStick, _radioStick, new Color(0.90f, 0.94f, 1.0f, alphaStick));
 		DrawArc(_posStick, _radioStick, 0, Mathf.Tau, 32, new Color(1.0f, 1.0f, 1.0f, 0.45f), 1.8f);
+		if (_posStick.DistanceSquaredTo(_centroPad) < 100.0f)
+		{
+			float rL = 7.0f * _escala;
+			Color cBin = new Color(0.45f, 0.94f, 1.0f, 0.75f);
+			DrawArc(_centroPad + new Vector2(-rL * 0.82f, -4.0f * _escala), rL * 0.72f, 0, Mathf.Tau, 20, cBin, 1.6f);
+			DrawArc(_centroPad + new Vector2(rL * 0.82f, -4.0f * _escala), rL * 0.72f, 0, Mathf.Tau, 20, cBin, 1.6f);
+			if (font != null)
+			{
+				int fsBin = Mathf.Max(10, Mathf.RoundToInt(10.0f * _escala));
+				string tBin = "BINOC ×2";
+				Vector2 szBin = font.GetStringSize(tBin, HorizontalAlignment.Left, -1, fsBin);
+				DrawString(font, _centroPad + new Vector2(-szBin.X * 0.5f, 12.0f * _escala), tBin, HorizontalAlignment.Left, -1, fsBin, new Color(0.85f, 0.98f, 1.0f, 0.82f));
+			}
+		}
 
 		bool enTanque = _jugador != null && _jugador.EnTanque;
 		bool enMoto = _jugador != null && _jugador.EnMoto;
@@ -1371,16 +1515,23 @@ public partial class ControlesTactiles : Control
 				"SALTAR" => btn.Texto,
 				"TURBO" => (enVeh || enDron)
 					? (_turboToggle ? "TURBO ON" : "TURBO")
-					: ((_jugador != null && _jugador.AgotadoEstamina)
-						? "AGOTADO"
-						: (ModoMarchaMovil == 3 ? "CASUAL" : (ModoMarchaMovil == 2 ? "CORRER" : (ModoMarchaMovil == 1 ? "TROTE" : "CAMINAR")))),
+					: ((_jugador != null && _jugador.EnProne) || ModoMarchaMovil == 3
+						? "PRONE"
+						: ((_jugador != null && _jugador.AgotadoEstamina)
+							? "AGOTADO"
+							: (ModoMarchaMovil == 4 ? "CASUAL" : (ModoMarchaMovil == 2 ? "CORRER" : (ModoMarchaMovil == 1 ? "TROTE" : "CAMINAR"))))),
+				"ZOOM" => (_jugador != null && _jugador.ZoomOpticoActivo)
+					? $"ZOOM {_jugador.MultiplicadorZoomActual:F1}x"
+					: "ZOOM",
 				"MIC" => _btnMicPresionado ? "🎙 HABLA" : "🎙 MIC",
 				"CHAT" => (ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0)
 					? $"CHAT({ChatSocialManager.Instancia.TotalNoLeidos})"
 					: "CHAT",
 				"USAR" => enVeh ? "SALIR" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoObjetoPesado ? "SOLTAR" : "GUARDAR") : (tieneInteraccion ? etqUsar : (cercaTanque ? "T-72 ↑" : (cercaMoto ? "MOTO ↑" : "USAR")))),
 				"DRON" => enTanque ? "MIRA" : ((enMoto || enVehUrb) ? "VISTA" : (enDron ? "SALIR" : "DRON")),
-				"CLIMA" => _jugador != null ? $"☀ {_jugador.EtiquetaClimaCortaMovil}" : "☀ REAL",
+				"CLIMA" => _jugador != null
+					? (_jugador.ClimaExtremoActivo ? _jugador.EtiquetaClimaCortaMovil : $"☀ {_jugador.EtiquetaClimaCortaMovil}")
+					: "☀ REAL",
 				"TANQUE" => enTanque ? "SALIR" : (cercaTanque ? "T-72 ↑" : "T-72"),
 				"MOTO" => enTanque ? "BARREM" : (enMoto ? "SALIR" : (cercaMoto ? ((_jugador != null && _jugador.CercaDeMotoAjena) ? "ROBAR ↑" : "MOTO ↑") : ((_jugador != null && _jugador.EsMultijugador) ? (_jugador.TotalMotosFlota > 0 ? $"MOTO({_jugador.TotalMotosFlota})" : "SIN MOTO") : "MOTO"))),
 				"LOGS" => _feedbackLogsTimer > 0.0f ? "COPIADO!" : btn.Texto,
@@ -1405,8 +1556,11 @@ public partial class ControlesTactiles : Control
 			};
 
 			bool pulsado = btn.Dedo >= 0;
-			bool esCasualBtn = (btn.Id == "TURBO" && !enVeh && !enDron && _jugador != null && _jugador.EnModoCasual);
-			bool turboActivo = (btn.Id == "TURBO" && ((enVeh || enDron) ? _turboToggle : (ModoMarchaMovil == 1 || ModoMarchaMovil == 2))) ||
+			bool esClimaExtremoBtn = (btn.Id == "CLIMA" && _jugador != null && _jugador.ClimaExtremoActivo);
+			bool esProneBtn = (btn.Id == "TURBO" && !enVeh && !enDron && ((_jugador != null && _jugador.EnProne) || ModoMarchaMovil == 3));
+			bool esCasualBtn = (btn.Id == "TURBO" && !enVeh && !enDron && !esProneBtn && _jugador != null && _jugador.EnModoCasual);
+			bool turboActivo = (btn.Id == "TURBO" && !esProneBtn && ((enVeh || enDron) ? _turboToggle : (ModoMarchaMovil == 1 || ModoMarchaMovil == 2))) ||
+							   (btn.Id == "ZOOM" && _jugador != null && _jugador.ZoomOpticoActivo) ||
 							   (btn.Id == "FIGHT" && _jugador != null && _jugador.EnModoKungFu) ||
 							   (btn.Id == "VISTA") ||
 							   (btn.Id == "MIC" && _btnMicPresionado) ||
@@ -1418,18 +1572,26 @@ public partial class ControlesTactiles : Control
 
 			Color fondoBase = logsCopiado
 				? new Color(0.10f, 0.85f, 0.42f, 0.42f)
-				: (esCasualBtn
-					? new Color(0.18f, 0.72f, 0.62f, 0.36f)
-					: (turboActivo
-						? new Color(0.14f, 0.85f, 1.0f, 0.36f)
-						: (resaltarSubir ? new Color(0.20f, 0.88f, 0.42f, 0.34f) : btn.ColorFondo)));
+				: (esProneBtn
+					? new Color(0.88f, 0.52f, 0.10f, 0.42f)
+					: (esClimaExtremoBtn
+					? new Color(0.92f, 0.32f, 0.10f, 0.42f)
+					: (esCasualBtn
+						? new Color(0.18f, 0.72f, 0.62f, 0.36f)
+						: (turboActivo
+							? new Color(0.14f, 0.85f, 1.0f, 0.36f)
+							: (resaltarSubir ? new Color(0.20f, 0.88f, 0.42f, 0.34f) : btn.ColorFondo)))));
 			Color bordeBase = logsCopiado
 				? new Color(0.45f, 1.0f, 0.68f, 0.96f)
-				: (esCasualBtn
-					? new Color(0.55f, 0.96f, 0.85f, 0.92f)
-					: (turboActivo
-						? new Color(0.55f, 0.96f, 1.0f, 0.94f)
-						: (resaltarSubir ? new Color(0.45f, 1.0f, 0.65f, 0.88f) : btn.ColorBorde)));
+				: (esProneBtn
+					? new Color(1.0f, 0.84f, 0.32f, 0.98f)
+					: (esClimaExtremoBtn
+					? new Color(1.0f, 0.74f, 0.24f, 0.98f)
+					: (esCasualBtn
+						? new Color(0.55f, 0.96f, 0.85f, 0.92f)
+						: (turboActivo
+							? new Color(0.55f, 0.96f, 1.0f, 0.94f)
+							: (resaltarSubir ? new Color(0.45f, 1.0f, 0.65f, 0.88f) : btn.ColorBorde)))));
 
 			Color fondo = pulsado ? new Color(fondoBase.R, fondoBase.G, fondoBase.B, 0.50f) : fondoBase;
 			Color borde = pulsado ? new Color(bordeBase.R, bordeBase.G, bordeBase.B, 0.95f) : bordeBase;

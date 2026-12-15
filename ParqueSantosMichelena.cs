@@ -595,7 +595,7 @@ public partial class ParqueSantosMichelena : Node3D
 			Mesh = stSuelo.Commit(),
 			MaterialOverride = matCanchas,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = _esMovil ? 420.0f : 650.0f
+			VisibilityRangeEnd = _esMovil ? 165.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 220.0f : 420.0f)
 		});
 	}
 
@@ -694,7 +694,7 @@ public partial class ParqueSantosMichelena : Node3D
 			Mesh = stConcreto.Commit(),
 			MaterialOverride = matConcretoCanal,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = _esMovil ? 420.0f : 720.0f
+			VisibilityRangeEnd = _esMovil ? 175.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 240.0f : 480.0f)
 		});
 
 		if (carasCol.Count >= 3)
@@ -719,7 +719,7 @@ public partial class ParqueSantosMichelena : Node3D
 			Mesh = stAgua.Commit(),
 			MaterialOverride = matAguaCanal,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = _esMovil ? 360.0f : 620.0f
+			VisibilityRangeEnd = _esMovil ? 155.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 200.0f : 420.0f)
 		});
 
 		// Luces de sodio industriales dentro de los 3 túneles (1 draw call en MultiMesh)
@@ -1108,19 +1108,20 @@ public partial class ParqueSantosMichelena : Node3D
 				_mmRejaZocalo.SetInstanceTransform(i, _tramosReja[i].TfZocalo);
 				_mmRejaMetal.SetInstanceTransform(i, _tramosReja[i].TfReja);
 			}
+			float visReja = _esMovil ? 145.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 175.0f : 300.0f);
 			_nodoBase.AddChild(new MultiMeshInstance3D
 			{
 				Name = "Reja_Zocalo_MM",
 				Multimesh = _mmRejaZocalo,
 				MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.67f, 0.63f), Roughness = 0.88f },
-				VisibilityRangeEnd = 0.0f
+				VisibilityRangeEnd = visReja
 			});
 			_nodoBase.AddChild(new MultiMeshInstance3D
 			{
 				Name = "Reja_Metalica_MM",
 				Multimesh = _mmRejaMetal,
 				MaterialOverride = _matRejaEscombro,
-				VisibilityRangeEnd = 0.0f
+				VisibilityRangeEnd = visReja
 			});
 		}
 
