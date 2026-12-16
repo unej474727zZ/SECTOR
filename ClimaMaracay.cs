@@ -54,7 +54,7 @@ public partial class ClimaMaracay : Node3D
 		6 => "HURACÁN + INUNDACIÓN",
 		7 => "TORNADO EF-4",
 		8 => "APOCALIPSIS CLIMÁTICO",
-		_ => ClimaExtremoActivo ? $"REAL 24H · {Extremo.DescripcionEstado.ToUpperInvariant()}" : "REAL 24H"
+		_ => "REAL 24H"
 	};
 	public string EtiquetaCortaMovil => _modoPreview switch
 	{
@@ -66,7 +66,7 @@ public partial class ClimaMaracay : Node3D
 		6 => "HURACÁN",
 		7 => "TORNADO",
 		8 => "EXTREMO",
-		_ => ClimaExtremoActivo ? "EXT!" : "REAL"
+		_ => "REAL"
 	};
 
 	private sealed class ClimaDto
@@ -123,7 +123,7 @@ public partial class ClimaMaracay : Node3D
 	private float _flashRelampago = 0.0f;
 	private float _vientoRealKmh = 6.0f;
 	private bool _ultimoApagon = false;
-	private int _modoPreview = 0; // 0=Real24h (+eventos sorpresivos), 1=Día, 2=Atardecer, 3=Noche, 4=Lluvia Nocturna, 5=Tormenta Eléctrica, 6=Huracán+Inundación, 7=Tornado EF-4, 8=Apocalipsis
+	private int _modoPreview = 0; // 0=Real24h (clima real puro de Maracay, sin sorpresas), 1=Día, 2=Atardecer, 3=Noche, 4=Lluvia Nocturna, 5=Tormenta Eléctrica, 6=Huracán+Inundación, 7=Tornado EF-4, 8=Apocalipsis
 	private bool _forzarSkyUpdate = true;
 	private bool _sombraPausadaNoche = false;
 	private bool _esMovil = false;
@@ -430,16 +430,6 @@ public partial class ClimaMaracay : Node3D
 		IntensidadLluvia = _lluviaReal;
 		VientoKmh = _vientoRealKmh;
 		DescripcionClima = _descReal;
-
-		// Si hay evento sorpresivo de Extreme Weather activo en modo REAL 24H, superponer sus parámetros
-		if (Extremo != null && Extremo.EstaActivo)
-		{
-			Nubosidad = Mathf.Max(Nubosidad, 0.94f);
-			float lluviaExt = Extremo.TipoActivo == ClimaExtremoMaracay.TipoClimaExtremo.TornadoEf4 ? 0.55f : 0.96f;
-			IntensidadLluvia = Mathf.Max(IntensidadLluvia, lluviaExt);
-			VientoKmh = Mathf.Max(VientoKmh, Extremo.VientoKmhExtra);
-			DescripcionClima = Extremo.DescripcionEstado;
-		}
 	}
 
 	public override void _Process(double delta)

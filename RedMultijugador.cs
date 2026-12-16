@@ -769,7 +769,8 @@ public partial class RedMultijugador : Node
 		DisparoRemotoDetectado?.Invoke(origen, dir, esPesado ? "CALIBRE .50" : "FUSIL", tirador);
 		if (_esHeadless || _gestor == null) return;
 		Vector3 vis = rem != null ? rem.ObtenerOrigenVisualDisparo(origen) : origen;
-		_gestor.ProcesarDisparoFusil(origen, dir, rem != null ? rem.GetRid() : new Rid(), vis, dano, alcance, esPesado);
+		_gestor.ProcesarDisparoFusil(origen, dir, rem != null ? rem.GetRid() : new Rid(), vis, dano, alcance, esPesado,
+			armaSlotAudio: rem != null ? rem.ArmaActual : 0, posAudioRemoto: origen);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
@@ -782,7 +783,7 @@ public partial class RedMultijugador : Node
 		DisparoRemotoDetectado?.Invoke(origen, dir, "LANZALLAMAS", tirador);
 		if (_esHeadless || _gestor == null) return;
 		Vector3 vis = rem != null ? rem.ObtenerOrigenVisualDisparo(origen) : origen;
-		_gestor.ProcesarLlamarada(origen, dir, rem != null ? rem.GetRid() : new Rid(), vis);
+		_gestor.ProcesarLlamarada(origen, dir, rem != null ? rem.GetRid() : new Rid(), vis, posAudioRemoto: origen);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
@@ -792,7 +793,7 @@ public partial class RedMultijugador : Node
 		JugadorRemoto rem = _remotos.GetValueOrDefault(sender);
 		rem?.EjecutarAccionDisparo();
 		if (_esHeadless || _gestor == null) return;
-		_gestor.ProcesarCorteMotosierra(origen, dir, rem != null ? rem.GetRid() : new Rid());
+		_gestor.ProcesarCorteMotosierra(origen, dir, rem != null ? rem.GetRid() : new Rid(), posAudioRemoto: origen);
 	}
 
 	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]

@@ -397,22 +397,38 @@ public partial class EdificioInterior : Node3D
 			bool aristaDespejada = edge < plan.AristasDespejadas.Length && plan.AristasDespejadas[edge];
 			if (!aristaDespejada) continue;
 
-			float wallLen = fp[edge].DistanceTo(fp[(edge + 1) % n]);
+			Vector2 p0 = fp[edge];
+			Vector2 p1 = fp[(edge + 1) % n];
+			float wallLen = p0.DistanceTo(p1);
 			if (wallLen < 2.25f) continue;
+
+			Vector2 dirEdge = (p1 - p0) / wallLen;
+			Vector2 outEdge = new Vector2(dirEdge.Y, -dirEdge.X);
 
 			float bayW = 3.05f;
 			int maxVentanasEdge = Mathf.Clamp((int)((wallLen - 0.8f) / bayW), 1, _esMovil ? 3 : 5);
+			float step = (wallLen - 0.90f) / maxVentanasEdge;
+			float winW = Mathf.Clamp(step * 0.54f, 1.05f, 1.75f);
+
+			// En muros largos parcialmente adosados, verificar qué bahías de ventana tienen aire libre real al frente
+			bool[] bahiaDespejada = new bool[maxVentanasEdge];
+			for (int k = 0; k < maxVentanasEdge; k++)
+			{
+				float uCenter = 0.45f + (k + 0.5f) * step;
+				Vector2 posWin = p0 + dirEdge * uCenter;
+				bahiaDespejada[k] = _mundo == null ||
+					(_mundo.EstaLibreDeOtrosEdificios(posWin.X + outEdge.X * 0.80f, posWin.Y + outEdge.Y * 0.80f, reg.Id, 0.42f) &&
+					 _mundo.EstaLibreDeOtrosEdificios(posWin.X + outEdge.X * 1.45f, posWin.Y + outEdge.Y * 1.45f, reg.Id, 0.48f));
+			}
 
 			for (int piso = 0; piso < Pisos; piso++)
 			{
 				var key = (edge, piso);
 				if (!dict.TryGetValue(key, out var list)) { list = new List<AberturaVano>(); dict[key] = list; }
 
-				float step = (wallLen - 0.90f) / maxVentanasEdge;
-				float winW = Mathf.Clamp(step * 0.54f, 1.05f, 1.75f);
-
 				for (int k = 0; k < maxVentanasEdge; k++)
 				{
+					if (!bahiaDespejada[k]) continue;
 					float uCenter = 0.45f + (k + 0.5f) * step;
 					float uA = uCenter - winW * 0.5f;
 					float uB = uCenter + winW * 0.5f;
@@ -1607,7 +1623,10 @@ public partial class EdificioInterior : Node3D
 
 	public static bool EsEdificioMinasGrill(Mundo.EdificioRegistro reg)
 	{
-		return reg != null && (reg.Id == 4 || (!string.IsNullOrEmpty(reg.Nombre) && reg.Nombre.Contains("Minas Grill", StringComparison.OrdinalIgnoreCase)));
+		if (reg == null) return false;
+		if (!string.IsNullOrEmpty(reg.Nombre) && reg.Nombre.Contains("Minas Grill", StringComparison.OrdinalIgnoreCase))
+			return true;
+		return reg.Id == 4 && reg.CentroXZ.X > 300.0f && reg.CentroXZ.Y > 400.0f;
 	}
 
 	public static LayoutMinasGrill CalcularLayoutMinasGrill(

@@ -1,6 +1,6 @@
 {
-  "bin_version": 112,
-  "bin_version_name": "1.111",
-  "pck_version": 111,
-  "changelog": "Animaciones Mixamo reales (Idle/Walk/Jog/Medium/Fast Run progresivo + Jump limpio + Prone Casual/Armado Alt y movil), ZOOM + BINOC x2 centro joystick, barandas escaleras, mochila grande opaca, Ezequiel aceras, HUD legible y paquete FPS (PC BAJO 0.62 + Moto G15)"
+  "bin_version": 122,
+  "bin_version_name": "1.121",
+  "pck_version": 121,
+  "changelog": "HUD con colores dinámicos complementarios HSV, Mira Óptica Ojo de Pez PiP automática (Sniper .50 Cal), Pantalla de Transición de 42 tecnologías (7x6), expansión del mapa solo al recuadro rojo (Av. Los Jabillos, 2,946 estructuras) y binoculares móviles intactos."
 }

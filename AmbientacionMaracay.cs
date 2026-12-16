@@ -85,6 +85,13 @@ public partial class AmbientacionMaracay : Node3D
 		public Color ColorCopa;
 		public float Hp = 42.0f;
 		public bool Destruido;
+		public bool Ardiendo;
+		public float TiempoFuego;
+		public float AcumFuegoVfx;
+		public float ProgresoCarbon;
+		public float FaseFuego;
+		public bool CopaQuemada;
+		public Node3D NodoFuego;
 		public CollisionShape3D ColTronco;
 		public CollisionShape3D ColCopa;
 	}
@@ -230,6 +237,10 @@ public partial class AmbientacionMaracay : Node3D
 	private readonly List<(Vector3 Pos, float Yaw, int ColorIdx, bool EsGasolinera)> _puntosCarrosIniciales = new();
 	public IReadOnlyList<(Vector3 Pos, float Yaw, int ColorIdx, bool EsGasolinera)> ObtenerPuntosCarrosIniciales() => _puntosCarrosIniciales;
 	private readonly List<ArbolEstado> _arboles = new();
+	private readonly List<ArbolEstado> _arbolesArdiendo = new();
+	private QuadMesh _meshLlamaArbol;
+	private StandardMaterial3D _matLlamaArbolNaranja;
+	private StandardMaterial3D _matLlamaArbolNucleo;
 	private readonly List<PosteEstado> _postes = new();
 	private readonly List<PosteEstado> _postesCayendo = new();
 	private readonly List<TramoCableEstado> _tramosCable = new();
@@ -438,6 +449,165 @@ public partial class AmbientacionMaracay : Node3D
 			DestruirArbol(mejor, gestor);
 			return true;
 		}
+		return false;
+	}
+
+	private void AsegurarMaterialesFuegoArbol()
+	{
+		if (_meshLlamaArbol != null && _matLlamaArbolNaranja != null && _matLlamaArbolNucleo != null) return;
+		const int w = 64;
+		const int h = 96;
+		byte[] bytes = new byte[w * h * 4];
+		float cx = (w - 1) * 0.5f;
+		for (int y = 0; y < h; y++)
+		{
+			float v = (float)y / (h - 1); // 0 = punta arriba, 1 = base abajo
+			float hFrac = 1.0f - v;       // 0 = base abajo, 1 = punta arriba
+			float sway = Mathf.Sin(hFrac * 7.5f) * 0.10f * hFrac;
+			float halfW = Mathf.Clamp((1.0f - Mathf.Pow(hFrac, 1.35f)) * 0.44f + 0.04f, 0.04f, 0.46f);
+			float baseFade = Mathf.Clamp((1.0f - v) * 5.2f, 0.0f, 1.0f);
+			for (int x = 0; x < w; x++)
+			{
+				int idx = (y * w + x) * 4;
+				float nx = Mathf.Abs(((x - cx) / (w * 0.5f)) - sway);
+				float d = nx / Mathf.Max(0.05f, halfW);
+				if (d >= 1.0f) continue;
+				float core = Mathf.Pow(Mathf.Clamp(1.0f - d, 0.0f, 1.0f), 1.45f) * baseFade * Mathf.Clamp((1.05f - hFrac * 0.65f), 0.0f, 1.0f);
+				float r = 255.0f;
+				float g = Mathf.Lerp(78.0f, 242.0f, core);
+				float b = Mathf.Lerp(8.0f, 135.0f, core * core);
+				bytes[idx] = (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255);
+				bytes[idx + 1] = (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255);
+				bytes[idx + 2] = (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255);
+				bytes[idx + 3] = (byte)Mathf.Clamp(Mathf.RoundToInt(core * 255.0f), 0, 255);
+			}
+		}
+		var img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, bytes);
+		var tex = ImageTexture.CreateFromImage(img);
+		_meshLlamaArbol = new QuadMesh { Size = new Vector2(1.0f, 1.45f) };
+		_matLlamaArbolNaranja = new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled,
+			AlbedoTexture = tex,
+			AlbedoColor = new Color(1.0f, 0.56f, 0.14f, 0.96f)
+		};
+		_matLlamaArbolNucleo = new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled,
+			AlbedoTexture = tex,
+			AlbedoColor = new Color(1.0f, 0.92f, 0.55f, 0.92f)
+		};
+	}
+
+	private Node3D CrearNodoFuegoArbol(ArbolEstado a)
+	{
+		AsegurarMaterialesFuegoArbol();
+		var root = new Node3D
+		{
+			Name = $"ArbolFuego_{a.Indice}",
+			Position = a.Pos,
+			Scale = Vector3.One * 0.45f
+		};
+		float sc = Mathf.Max(0.65f, a.Escala);
+
+		void AgregarLlama(Vector3 posLocal, float w, float h, float rotYDeg, Material mat)
+		{
+			root.AddChild(new MeshInstance3D
+			{
+				Mesh = _meshLlamaArbol,
+				MaterialOverride = mat,
+				Position = posLocal,
+				RotationDegrees = new Vector3(0.0f, rotYDeg, 0.0f),
+				Scale = new Vector3(w, h / 1.45f, 1.0f),
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				GIMode = GeometryInstance3D.GIModeEnum.Disabled,
+				VisibilityRangeEnd = 160.0f
+			});
+		}
+
+		// Llamas envolviendo el tronco
+		float yTronco = 1.6f * sc;
+		float wTronco = 1.35f * sc;
+		float hTronco = 2.3f * sc;
+		AgregarLlama(new Vector3(0.0f, yTronco, 0.0f), wTronco, hTronco, 15.0f, _matLlamaArbolNaranja);
+		AgregarLlama(new Vector3(0.0f, yTronco, 0.0f), wTronco, hTronco, 105.0f, _matLlamaArbolNaranja);
+		AgregarLlama(new Vector3(0.0f, yTronco * 0.95f, 0.0f), wTronco * 0.72f, hTronco * 0.72f, 60.0f, _matLlamaArbolNucleo);
+
+		// Llamas grandes envolviendo toda la copa
+		float yCopa = (a.EsPalmera ? 4.9f : 3.5f) * sc;
+		float wCopa = 2.6f * sc;
+		float hCopa = 3.2f * sc;
+		float offR = 0.42f * sc;
+		AgregarLlama(new Vector3(offR, yCopa, 0.0f), wCopa, hCopa, 0.0f, _matLlamaArbolNaranja);
+		AgregarLlama(new Vector3(-offR, yCopa, 0.0f), wCopa, hCopa, 90.0f, _matLlamaArbolNaranja);
+		AgregarLlama(new Vector3(0.0f, yCopa + 0.15f * sc, offR), wCopa * 0.92f, hCopa * 1.05f, 45.0f, _matLlamaArbolNaranja);
+		AgregarLlama(new Vector3(0.0f, yCopa + 0.15f * sc, -offR), wCopa * 0.92f, hCopa * 1.05f, 135.0f, _matLlamaArbolNaranja);
+		AgregarLlama(new Vector3(0.0f, yCopa, 0.0f), wCopa * 0.68f, hCopa * 0.75f, 25.0f, _matLlamaArbolNucleo);
+		AgregarLlama(new Vector3(0.0f, yCopa, 0.0f), wCopa * 0.68f, hCopa * 0.75f, 115.0f, _matLlamaArbolNucleo);
+
+		if (!_esMovil)
+		{
+			root.AddChild(new OmniLight3D
+			{
+				Position = new Vector3(0.0f, (a.EsPalmera ? 4.6f : 3.3f) * sc, 0.0f),
+				LightColor = new Color(1.0f, 0.48f, 0.12f),
+				LightEnergy = 2.6f,
+				OmniRange = 10.0f,
+				ShadowEnabled = false
+			});
+		}
+
+		AddChild(root);
+		return root;
+	}
+
+	public bool IncendiarArbolEnPunto(Vector3 punto, float danoFuego, GestorDestruccion gestor, float radioBusqueda = 3.2f)
+	{
+		_gestorPendiente = gestor ?? _gestorPendiente;
+		ArbolEstado mejor = null;
+		float mejorSq = radioBusqueda * radioBusqueda;
+		foreach (var a in _arboles)
+		{
+			if (a.Destruido) continue;
+			Vector2 p2 = new Vector2(punto.X - a.Pos.X, punto.Z - a.Pos.Z);
+			float dSq = p2.LengthSquared();
+			if (dSq < mejorSq)
+			{
+				mejorSq = dSq;
+				mejor = a;
+			}
+		}
+		if (mejor == null) return false;
+
+		if (mejor.CopaQuemada)
+		{
+			_gestorPendiente?.CrearPuffVfx(punto, Vector3.Up * 1.6f, 0.24f, 0.95f, 0.35f, new Color(1.0f, 0.48f, 0.10f, 0.85f), true);
+			return false;
+		}
+
+		if (!mejor.Ardiendo)
+		{
+			mejor.Ardiendo = true;
+			mejor.TiempoFuego = 26.0f;
+			mejor.AcumFuegoVfx = 0.0f;
+			mejor.FaseFuego = (float)GD.RandRange(0.0, 6.28);
+			mejor.NodoFuego = CrearNodoFuegoArbol(mejor);
+			if (!_arbolesArdiendo.Contains(mejor)) _arbolesArdiendo.Add(mejor);
+		}
+		else
+		{
+			mejor.TiempoFuego = Mathf.Max(mejor.TiempoFuego, 22.0f);
+		}
+
+		_gestorPendiente?.CrearPuffVfx(punto, Vector3.Up * 2.2f, 0.34f, 1.35f, 0.42f, new Color(1.0f, 0.46f, 0.08f, 0.92f), true);
 		return false;
 	}
 
@@ -1264,6 +1434,13 @@ public partial class AmbientacionMaracay : Node3D
 	{
 		if (a.Destruido) return;
 		a.Destruido = true;
+		a.Ardiendo = false;
+		_arbolesArdiendo.Remove(a);
+		if (a.NodoFuego != null && GodotObject.IsInstanceValid(a.NodoFuego))
+		{
+			a.NodoFuego.QueueFree();
+			a.NodoFuego = null;
+		}
 		ArbolesDestruidos++;
 
 		// Escala 0 en el centro local del chunk (JAMÁS mover a Y=-500 o el AABB del MultiMesh crece 500m y VisibilityRangeEnd oculta toda la fila!)
@@ -2146,6 +2323,23 @@ public partial class AmbientacionMaracay : Node3D
 			}
 		}
 
+		foreach (var a in _arbolesArdiendo)
+		{
+			if (a == null || a.Destruido || !a.Ardiendo) continue;
+			Vector3 posF = a.Pos + Vector3.Up * (a.EsPalmera ? 2.4f : 1.8f);
+			const float radio = 4.5f;
+			float dSq = punto.DistanceSquaredTo(posF);
+			if (dSq >= radio * radio) continue;
+			float falloff = Mathf.Pow(1.0f - Mathf.Sqrt(dSq) / radio, 1.25f);
+			float calor = falloff * 1.25f;
+			if (calor > maxCalor)
+			{
+				maxCalor = calor;
+				origenFuego = posF;
+				fuente = "árbol en llamas";
+			}
+		}
+
 		foreach (var est in _estacionesActivas)
 		{
 			if (est == null || !est.CisternaDetonada || est.FuegoResidualTimer <= 0.0f) continue;
@@ -2597,6 +2791,103 @@ public partial class AmbientacionMaracay : Node3D
 			}
 		}
 
+		for (int i = _arbolesArdiendo.Count - 1; i >= 0; i--)
+		{
+			var a = _arbolesArdiendo[i];
+			if (a == null || a.Destruido || !a.Ardiendo)
+			{
+				if (a?.NodoFuego != null && GodotObject.IsInstanceValid(a.NodoFuego))
+				{
+					a.NodoFuego.QueueFree();
+					a.NodoFuego = null;
+				}
+				_arbolesArdiendo.RemoveAt(i);
+				continue;
+			}
+
+			a.TiempoFuego -= dt;
+			a.AcumFuegoVfx += dt;
+			a.FaseFuego += dt * 11.0f;
+			float p = Mathf.Clamp(1.0f - a.TiempoFuego / 26.0f, 0.0f, 1.0f);
+			a.ProgresoCarbon = p;
+
+			if (a.NodoFuego != null && GodotObject.IsInstanceValid(a.NodoFuego))
+			{
+				float intensidad = a.TiempoFuego > 4.5f
+					? Mathf.Clamp((26.0f - a.TiempoFuego) / 1.2f, 0.35f, 1.0f)
+					: Mathf.Clamp(a.TiempoFuego / 4.5f, 0.15f, 1.0f);
+				float flickY = 1.0f + 0.16f * Mathf.Sin(a.FaseFuego) + 0.09f * Mathf.Cos(a.FaseFuego * 1.73f);
+				float flickXZ = 1.0f + 0.08f * Mathf.Cos(a.FaseFuego * 1.31f);
+				a.NodoFuego.Scale = new Vector3(intensidad * flickXZ, intensidad * flickY, intensidad * flickXZ);
+			}
+
+			if (a.MmCopa != null && GodotObject.IsInstanceValid(a.MmCopa))
+			{
+				Color colActual;
+				if (p < 0.18f)
+				{
+					colActual = a.ColorCopa.Lerp(new Color(1.0f, 0.42f, 0.06f), p / 0.18f);
+				}
+				else if (p < 0.55f)
+				{
+					float mix = 0.5f + 0.5f * Mathf.Sin(a.FaseFuego * 0.9f);
+					colActual = new Color(1.0f, 0.34f, 0.05f).Lerp(new Color(0.75f, 0.18f, 0.04f), mix);
+				}
+				else
+				{
+					colActual = new Color(0.75f, 0.18f, 0.04f).Lerp(new Color(0.08f, 0.07f, 0.07f), (p - 0.55f) / 0.45f);
+				}
+				a.MmCopa.SetInstanceColor(a.Indice, colActual);
+			}
+
+			if (a.AcumFuegoVfx >= 0.12f)
+			{
+				a.AcumFuegoVfx = 0.0f;
+				float sc = Mathf.Max(0.65f, a.Escala);
+				float altCopa = (a.EsPalmera ? 4.8f : 3.4f) * sc;
+				Vector3 focoCopa = a.Pos + new Vector3((float)GD.RandRange(-0.95, 0.95) * sc, altCopa + (float)GD.RandRange(-0.4, 0.7), (float)GD.RandRange(-0.95, 0.95) * sc);
+				Vector3 focoTronco = a.Pos + new Vector3((float)GD.RandRange(-0.28, 0.28), 1.45f * sc, (float)GD.RandRange(-0.28, 0.28));
+				_gestorPendiente.CrearPuffVfx(focoCopa, Vector3.Up * 3.1f, 0.52f * sc, 1.75f * sc, 0.44f, new Color(1.0f, 0.48f, 0.08f, 0.94f), true);
+				_gestorPendiente.CrearPuffVfx(focoTronco, Vector3.Up * 2.3f, 0.34f * sc, 1.15f * sc, 0.36f, new Color(1.0f, 0.36f, 0.06f, 0.90f), true);
+				_gestorPendiente.CrearPuffVfx(focoCopa + Vector3.Up * 0.65f, Vector3.Up * 3.8f, 0.65f * sc, 2.35f * sc, 0.95f, new Color(0.12f, 0.11f, 0.11f, 0.72f), false);
+
+				// Propagación del fuego a otro árbol contiguo dentro de 7.5 m
+				if (p > 0.15f && GD.Randf() < 0.09f)
+				{
+					foreach (var otro in _arboles)
+					{
+						if (otro == a || otro.Destruido || otro.Ardiendo || otro.CopaQuemada) continue;
+						if (new Vector2(otro.Pos.X - a.Pos.X, otro.Pos.Z - a.Pos.Z).LengthSquared() < 56.25f)
+						{
+							IncendiarArbolEnPunto(otro.Pos + Vector3.Up * 1.2f, 0.0f, _gestorPendiente, 2.0f);
+							break;
+						}
+					}
+				}
+			}
+
+			if (a.TiempoFuego <= 0.0f)
+			{
+				if (a.NodoFuego != null && GodotObject.IsInstanceValid(a.NodoFuego))
+				{
+					a.NodoFuego.QueueFree();
+					a.NodoFuego = null;
+				}
+				a.Ardiendo = false;
+				a.CopaQuemada = true;
+				_arbolesArdiendo.RemoveAt(i);
+				// Al consumirse tras 26s, se quema la copa y queda el tronco carbonizado en pie
+				Transform3D ocultoCopa = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), Vector3.Zero);
+				a.MmCopa?.SetInstanceTransform(a.Indice, ocultoCopa);
+				if (a.ColCopa != null && IsInstanceValid(a.ColCopa))
+				{
+					a.ColCopa.Disabled = true;
+					a.ColCopa.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+				}
+				_gestorPendiente.CrearPuffVfx(a.Pos + Vector3.Up * ((a.EsPalmera ? 4.8f : 3.4f) * Mathf.Max(0.65f, a.Escala)), Vector3.Up * 2.8f, 0.95f, 2.8f, 1.15f, new Color(0.14f, 0.12f, 0.11f, 0.76f), false);
+			}
+		}
+
 		ActualizarEstacionesServicio(dt);
 	}
 
@@ -2647,6 +2938,11 @@ public partial class AmbientacionMaracay : Node3D
 		int count = datos.Count;
 		TotalArboles = count;
 		_arboles.Clear();
+		foreach (var aa in _arbolesArdiendo)
+		{
+			if (aa?.NodoFuego != null && GodotObject.IsInstanceValid(aa.NodoFuego)) aa.NodoFuego.QueueFree();
+		}
+		_arbolesArdiendo.Clear();
 
 		var chunksFrondosos = new Dictionary<Vector2I, List<(Vector3 pos, float scXZ, float scY, int colIdx, float yaw, Color col, int seedIdx)>>();
 		var chunksPalmeras = new Dictionary<Vector2I, List<(Vector3 pos, float scXZ, float scY, int colIdx, float yaw, Color col, int seedIdx)>>();

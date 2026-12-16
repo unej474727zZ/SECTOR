@@ -10,6 +10,18 @@ public partial class AudioDestruccion : Node
 	private const int SampleRate = 22050;
 
 	private AudioStream _sfxRifle;
+	private AudioStream _sfxDeagle;
+	private AudioStream _sfxSmg;
+	private AudioStream _sfxSniper50;
+	private AudioStream _sfxLanzallamasLoop;
+	private AudioStream _sfxLanzallamasIgnite;
+	private AudioStream _sfxLanzallamasRecarga;
+	private AudioStream _sfxMotosierraMotor;
+	private AudioStream _sfxMotosierraCorte;
+	private AudioStream _sfxGrappleFire;
+	private AudioStream _sfxGrappleLatch;
+	private AudioStream _sfxGrappleReel;
+	private AudioStream _sfxGrappleRetract;
 	private AudioStream _sfxRpgLanzar;
 	private AudioStream _sfxGranada;
 	private AudioStream _sfxDron;
@@ -26,7 +38,7 @@ public partial class AudioDestruccion : Node
 	private AudioStreamWav _sfxEnemigoDisparo;
 	private AudioStreamWav _sfxDanoJugador;
 	private AudioStreamWav _sfxBaja;
-	private AudioStreamWav _sfxRecarga;
+	private AudioStream _sfxRecarga;
 	private AudioStreamWav _sfxPickup;
 	private AudioStreamWav _sfxOleada;
 	private AudioStream _sfxCanonTanque;
@@ -107,11 +119,34 @@ public partial class AudioDestruccion : Node
 	private AudioStreamPlayer _canalVientoHuracan;
 	private AudioStreamPlayer _canalTornado;
 	private AudioStreamPlayer _canalGranizo;
+	private AudioStreamPlayer _canalLanzallamas;
+	private AudioStreamPlayer _canalMotosierraMotor;
+	private AudioStreamPlayer _canalMotosierraCorte;
+	private AudioStreamPlayer _canalGrappleReel;
+	private float _timerLlamaradaHold = 0.0f;
+	private float _timerMotosierraCorteHold = 0.0f;
+	private bool _llamaradaSonando = false;
+	private double _ultLlamaradaRemotaSeg = -10.0;
+	private double _ultCorteRemotoSeg = -10.0;
 	private int _canalActual = 0;
 
 	public override void _Ready()
 	{
 		_sfxRifle = CargarAudio("res://assets/audio/tiroAtiro.wav") ?? GenerarRifle();
+		_sfxDeagle = CargarAudio("res://assets/audio/desert-eagle-90136.mp3") ?? _sfxRifle;
+		_sfxSmg = CargarAudio("res://assets/audio/batpod_minigun_shot.wav") ?? _sfxRifle;
+		_sfxSniper50 = CargarAudio("res://assets/audio/m2_50cal_shot.wav") ?? _sfxRifle;
+		_sfxLanzallamasLoop = CargarAudio("res://assets/audio/freesound_community-gas-torch-burn-74271.mp3");
+		if (_sfxLanzallamasLoop is AudioStreamMP3 mp3Flame) mp3Flame.Loop = true;
+		_sfxLanzallamasIgnite = CargarAudio("res://assets/audio/flamethrower_ignite.wav");
+		_sfxLanzallamasRecarga = CargarAudio("res://assets/audio/flamethrower_reload.wav");
+		_sfxMotosierraMotor = CargarAudio("res://assets/audio/saw_motor_loop.mp3");
+		if (_sfxMotosierraMotor is AudioStreamMP3 mp3Saw) mp3Saw.Loop = true;
+		_sfxMotosierraCorte = CargarLoopWav("res://assets/audio/saw_grind_sparks.wav");
+		_sfxGrappleFire = CargarAudio("res://assets/audio/grapple_fire.wav");
+		_sfxGrappleLatch = CargarAudio("res://assets/audio/grapple_latch.wav");
+		_sfxGrappleReel = CargarLoopWav("res://assets/audio/grapple_reel_loop.wav");
+		_sfxGrappleRetract = CargarAudio("res://assets/audio/grapple_retract.wav");
 		_sfxRpgLanzar = CargarAudio("res://assets/audio/s_m_r.mp3") ?? GenerarRpgLanzar();
 		_sfxExplosion = GenerarExplosion();
 		_sfxExplosionColosal = CargarAudio("res://assets/audio/explosion_gasolinera.wav") ?? GenerarExplosionColosal();
@@ -142,7 +177,7 @@ public partial class AudioDestruccion : Node
 		_sfxEnemigoDisparo = GenerarDisparoEnemigo();
 		_sfxDanoJugador = GenerarDanoJugador();
 		_sfxBaja = GenerarConfirmacionBaja();
-		_sfxRecarga = GenerarRecarga();
+		_sfxRecarga = CargarAudio("res://assets/audio/reload.mp3") ?? GenerarRecarga();
 		_sfxPickup = GenerarPickup();
 		_sfxOleada = GenerarOleada();
 		_sfxCanonTanque = CargarAudio("res://assets/audio/tank-shots.mp3") ?? GenerarDisparoTanque();
@@ -357,6 +392,39 @@ public partial class AudioDestruccion : Node
 			VolumeDb = -24.0f
 		};
 		AddChild(_canalNocheGrillos);
+
+		_canalLanzallamas = new AudioStreamPlayer
+		{
+			Name = "CanalLanzallamasLoop",
+			Stream = _sfxLanzallamasLoop,
+			VolumeDb = -40.0f
+		};
+		AddChild(_canalLanzallamas);
+
+		_canalMotosierraMotor = new AudioStreamPlayer
+		{
+			Name = "CanalMotosierraMotor",
+			Stream = _sfxMotosierraMotor,
+			VolumeDb = -40.0f,
+			PitchScale = 0.84f
+		};
+		AddChild(_canalMotosierraMotor);
+
+		_canalMotosierraCorte = new AudioStreamPlayer
+		{
+			Name = "CanalMotosierraCorte",
+			Stream = _sfxMotosierraCorte,
+			VolumeDb = -40.0f
+		};
+		AddChild(_canalMotosierraCorte);
+
+		_canalGrappleReel = new AudioStreamPlayer
+		{
+			Name = "CanalGrappleReel",
+			Stream = _sfxGrappleReel,
+			VolumeDb = -40.0f
+		};
+		AddChild(_canalGrappleReel);
 	}
 
 	private static AudioStreamWav CargarLoopWav(string ruta)
@@ -396,6 +464,253 @@ public partial class AudioDestruccion : Node
 	}
 
 	public void ReproducirRifle() => Reproducir(_sfxRifle, -2.5f, (float)GD.RandRange(0.96, 1.05));
+
+	/// <summary>
+	/// Reproduce el disparo exacto correspondiente al arma del catálogo (port fiel de D:\o_s_s_vr):
+	/// [0] M16A2, [1] Dual Deagle, [2] Dual SMGs, [3] Sniper .50 Cal, [4] Minigun, [7] Twin DShK, [16] Revólver .44.
+	/// Si posMundo viene definido (jugador remoto), aplica atenuación realista por distancia.
+	/// </summary>
+	public void ReproducirDisparoArma(int armaSlot, Vector3? posMundo = null)
+	{
+		float d = CalcularFactorDistancia(posMundo, distMax: 165.0f, distRef: 18.0f);
+		if (d <= 0.01f) return;
+
+		AudioStream clip;
+		float volMaxDb;
+		float pitch;
+		switch (armaSlot)
+		{
+			case 0: // M16A2 (tiroAtiro.wav)
+				clip = _sfxRifle;
+				volMaxDb = -2.5f;
+				pitch = (float)GD.RandRange(0.97, 1.03);
+				break;
+			case 1: // Dual Desert Eagle (desert-eagle-90136.mp3)
+				clip = _sfxDeagle ?? _sfxRifle;
+				volMaxDb = -1.2f;
+				pitch = (float)GD.RandRange(0.96, 1.04);
+				break;
+			case 2: // Dual SMGs (batpod_minigun_shot.wav - ráfaga rápida nítida)
+				clip = _sfxSmg ?? _sfxRifle;
+				volMaxDb = -2.8f;
+				pitch = (float)GD.RandRange(1.05, 1.18);
+				break;
+			case 3: // Sniper .50 Cal (m2_50cal_shot.wav - estampido antimaterial .50)
+				clip = _sfxSniper50 ?? _sfxCanonTanque ?? _sfxRifle;
+				volMaxDb = 0.5f;
+				pitch = (float)GD.RandRange(0.88, 0.96);
+				break;
+			case 4: // Minigun M134 (desert-eagle-90136.mp3 tono grave 0.82..0.93 igual que wireframe_arms_minigun.gd)
+				clip = _sfxDeagle ?? _sfxRifle;
+				volMaxDb = -0.8f;
+				pitch = (float)GD.RandRange(0.82, 0.93);
+				break;
+			case 7: // Twin DShK 12.7mm (tank-shots.mp3 igual que twin_dshk_bazooka_weapon.gd)
+				clip = _sfxCanonTanque ?? _sfxRifle;
+				volMaxDb = 0.5f;
+				pitch = (float)GD.RandRange(0.92, 1.06);
+				break;
+			case 16: // Revólver Magnum .44 (desert-eagle-90136.mp3 agudo contundente)
+				clip = _sfxDeagle ?? _sfxRifle;
+				volMaxDb = -0.8f;
+				pitch = (float)GD.RandRange(1.08, 1.15);
+				break;
+			default:
+				clip = _sfxRifle;
+				volMaxDb = -2.5f;
+				pitch = (float)GD.RandRange(0.96, 1.05);
+				break;
+		}
+		float vol = posMundo.HasValue ? Mathf.Lerp(-26.0f, volMaxDb, d) : volMaxDb;
+		Reproducir(clip, vol, pitch);
+	}
+
+	public void ReproducirRecargaArma(int armaSlot)
+	{
+		switch (armaSlot)
+		{
+			case 5: // Lanzallamas (flamethrower_reload.wav)
+				Reproducir(_sfxLanzallamasRecarga ?? _sfxRecarga, -1.5f, (float)GD.RandRange(0.96, 1.04));
+				break;
+			case 7: // Twin DShK (tank-crush.mp3 igual que twin_dshk_bazooka_weapon.gd)
+				Reproducir(_sfxChoqueTanque ?? _sfxRecarga, -1.5f, (float)GD.RandRange(0.95, 1.05));
+				break;
+			default: // reload.mp3 real de o_s_s_vr
+				Reproducir(_sfxRecarga, -3.0f, (float)GD.RandRange(0.97, 1.03));
+				break;
+		}
+	}
+
+	public void ReproducirGrappleDisparo()
+	{
+		if (_sfxGrappleFire != null) Reproducir(_sfxGrappleFire, -1.5f, (float)GD.RandRange(0.96, 1.05));
+	}
+
+	public void ReproducirGrappleEnganche(float retrasoSeg = 0.0f)
+	{
+		if (_sfxGrappleLatch != null) EncolarDiferido(retrasoSeg, _sfxGrappleLatch, -1.0f, (float)GD.RandRange(0.94, 1.06));
+	}
+
+	public void ReproducirGrappleRetraer(float retrasoSeg = 0.0f)
+	{
+		if (_sfxGrappleRetract != null) EncolarDiferido(retrasoSeg, _sfxGrappleRetract, -2.5f, (float)GD.RandRange(0.98, 1.06));
+	}
+
+	public void NotificarLlamaradaActiva(Vector3? posMundo = null)
+	{
+		if (posMundo.HasValue)
+		{
+			double ahora = Time.GetTicksMsec() * 0.001;
+			if (ahora - _ultLlamaradaRemotaSeg < 0.24) return;
+			_ultLlamaradaRemotaSeg = ahora;
+			float d = CalcularFactorDistancia(posMundo, distMax: 65.0f, distRef: 10.0f);
+			if (d <= 0.02f) return;
+			var clipRem = _sfxLanzallamasIgnite ?? _sfxLanzallamasLoop;
+			if (clipRem != null) Reproducir(clipRem, Mathf.Lerp(-24.0f, -3.0f, d), (float)GD.RandRange(0.94, 1.06));
+			return;
+		}
+
+		if (!_llamaradaSonando)
+		{
+			_llamaradaSonando = true;
+			if (_sfxLanzallamasIgnite != null)
+			{
+				Reproducir(_sfxLanzallamasIgnite, -1.5f, (float)GD.RandRange(0.96, 1.04));
+			}
+		}
+		_timerLlamaradaHold = 0.20f;
+		if (_canalLanzallamas != null && _sfxLanzallamasLoop != null)
+		{
+			if (!_canalLanzallamas.Playing)
+			{
+				_canalLanzallamas.VolumeDb = -1.5f;
+				_canalLanzallamas.Play();
+			}
+			_canalLanzallamas.PitchScale = (float)GD.RandRange(0.97, 1.03);
+		}
+	}
+
+	public void NotificarCorteMotosierra(Vector3? posMundo = null)
+	{
+		if (posMundo.HasValue)
+		{
+			double ahora = Time.GetTicksMsec() * 0.001;
+			if (ahora - _ultCorteRemotoSeg < 0.28) return;
+			_ultCorteRemotoSeg = ahora;
+			float d = CalcularFactorDistancia(posMundo, distMax: 45.0f, distRef: 8.0f);
+			if (d <= 0.02f || _sfxMotosierraCorte == null) return;
+			Reproducir(_sfxMotosierraCorte, Mathf.Lerp(-24.0f, -4.0f, d), (float)GD.RandRange(0.95, 1.08));
+			return;
+		}
+		_timerMotosierraCorteHold = 0.24f;
+	}
+
+	public void ActualizarAudioArmasContinuas(
+		float dt,
+		bool lanzallamasEquipado,
+		bool motosierraEquipada,
+		bool motosierraActiva,
+		bool grappleJalando,
+		float grappleElapsed)
+	{
+		// 1. Loop continuo del Lanzallamas (gas-torch-burn con fade-out limpio al soltar gatillo, igual que wireframe_arms_flamethrower.gd)
+		if (_canalLanzallamas != null && _sfxLanzallamasLoop != null)
+		{
+			if (!lanzallamasEquipado)
+			{
+				_timerLlamaradaHold = 0.0f;
+				_llamaradaSonando = false;
+				if (_canalLanzallamas.Playing) _canalLanzallamas.Stop();
+			}
+			else if (_timerLlamaradaHold > 0.0f)
+			{
+				_timerLlamaradaHold = Mathf.Max(0.0f, _timerLlamaradaHold - dt);
+				if (!_canalLanzallamas.Playing) _canalLanzallamas.Play();
+				_canalLanzallamas.VolumeDb = Mathf.MoveToward(_canalLanzallamas.VolumeDb, -1.5f, dt * 90.0f);
+			}
+			else
+			{
+				_llamaradaSonando = false;
+				if (_canalLanzallamas.Playing)
+				{
+					_canalLanzallamas.VolumeDb = Mathf.MoveToward(_canalLanzallamas.VolumeDb, -45.0f, dt * 140.0f);
+					if (_canalLanzallamas.VolumeDb <= -35.0f) _canalLanzallamas.Stop();
+				}
+			}
+		}
+
+		// 2. Motor de Motosierra en ralentí / acelerada (saw_motor_loop.mp3, igual que chainsaw_weapon.gd)
+		if (_canalMotosierraMotor != null && _sfxMotosierraMotor != null)
+		{
+			if (!motosierraEquipada)
+			{
+				if (_canalMotosierraMotor.Playing)
+				{
+					_canalMotosierraMotor.VolumeDb = Mathf.MoveToward(_canalMotosierraMotor.VolumeDb, -42.0f, dt * 120.0f);
+					if (_canalMotosierraMotor.VolumeDb <= -34.0f) _canalMotosierraMotor.Stop();
+				}
+			}
+			else
+			{
+				if (!_canalMotosierraMotor.Playing)
+				{
+					_canalMotosierraMotor.VolumeDb = -20.0f;
+					_canalMotosierraMotor.PitchScale = 0.84f;
+					_canalMotosierraMotor.Play();
+				}
+				float tLerp = Mathf.Clamp(dt * 14.0f, 0.0f, 1.0f);
+				float targetPitch = motosierraActiva ? 1.42f : 0.84f;
+				float targetDb = motosierraActiva ? -1.5f : -11.5f;
+				_canalMotosierraMotor.PitchScale = Mathf.Lerp(_canalMotosierraMotor.PitchScale, targetPitch, tLerp);
+				_canalMotosierraMotor.VolumeDb = Mathf.Lerp(_canalMotosierraMotor.VolumeDb, targetDb, tLerp);
+			}
+		}
+
+		// 3. Chirrido metálico/chispas al cortar con Motosierra (saw_grind_sparks.wav)
+		if (_canalMotosierraCorte != null && _sfxMotosierraCorte != null)
+		{
+			if (!motosierraEquipada)
+			{
+				_timerMotosierraCorteHold = 0.0f;
+				if (_canalMotosierraCorte.Playing) _canalMotosierraCorte.Stop();
+			}
+			else if (_timerMotosierraCorteHold > 0.0f)
+			{
+				_timerMotosierraCorteHold = Mathf.Max(0.0f, _timerMotosierraCorteHold - dt);
+				if (!_canalMotosierraCorte.Playing)
+				{
+					_canalMotosierraCorte.VolumeDb = -10.0f;
+					_canalMotosierraCorte.Play();
+				}
+				_canalMotosierraCorte.VolumeDb = Mathf.Lerp(_canalMotosierraCorte.VolumeDb, -1.0f, Mathf.Clamp(dt * 22.0f, 0.0f, 1.0f));
+				_canalMotosierraCorte.PitchScale = Mathf.Lerp(_canalMotosierraCorte.PitchScale, 1.04f, Mathf.Clamp(dt * 12.0f, 0.0f, 1.0f));
+			}
+			else if (_canalMotosierraCorte.Playing)
+			{
+				_canalMotosierraCorte.VolumeDb = Mathf.Lerp(_canalMotosierraCorte.VolumeDb, -32.0f, Mathf.Clamp(dt * 22.0f, 0.0f, 1.0f));
+				if (_canalMotosierraCorte.VolumeDb <= -26.0f) _canalMotosierraCorte.Stop();
+			}
+		}
+
+		// 4. Carrete tensándose durante el jalón aéreo del Grapple Gun (grapple_reel_loop.wav, igual que grapple_gun_weapon.gd)
+		if (_canalGrappleReel != null && _sfxGrappleReel != null)
+		{
+			if (grappleJalando)
+			{
+				if (!_canalGrappleReel.Playing)
+				{
+					_canalGrappleReel.VolumeDb = -3.5f;
+					_canalGrappleReel.PitchScale = 0.95f;
+					_canalGrappleReel.Play();
+				}
+				_canalGrappleReel.PitchScale = Mathf.Lerp(0.95f, 1.32f, Mathf.Clamp(grappleElapsed * 2.0f, 0.0f, 1.0f));
+			}
+			else if (_canalGrappleReel.Playing)
+			{
+				_canalGrappleReel.Stop();
+			}
+		}
+	}
 	public void ReproducirRpgLanzar() => Reproducir(_sfxRpgLanzar, -1.5f, (float)GD.RandRange(0.95, 1.05));
 	public void ReproducirLanzarGranada() => Reproducir(_sfxLanzarGranada, -6.5f, (float)GD.RandRange(0.94, 1.06));
 	public void ReproducirGranada(float escalaDist = 1.0f, float escalaPotencia = 1.0f)
@@ -475,7 +790,7 @@ public partial class AudioDestruccion : Node
 		Reproducir(_sfxEnemigoDisparo, Mathf.Lerp(-22.0f, -8.0f, Mathf.Clamp(escalaDist, 0.0f, 1.0f)), (float)GD.RandRange(0.88, 1.12));
 	public void ReproducirDanoJugador() => Reproducir(_sfxDanoJugador, -4.0f, (float)GD.RandRange(0.92, 1.08));
 	public void ReproducirBaja(bool headshot) => Reproducir(_sfxBaja, -5.5f, headshot ? 1.35f : 1.0f);
-	public void ReproducirRecarga() => Reproducir(_sfxRecarga, -7.0f, 1.0f);
+	public void ReproducirRecarga() => ReproducirRecargaArma(0);
 	public void ReproducirPickup() => Reproducir(_sfxPickup, -6.0f, 1.0f);
 	public void ReproducirOleada() => Reproducir(_sfxOleada, -5.0f, 1.0f);
 

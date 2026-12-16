@@ -204,10 +204,20 @@ public partial class MenuMochilaHolografico : Control
 		Vector2 vp = GetViewportRect().Size;
 		if (vp.X < 100.0f || vp.Y < 100.0f || _panel == null) return;
 		_lastVpSize = vp;
-		float maxW = vp.X * (_esMovil ? 0.94f : 0.84f);
-		float maxH = vp.Y * (_esMovil ? 0.84f : 0.78f);
-		float uiScale = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 1.0f, 2.0f) : 1.75f;
-		_panelScale = Mathf.Clamp(Mathf.Min(maxW / PanelBaseSize.X, maxH / PanelBaseSize.Y), 0.85f, Mathf.Min(1.85f, uiScale));
+		if (_esMovil)
+		{
+			float maxW = vp.X * 0.88f;
+			float maxH = vp.Y * 0.76f;
+			float maxScaleMovil = Mathf.Clamp(vp.Y / 660.0f, 0.95f, 1.55f);
+			_panelScale = Mathf.Clamp(Mathf.Min(maxW / PanelBaseSize.X, maxH / PanelBaseSize.Y), 0.82f, maxScaleMovil);
+		}
+		else
+		{
+			// En PC mantener proporción equilibrada y limpia (~50% de pantalla, sin tapar el HUD superior ni inferior)
+			float maxW = vp.X * 0.52f;
+			float maxH = vp.Y * 0.50f;
+			_panelScale = Mathf.Clamp(Mathf.Min(maxW / PanelBaseSize.X, maxH / PanelBaseSize.Y), 0.72f, 1.05f);
+		}
 		_panel.Scale = new Vector2(_panelScale, _panelScale);
 		Vector2 scaled = PanelBaseSize * _panelScale;
 		_panel.Position = (vp - scaled) * 0.5f + _swayOffset;

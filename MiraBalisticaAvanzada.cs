@@ -97,9 +97,9 @@ public partial class MiraBalisticaAvanzada : Control
 	{
 		if (_contenedorTexto != null && GodotObject.IsInstanceValid(_contenedorTexto)) return;
 
-		// Desactivar hint_screen_texture en móvil y GPU integrada (evita 4 blits completos de pantalla por frame)
-		var shContraste = (!_esMovil && !GestorGraficosMaracay.EsGpuIntegradaActual) ? ResourceLoader.Load<Shader>("res://shaders/texto_contraste_dinamico.gdshader") : null;
-		ShaderMaterial CrearMat() => shContraste != null ? new ShaderMaterial { Shader = shContraste } : null;
+		// En PC (incluyendo GPUs integradas) usamos contraste dinámico compartido; en móvil se omite por ancho de banda.
+		var shContraste = !_esMovil ? ResourceLoader.Load<Shader>("res://shaders/texto_contraste_dinamico.gdshader") : null;
+		var matContraste = shContraste != null ? new ShaderMaterial { Shader = shContraste } : null;
 
 		_contenedorTexto = new VBoxContainer
 		{
@@ -119,12 +119,15 @@ public partial class MiraBalisticaAvanzada : Control
 			lbl.AddThemeFontSizeOverride("font_size", _esMovil ? tamMovil : tamPc);
 			lbl.AddThemeConstantOverride("outline_size", 4);
 			lbl.AddThemeColorOverride("font_outline_color", new Color(0.01f, 0.01f, 0.01f, 0.96f));
-			lbl.AddThemeColorOverride("font_shadow_color", new Color(0.0f, 0.0f, 0.0f, 0.45f));
-			lbl.AddThemeConstantOverride("shadow_offset_x", 1);
-			lbl.AddThemeConstantOverride("shadow_offset_y", 1);
-			if (shContraste != null)
+			if (matContraste != null)
 			{
-				lbl.Material = CrearMat();
+				lbl.Material = matContraste;
+			}
+			else
+			{
+				lbl.AddThemeColorOverride("font_shadow_color", new Color(0.0f, 0.0f, 0.0f, 0.45f));
+				lbl.AddThemeConstantOverride("shadow_offset_x", 1);
+				lbl.AddThemeConstantOverride("shadow_offset_y", 1);
 			}
 			_contenedorTexto.AddChild(lbl);
 			return lbl;

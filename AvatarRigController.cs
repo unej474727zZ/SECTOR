@@ -42,39 +42,40 @@ public partial class AvatarRigController : Node3D
 
 	private static readonly WeaponRigDef[] ArmaRigs =
 	{
-		// [0] M16A2 (agarres medidos en m16_a2_assault_rifle_-_animated.glb -> m16a2_clean.glb; culata al bolsillo del hombro sin subir a la cabeza)
+		// [0] M16A2 (agarres medidos en m16a2_clean.glb y alineados estilo o_s_s: palma derecha alta en empuñadura hacia gatillo + palma izquierda abrazando el guardamano acanalado)
 		new()
 		{
-			Pos = new Vector3(0.11f, -0.095f, -0.32f), Offset1P = new Vector3(0.0f, 0.055f, -0.02f),
-			RotDeg = new Vector3(0.0f, 10.0f, 0.0f), Escala = 0.88f, TorsoBladeDeg = 20.0f,
-			GripR = new Vector3(0.0f, -0.040f, 0.036f), FingerDirR = new Vector3(-0.22f, -0.25f, -0.94f), PalmDirR = Vector3.Left, CurlDer = 74.0f,
-			GripL = new Vector3(0.0f, 0.002f, -0.215f), FingerDirL = new Vector3(0.55f, 0.25f, -0.79f), PalmDirL = new Vector3(0.42f, 0.88f, -0.20f),
-			PoleL = new Vector3(-0.65f, -0.75f, 0.25f), CurlIzq = 66.0f
+			Pos = new Vector3(0.095f, -0.088f, -0.29f), Offset1P = new Vector3(0.0f, 0.055f, -0.02f),
+			RotDeg = Vector3.Zero, Escala = 0.88f, TorsoBladeDeg = 20.0f,
+			GripR = new Vector3(0.009f, -0.010f, 0.025f), FingerDirR = new Vector3(-0.14f, 0.08f, -0.987f), PalmDirR = Vector3.Left,
+			PoleR = new Vector3(0.75f, -0.65f, 0.25f), CurlDer = 80.0f,
+			GripL = new Vector3(-0.008f, 0.034f, -0.225f), FingerDirL = new Vector3(0.80f, 0.06f, -0.59f), PalmDirL = new Vector3(0.50f, 0.85f, -0.14f),
+			PoleL = new Vector3(-0.52f, -0.82f, 0.24f), CurlIzq = 76.0f
 		},
-		// [1] Dual Desert Eagle (Akimbo simétrico estilo o_s_s a altura media de pecho)
+		// [1] Dual Desert Eagle (Akimbo simétrico estilo o_s_s: armas metidas hacia adentro de las palmas y dedos alineados con el armazón)
 		new()
 		{
-			Pos = new Vector3(0.19f, -0.125f, -0.37f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
+			Pos = new Vector3(0.172f, -0.125f, -0.37f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
 			RotDeg = new Vector3(0.0f, 0.0f, -5.0f), Escala = 1.0f, EsDual = true,
-			GripR = new Vector3(0.0f, 0.008f, 0.024f), FingerDirR = new Vector3(-0.18f, -0.10f, -0.98f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
-			GripL = new Vector3(0.0f, 0.008f, 0.024f), FingerDirL = new Vector3(0.18f, -0.10f, -0.98f), PalmDirL = Vector3.Right, CurlIzq = 76.0f
+			GripR = new Vector3(0.022f, 0.016f, 0.014f), FingerDirR = new Vector3(-0.04f, -0.02f, -0.999f), PalmDirR = new Vector3(-0.996f, 0.087f, 0.0f), CurlDer = 82.0f,
+			GripL = new Vector3(-0.022f, 0.016f, 0.014f), FingerDirL = new Vector3(0.04f, -0.02f, -0.999f), PalmDirL = new Vector3(0.996f, 0.087f, 0.0f), CurlIzq = 82.0f
 		},
-		// [2] Dual SMGs (agarre real de empuñadura en dual_smgs.glb -> smg_clean.glb)
+		// [2] Dual SMGs (agarre real de empuñadura en smg_clean.glb: armas más hacia adentro de las manos y más abajo hacia el gatillo)
 		new()
 		{
-			Pos = new Vector3(0.19f, -0.155f, -0.37f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
+			Pos = new Vector3(0.172f, -0.180f, -0.37f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
 			RotDeg = new Vector3(0.0f, 0.0f, -5.0f), Escala = 0.95f, EsDual = true,
-			GripR = new Vector3(0.0f, 0.048f, 0.025f), FingerDirR = new Vector3(-0.18f, -0.10f, -0.98f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
-			GripL = new Vector3(0.0f, 0.048f, 0.025f), FingerDirL = new Vector3(0.18f, -0.10f, -0.98f), PalmDirL = Vector3.Right, CurlIzq = 76.0f
+			GripR = new Vector3(0.022f, 0.072f, 0.016f), FingerDirR = new Vector3(-0.04f, -0.02f, -0.999f), PalmDirR = new Vector3(-0.996f, 0.087f, 0.0f), CurlDer = 82.0f,
+			GripL = new Vector3(-0.022f, 0.072f, 0.016f), FingerDirL = new Vector3(0.04f, -0.02f, -0.999f), PalmDirL = new Vector3(0.996f, 0.087f, 0.0f), CurlIzq = 82.0f
 		},
-		// [3] Sniper .50 Cal (sniper_50cal_clean.glb: culata calzada delante del hombro y mira despejada de la cara)
+		// [3] Sniper .50 Cal (mano trasera desplazada atrás sobre la empuñadura bullpup real; mano frontal con muñeca girada hacia adentro agarrando el foregrip vertical con pulgar/índice arriba)
 		new()
 		{
-			Pos = new Vector3(0.12f, -0.105f, -0.73f), Offset1P = new Vector3(0.0f, 0.065f, -0.02f),
-			RotDeg = new Vector3(0.0f, 185.0f, 0.0f), Escala = 0.74f, TorsoBladeDeg = 22.0f,
-			GripR = new Vector3(0.0f, -0.055f, -0.47f), FingerDirR = new Vector3(-0.22f, -0.20f, -0.95f), PalmDirR = Vector3.Left, CurlDer = 74.0f,
-			GripL = new Vector3(0.0f, -0.095f, -0.145f), FingerDirL = new Vector3(0.45f, 0.30f, -0.84f), PalmDirL = new Vector3(0.42f, 0.88f, -0.20f),
-			PoleL = new Vector3(-0.65f, -0.75f, 0.25f), CurlIzq = 68.0f
+			Pos = new Vector3(0.062f, 0.012f, -0.63f), Offset1P = new Vector3(0.0f, 0.052f, -0.03f),
+			RotDeg = new Vector3(0.0f, 180.0f, 0.0f), Escala = 0.58f, TorsoBladeDeg = 28.0f,
+			GripR = new Vector3(-0.012f, -0.052f, -0.522f), FingerDirR = new Vector3(-0.18f, -0.08f, -0.98f), PalmDirR = Vector3.Left, PoleR = new Vector3(0.95f, -0.65f, 0.06f), CurlDer = 78.0f,
+			GripL = new Vector3(0.022f, -0.086f, -0.165f), FingerDirL = new Vector3(0.24f, -0.04f, -0.97f), PalmDirL = new Vector3(0.97f, 0.06f, 0.24f),
+			PoleL = new Vector3(-0.84f, -0.62f, 0.18f), CurlIzq = 80.0f
 		},
 		// [4] Minigun M134 (disparo desde la cadera; agarre en barra vertical frontal izq + asa trasera der)
 		new()
@@ -170,12 +171,12 @@ public partial class AvatarRigController : Node3D
 			GripR = new Vector3(0.0f, -0.01f, 0.01f), FingerDirR = new Vector3(-0.42f, 0.18f, -0.88f), PalmDirR = new Vector3(-0.80f, 0.22f, 0.54f),
 			CurlDer = 72.0f, UsaIkIzq = false, DedoIndiceGatillo = false
 		},
-		// [16] Revólver Magnum .44 (agarre táctico a dos manos con brazos del propio avatar + tambor/martillo animados)
+		// [16] Revólver Magnum .44 (agarre táctico a dos manos con índice curvado sobre el gatillo + tambor/martillo animados)
 		new()
 		{
 			Pos = new Vector3(0.055f, -0.105f, -0.37f), Offset1P = new Vector3(0.0f, 0.062f, -0.015f), Escala = 1.0f, TorsoBladeDeg = 8.0f,
-			GripR = new Vector3(0.0f, 0.002f, 0.004f), FingerDirR = new Vector3(-0.20f, -0.12f, -0.97f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
-			GripL = new Vector3(-0.020f, -0.004f, -0.006f), FingerDirL = new Vector3(0.66f, 0.08f, -0.75f), PalmDirL = new Vector3(0.78f, 0.22f, 0.58f),
+			GripR = new Vector3(0.010f, 0.006f, 0.008f), FingerDirR = new Vector3(-0.10f, 0.01f, -0.995f), PalmDirR = Vector3.Left, CurlDer = 76.0f,
+			GripL = new Vector3(-0.014f, -0.004f, 0.008f), FingerDirL = new Vector3(0.66f, 0.08f, -0.75f), PalmDirL = new Vector3(0.78f, 0.22f, 0.58f),
 			PoleL = new Vector3(-0.62f, -0.72f, 0.30f), CurlIzq = 74.0f
 		},
 		// [17] Cuchillo Táctico de Combate (knife_clean.glb: filo al frente -Z, hoja +Y, empuñadura centrada en 0,0,0)
@@ -220,11 +221,14 @@ public partial class AvatarRigController : Node3D
 	private float _liveAimPivotZ = 0.0f;
 	private float _armReach = 0.48f;
 	private readonly Node3D[] _propsArma = new Node3D[TotalArmas];
-	private readonly Marker3D[] _muzzles = new Marker3D[TotalArmas];
+	private readonly Node3D[] _muzzles = new Node3D[TotalArmas];
 	private Node3D _propDualDeagleIzq;
 	private Node3D _propDualSmgIzq;
-	private Marker3D _muzzleDeagleIzq;
-	private Marker3D _muzzleSmgIzq;
+	private Node3D _muzzleDeagleIzq;
+	private Node3D _muzzleSmgIzq;
+	private Node3D _muzzleDshkIzq;
+	private Node3D _muzzleDshkDer;
+	private readonly EfectosArmas3D _efectosArmas = new();
 	private Node3D _minigunBarrels;
 	private float _minigunSpinSpeed = 0.0f;
 	private Node3D _revolverChamber;
@@ -251,8 +255,12 @@ public partial class AvatarRigController : Node3D
 
 	private readonly List<MeshInstance3D> _mallasAvatar = new();
 	private MeshInstance3D _flashBocaAvatar;
+	private MeshInstance3D _flashBocaAvatar2;
 	private float _flashTimer = 0.0f;
 	private bool _dualNextRight = true;
+	private bool _ultimoDisparoDualDer = true;
+	private bool _tieneObjetivoMiraMundo = false;
+	private Vector3 _objetivoMiraMundo = Vector3.Zero;
 	private float _recoilBackZ = 0.0f;
 	private float _recoilPitch = 0.0f;
 	private float _recoilDualDerZ = 0.0f;
@@ -378,7 +386,7 @@ public partial class AvatarRigController : Node3D
 			_flashBocaAvatar = new MeshInstance3D
 			{
 				Name = "FlashBocaAvatar",
-				Mesh = new SphereMesh { Radius = 0.075f, Height = 0.15f, RadialSegments = 6, Rings = 4 },
+				Mesh = new SphereMesh { Radius = 0.052f, Height = 0.104f, RadialSegments = 6, Rings = 4 },
 				Visible = false,
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 				MaterialOverride = new StandardMaterial3D
@@ -388,6 +396,22 @@ public partial class AvatarRigController : Node3D
 				}
 			};
 			AddChild(_flashBocaAvatar);
+		}
+		if (_flashBocaAvatar2 == null || !GodotObject.IsInstanceValid(_flashBocaAvatar2))
+		{
+			_flashBocaAvatar2 = new MeshInstance3D
+			{
+				Name = "FlashBocaAvatar2",
+				Mesh = new SphereMesh { Radius = 0.052f, Height = 0.104f, RadialSegments = 6, Rings = 4 },
+				Visible = false,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				MaterialOverride = new StandardMaterial3D
+				{
+					AlbedoColor = new Color(1.0f, 0.85f, 0.25f),
+					ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+				}
+			};
+			AddChild(_flashBocaAvatar2);
 		}
 
 		EquiparArma(_armaActual);
@@ -505,6 +529,8 @@ public partial class AvatarRigController : Node3D
 		_propDualSmgIzq = null;
 		_muzzleDeagleIzq = null;
 		_muzzleSmgIzq = null;
+		_muzzleDshkIzq = null;
+		_muzzleDshkDer = null;
 		_minigunBarrels = null;
 		_revolverChamber = null;
 		_revolverHammer = null;
@@ -515,6 +541,7 @@ public partial class AvatarRigController : Node3D
 		_propRkg3Mano = null;
 		_propHumoMano = null;
 		_estadoAnimActual = "";
+		_efectosArmas.Limpiar();
 		Array.Clear(_propsArma, 0, _propsArma.Length);
 		Array.Clear(_muzzles, 0, _muzzles.Length);
 	}
@@ -588,6 +615,7 @@ public partial class AvatarRigController : Node3D
 		stateTrans.AddInput("kf_knockback");
 		stateTrans.AddInput("prone_idle");
 		stateTrans.AddInput("prone_crawl");
+		stateTrans.AddInput("idle_armed");
 		stateTrans.SetInputReset(2, true); // Reiniciar siempre el salto desde el despegue
 		stateTrans.SetInputReset(6, true);
 		stateTrans.SetInputReset(9, true);
@@ -620,6 +648,8 @@ public partial class AvatarRigController : Node3D
 		var upperPoseTrans = new AnimationNodeTransition { XfadeTime = 0.10 };
 		upperPoseTrans.AddInput("idle");
 		upperPoseTrans.AddInput("tablet");
+		upperPoseTrans.AddInput("armed");
+		upperPoseTrans.AddInput("armed_1h");
 
 		var actionSel = new AnimationNodeTransition { XfadeTime = 0.05 };
 		actionSel.AddInput("melee_hit");
@@ -675,10 +705,13 @@ public partial class AvatarRigController : Node3D
 		rootTree.AddNode("prone_idle", new AnimationNodeAnimation { Animation = ClipLoc("prone_idle", "crouch_idle") });
 		rootTree.AddNode("prone_crawl_anim", new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl", "crouch_walk") });
 		rootTree.AddNode("prone_crawl", new AnimationNodeTimeScale());
+		rootTree.AddNode("idle_armed", new AnimationNodeAnimation { Animation = "idle" });
 		rootTree.AddNode("state", stateTrans);
 
 		rootTree.AddNode("pose_idle", new AnimationNodeAnimation { Animation = ClipLoc("loco_idle", "idle") });
 		rootTree.AddNode("pose_tablet", new AnimationNodeAnimation { Animation = "satellite_tablet" });
+		rootTree.AddNode("pose_armed", new AnimationNodeAnimation { Animation = "rifle_idle" });
+		rootTree.AddNode("pose_armed_1h", new AnimationNodeAnimation { Animation = "idle" });
 		rootTree.AddNode("upper_pose", upperPoseTrans);
 
 		rootTree.AddNode("act_melee", new AnimationNodeAnimation { Animation = "melee_attack" });
@@ -720,9 +753,12 @@ public partial class AvatarRigController : Node3D
 		rootTree.ConnectNode("prone_crawl", 0, "prone_crawl_anim");
 		rootTree.ConnectNode("state", 23, "prone_idle");
 		rootTree.ConnectNode("state", 24, "prone_crawl");
+		rootTree.ConnectNode("state", 25, "idle_armed");
 
 		rootTree.ConnectNode("upper_pose", 0, "pose_idle");
 		rootTree.ConnectNode("upper_pose", 1, "pose_tablet");
+		rootTree.ConnectNode("upper_pose", 2, "pose_armed");
+		rootTree.ConnectNode("upper_pose", 3, "pose_armed_1h");
 
 		rootTree.ConnectNode("action_sel", 0, "act_melee");
 		rootTree.ConnectNode("action_sel", 1, "act_reload");
@@ -748,10 +784,10 @@ public partial class AvatarRigController : Node3D
 		padreSkel.AddChild(_animTree);
 		_animTree.Active = true;
 
-		CambiarEstadoAnim("idle_stand");
+		CambiarEstadoAnim(ModoCasual ? "idle_stand" : "idle_armed");
 		_animTree.Set("parameters/move_scale/scale", 1.0f);
 		_animTree.Set("parameters/prone_crawl/scale", 1.0f);
-		_animTree.Set("parameters/upper_pose/transition_request", "idle");
+		ActualizarUpperPose();
 		_animTree.Set("parameters/plant_ground/scale", 2.1f);
 		_animTree.Set("parameters/action_scale/scale", 1.0f);
 		_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
@@ -775,8 +811,11 @@ public partial class AvatarRigController : Node3D
 
 		// Armas limpias de o_s_s_vr (slots 0..8)
 		MontarGlbEnAimPivot(0, AvatarCatalog.RutaRifleM16, "WeaponSlot_0_M16");
+		CrearMuzzleReal(0, new Vector3(-0.0044f, 0.0729f, -0.5984f));
 		MontarGlbEnAimPivot(1, AvatarCatalog.RutaDesertEagle, "WeaponSlot_1_DeagleDer");
+		CrearMuzzleReal(1, new Vector3(0.0052f, 0.0874f, -0.201f));
 		MontarGlbEnAimPivot(2, AvatarCatalog.RutaSmg, "WeaponSlot_2_SmgDer");
+		CrearMuzzleReal(2, new Vector3(0.0006f, 0.1538f, -0.260f));
 		MontarGlbEnAimPivot(3, AvatarCatalog.RutaSniper50Cal, "WeaponSlot_3_Sniper");
 		if (_propsArma[3] != null)
 		{
@@ -787,11 +826,13 @@ public partial class AvatarRigController : Node3D
 			_muzzles[3] = mSnip;
 		}
 		MontarGlbEnAimPivot(4, AvatarCatalog.RutaMinigun, "WeaponSlot_4_Minigun");
+		CrearMuzzleReal(4, new Vector3(0.001f, -0.0935f, -0.684f));
 		if (_propsArma[4] != null)
 		{
 			_minigunBarrels = _propsArma[4].FindChild("barrels_minigun_0", true, false) as Node3D;
 		}
 		MontarGlbEnAimPivot(5, AvatarCatalog.RutaFlamethrower, "WeaponSlot_5_Flamer");
+		CrearMuzzleReal(5, new Vector3(0.0368f, 0.0564f, -0.6912f));
 		MontarGlbEnAimPivot(6, AvatarCatalog.RutaChainsaw, "WeaponSlot_6_Chainsaw");
 		MontarGlbEnAimPivot(7, AvatarCatalog.RutaTwinDshk, "WeaponSlot_7_TwinDshk");
 		if (_propsArma[7] != null)
@@ -802,6 +843,11 @@ public partial class AvatarRigController : Node3D
 				"Object_28", "Object_26", "Object_24", "Object_4", "Object_10"
 			};
 			FiltrarMallasRecursivo(_propsArma[7], permitidasDshk);
+			_muzzleDshkIzq = new Marker3D { Name = "MuzzlePointDshkIzq", Position = new Vector3(-0.0634f, 0.0848f, -0.8274f) };
+			_muzzleDshkDer = new Marker3D { Name = "MuzzlePointDshkDer", Position = new Vector3(0.0467f, 0.0846f, -0.8274f) };
+			_propsArma[7].AddChild(_muzzleDshkIzq);
+			_propsArma[7].AddChild(_muzzleDshkDer);
+			_muzzles[7] = _muzzleDshkDer;
 		}
 		MontarGlbEnAimPivot(8, AvatarCatalog.RutaGrappleGun, "WeaponSlot_8_Grapple");
 
@@ -816,7 +862,9 @@ public partial class AvatarRigController : Node3D
 			_propDualDeagleIzq.RotationDegrees = new Vector3(d1.RotDeg.X, -d1.RotDeg.Y, -d1.RotDeg.Z);
 			_propDualDeagleIzq.Scale = Vector3.One * d1.Escala;
 			_aimPivot.AddChild(_propDualDeagleIzq);
-			_muzzleDeagleIzq = _propDualDeagleIzq.FindChild("MuzzlePoint", true, false) as Marker3D;
+			var mDeIzq = new Marker3D { Name = "MuzzlePointRealIzq", Position = new Vector3(0.0052f, 0.0874f, -0.201f) };
+			_propDualDeagleIzq.AddChild(mDeIzq);
+			_muzzleDeagleIzq = mDeIzq;
 			ConfigurarSombrasRecursivo(_propDualDeagleIzq, GeometryInstance3D.ShadowCastingSetting.Off);
 		}
 		var psSmg = AvatarCatalog.ObtenerEscenaArma(AvatarCatalog.RutaSmg);
@@ -829,7 +877,9 @@ public partial class AvatarRigController : Node3D
 			_propDualSmgIzq.RotationDegrees = new Vector3(d2.RotDeg.X, -d2.RotDeg.Y, -d2.RotDeg.Z);
 			_propDualSmgIzq.Scale = Vector3.One * d2.Escala;
 			_aimPivot.AddChild(_propDualSmgIzq);
-			_muzzleSmgIzq = _propDualSmgIzq.FindChild("MuzzlePoint", true, false) as Marker3D;
+			var mSmgIzq = new Marker3D { Name = "MuzzlePointRealIzq", Position = new Vector3(0.0006f, 0.1538f, -0.260f) };
+			_propDualSmgIzq.AddChild(mSmgIzq);
+			_muzzleSmgIzq = mSmgIzq;
 			ConfigurarSombrasRecursivo(_propDualSmgIzq, GeometryInstance3D.ShadowCastingSetting.Off);
 		}
 
@@ -915,6 +965,7 @@ public partial class AvatarRigController : Node3D
 
 		// [16] Revólver Magnum .44 (revolver_clean.glb con tambor, martillo, gatillo y extractor móviles)
 		MontarGlbEnAimPivot(16, AvatarCatalog.RutaRevolver, "WeaponSlot_16_Revolver");
+		CrearMuzzleReal(16, new Vector3(0.0f, 0.0727f, -0.263f));
 		if (_propsArma[16] != null)
 		{
 			_revolverChamber = _propsArma[16].FindChild("chamber", true, false) as Node3D;
@@ -928,6 +979,20 @@ public partial class AvatarRigController : Node3D
 
 		// [18] Palanca Industrial Crowbar (crowbar_clean.glb)
 		MontarGlbEnAimPivot(18, AvatarCatalog.RutaPalanca, "WeaponSlot_18_Palanca");
+
+		// Efectos 3D físicos: cintas animadas Twin DShK (Opción A) + calor realista de cañón + humo sutil por fuego sostenido
+		_efectosArmas.InicializarPools(this);
+		_efectosArmas.ConfigurarTwinDshkCintas(_propsArma[7]);
+		_efectosArmas.RegistrarArmaCalor(0, _propsArma[0]);
+		_efectosArmas.RegistrarArmaCalor(1, _propsArma[1]);
+		_efectosArmas.RegistrarArmaCalor(21, _propDualDeagleIzq, perfilBaseId: 1);
+		_efectosArmas.RegistrarArmaCalor(2, _propsArma[2]);
+		_efectosArmas.RegistrarArmaCalor(22, _propDualSmgIzq, perfilBaseId: 2);
+		_efectosArmas.RegistrarArmaCalor(3, _propsArma[3]);
+		_efectosArmas.RegistrarArmaCalor(4, _propsArma[4]);
+		_efectosArmas.RegistrarArmaCalor(5, _propsArma[5]);
+		_efectosArmas.RegistrarArmaCalor(7, _propsArma[7]);
+		_efectosArmas.RegistrarArmaCalor(16, _propsArma[16]);
 	}
 
 	private static Node3D CrearModeloHumoM18()
@@ -1039,11 +1104,19 @@ public partial class AvatarRigController : Node3D
 		var ps = AvatarCatalog.ObtenerEscenaArma(rutaGlb);
 		Node3D inst = ps != null ? ps.Instantiate<Node3D>() : new Node3D();
 		inst.Name = nodeName;
-		var m = inst.FindChild("MuzzlePoint", true, false) as Marker3D;
+		var m = inst.FindChild("MuzzlePoint", true, false) as Node3D;
 		RegistrarEnAimPivot(slot, inst, m);
 	}
 
-	private void RegistrarEnAimPivot(int slot, Node3D nodo, Marker3D muzzle)
+	private void CrearMuzzleReal(int slot, Vector3 localPos)
+	{
+		if (slot < 0 || slot >= _propsArma.Length || _propsArma[slot] == null) return;
+		var m = new Marker3D { Name = $"MuzzlePointReal_{slot}", Position = localPos };
+		_propsArma[slot].AddChild(m);
+		_muzzles[slot] = m;
+	}
+
+	private void RegistrarEnAimPivot(int slot, Node3D nodo, Node3D muzzle)
 	{
 		var def = ArmaRigs[slot];
 		nodo.Position = def.Pos;
@@ -1053,6 +1126,29 @@ public partial class AvatarRigController : Node3D
 		ConfigurarSombrasRecursivo(nodo, GeometryInstance3D.ShadowCastingSetting.Off);
 		_propsArma[slot] = nodo;
 		_muzzles[slot] = muzzle;
+	}
+
+	private void ActualizarUpperPose()
+	{
+		if (_animTree == null) return;
+		string pose;
+		if (ModoCasual || ModoKungFu)
+		{
+			pose = "idle";
+		}
+		else if (_armaActual == 14)
+		{
+			pose = "tablet";
+		}
+		else if (ArmaRigs[_armaActual].UsaIkIzq)
+		{
+			pose = "armed";
+		}
+		else
+		{
+			pose = "armed_1h";
+		}
+		_animTree.Set("parameters/upper_pose/transition_request", pose);
 	}
 
 	public void EquiparArma(int armaTipo)
@@ -1066,11 +1162,7 @@ public partial class AvatarRigController : Node3D
 		_armaActual = Mathf.Clamp(armaTipo, 0, TotalArmas - 1);
 		_meleeSwingTimer = 0.0f;
 		ActualizarVisibilidadArmas();
-
-		if (_animTree != null)
-		{
-			_animTree.Set("parameters/upper_pose/transition_request", (!ModoCasual && _armaActual == 14) ? "tablet" : "idle");
-		}
+		ActualizarUpperPose();
 	}
 
 	public void EstablecerModoCasual(bool activo)
@@ -1088,10 +1180,7 @@ public partial class AvatarRigController : Node3D
 		ModoCasual = activo;
 		if (activo) _flashTimer = 0.0f;
 		ActualizarVisibilidadArmas();
-		if (_animTree != null)
-		{
-			_animTree.Set("parameters/upper_pose/transition_request", (!ModoCasual && _armaActual == 14) ? "tablet" : "idle");
-		}
+		ActualizarUpperPose();
 	}
 
 	private bool EnAccionAnimadaMano()
@@ -1105,6 +1194,7 @@ public partial class AvatarRigController : Node3D
 		ModoKungFu = activo;
 		if (!activo) BloqueandoKungFu = false;
 		ActualizarVisibilidadArmas();
+		ActualizarUpperPose();
 	}
 
 	public void EstablecerProne(bool prone)
@@ -1349,17 +1439,30 @@ public partial class AvatarRigController : Node3D
 		else
 		{
 			_corriendoAnim = false;
-			CambiarEstadoAnim((ModoKungFu && !ModoCasual) ? "kf_idle" : "idle_stand");
+			string stQuieto = (ModoKungFu && !ModoCasual)
+				? "kf_idle"
+				: (ModoCasual ? "idle_stand" : "idle_armed");
+			CambiarEstadoAnim(stQuieto);
 		}
 
 		bool oneShotActivo = (bool)_animTree.Get("parameters/upper_oneshot/active");
-		// En avance hacia adelante (Walk/Jog/Medium Run/Fast Run) NO bloquear brazos con idle;
-		// solo suavizar upper body en retroceso o strafe lateral sin armas.
-		bool retrocesoOStrafeCasual = ModoCasual && enSuelo && velLocal.LengthSquared() > 0.0025f &&
+		bool moviendose = velLocal.LengthSquared() > 0.0025f;
+		// En Casual hacia adelante (Walk/Jog/Medium Run/Fast Run/Jump): brazos 100% naturales del clip Mixamo;
+		// Cuando está ARMADO moviéndose o saltando: estabilizar tren superior hacia pose armada ('rifle_idle'/'idle')
+		// para evitar que el braceo desarmado tuerza hombros o meta el brazo izquierdo en el pecho (Sniper/M16/Minigun).
+		bool armadoMoviendoOSaltando = !ModoCasual && !ModoKungFu && (!enSuelo || moviendose);
+		bool retrocesoOStrafeCasual = ModoCasual && enSuelo && moviendose &&
 									  (velLocal.Y < -0.10f || Mathf.Abs(velLocal.X) > 0.30f);
-		float targetUpper = oneShotActivo ? 1.0f : (retrocesoOStrafeCasual ? 0.78f : (enModoSatelite && !ModoCasual ? 0.85f : 0.0f));
+		float targetUpper = oneShotActivo
+			? 1.0f
+			: (enModoSatelite && !ModoCasual
+				? 0.88f
+				: (armadoMoviendoOSaltando
+					? 0.88f
+					: (retrocesoOStrafeCasual ? 0.78f : 0.0f)));
 		float curUpper = (float)_animTree.Get("parameters/upper_blend/blend_amount");
-		_animTree.Set("parameters/upper_blend/blend_amount", Mathf.MoveToward(curUpper, targetUpper, 0.35f));
+		float pasoUpper = armadoMoviendoOSaltando ? 0.55f : 0.35f;
+		_animTree.Set("parameters/upper_blend/blend_amount", Mathf.MoveToward(curUpper, targetUpper, pasoUpper));
 	}
 
 	public void ReproducirAtaqueMelee(bool esPalanca, int comboIdx)
@@ -1385,6 +1488,7 @@ public partial class AvatarRigController : Node3D
 		{
 			_flashTimer = 0.045f;
 		}
+		bool dualFueDer = _dualNextRight;
 		if (_armaActual == 16)
 		{
 			_recoilBackZ = Mathf.Min(0.095f, _recoilBackZ + 0.052f);
@@ -1394,6 +1498,7 @@ public partial class AvatarRigController : Node3D
 		}
 		else if (ArmaRigs[_armaActual].EsDual)
 		{
+			_ultimoDisparoDualDer = _dualNextRight;
 			if (_dualNextRight) _recoilDualDerZ = Mathf.Min(0.09f, _recoilDualDerZ + 0.06f);
 			else _recoilDualIzqZ = Mathf.Min(0.09f, _recoilDualIzqZ + 0.06f);
 			_dualNextRight = !_dualNextRight;
@@ -1403,13 +1508,41 @@ public partial class AvatarRigController : Node3D
 			_recoilBackZ = Mathf.Min(0.08f, _recoilBackZ + 0.035f);
 			_recoilPitch = Mathf.Min(0.09f, _recoilPitch + 0.035f);
 		}
+		_efectosArmas.RegistrarDisparo(_armaActual, dualFueDer);
 		if (_armaActual == 6) { DispararOneShot("melee_hit", 1.35f); }
 	}
 
 	public void ReproducirRecarga()
 	{
 		if (_armaActual == 16) _revolverReloadTimer = 1.35f;
+		if (_armaActual == 7) _efectosArmas.IniciarRecargaVisualTwinDshk(1.35f);
 		DispararOneShot("reload", 1.35f);
+	}
+
+	public void EstablecerMunicionTwinDshk(float ratio, bool disparando = false)
+		=> _efectosArmas.EstablecerMunicionTwinDshk(ratio, disparando);
+
+	public void IniciarRecargaVisualTwinDshk(float duracionSeg = 1.35f)
+		=> _efectosArmas.IniciarRecargaVisualTwinDshk(duracionSeg);
+
+	public void ForzarCalorArmaDebug(int canalId, float calorNorm)
+		=> _efectosArmas.ForzarCalorDebug(canalId, calorNorm);
+
+	private Vector3? ObtenerPosBocaParaHumo(int slot, bool ladoIzq)
+	{
+		if (!IsInsideTree()) return null;
+		if (slot == 1 && ladoIzq && _muzzleDeagleIzq != null && GodotObject.IsInstanceValid(_muzzleDeagleIzq))
+			return _muzzleDeagleIzq.GlobalPosition;
+		if (slot == 2 && ladoIzq && _muzzleSmgIzq != null && GodotObject.IsInstanceValid(_muzzleSmgIzq))
+			return _muzzleSmgIzq.GlobalPosition;
+		if (slot == 7)
+		{
+			var mk = ladoIzq ? _muzzleDshkIzq : _muzzleDshkDer;
+			if (mk != null && GodotObject.IsInstanceValid(mk)) return mk.GlobalPosition;
+		}
+		if (slot >= 0 && slot < _muzzles.Length && _muzzles[slot] != null && GodotObject.IsInstanceValid(_muzzles[slot]))
+			return _muzzles[slot].GlobalPosition;
+		return null;
 	}
 
 	public void ReproducirLanzarGranada()
@@ -1460,16 +1593,34 @@ public partial class AvatarRigController : Node3D
 		return GlobalPosition + Vector3.Up * 1.35f;
 	}
 
-	public Vector3 ObtenerPosicionBocaCanon()
+	public void EstablecerObjetivoMiraMundo(bool activo, Vector3 puntoMundo)
+	{
+		_tieneObjetivoMiraMundo = activo;
+		_objetivoMiraMundo = puntoMundo;
+	}
+
+	public Vector3 ObtenerPosicionBocaCanon(bool usarUltimoDisparado = false)
 	{
 		if (!IsInsideTree()) return GlobalPosition;
-		if (_armaActual == 1 && !_dualNextRight && _muzzleDeagleIzq != null && GodotObject.IsInstanceValid(_muzzleDeagleIzq))
+		bool ladoDer = usarUltimoDisparado ? _ultimoDisparoDualDer : _dualNextRight;
+		if (_armaActual == 1 && !ladoDer && _muzzleDeagleIzq != null && GodotObject.IsInstanceValid(_muzzleDeagleIzq))
 			return _muzzleDeagleIzq.GlobalPosition;
-		if (_armaActual == 2 && !_dualNextRight && _muzzleSmgIzq != null && GodotObject.IsInstanceValid(_muzzleSmgIzq))
+		if (_armaActual == 2 && !ladoDer && _muzzleSmgIzq != null && GodotObject.IsInstanceValid(_muzzleSmgIzq))
 			return _muzzleSmgIzq.GlobalPosition;
 		if (_armaActual >= 0 && _armaActual < _muzzles.Length && _muzzles[_armaActual] != null && GodotObject.IsInstanceValid(_muzzles[_armaActual]))
 			return _muzzles[_armaActual].GlobalPosition;
 		return ObtenerPosicionManoDerecha();
+	}
+
+	public void ObtenerPosicionesBocasTwinDshk(out Vector3 bocaIzq, out Vector3 bocaDer)
+	{
+		Vector3 fallback = ObtenerPosicionBocaCanon();
+		bocaIzq = (_muzzleDshkIzq != null && GodotObject.IsInstanceValid(_muzzleDshkIzq))
+			? _muzzleDshkIzq.GlobalPosition
+			: fallback;
+		bocaDer = (_muzzleDshkDer != null && GodotObject.IsInstanceValid(_muzzleDshkDer))
+			? _muzzleDshkDer.GlobalPosition
+			: fallback;
 	}
 
 	private void DispararOneShot(string accion, float escalaTiempo)
@@ -1578,17 +1729,33 @@ public partial class AvatarRigController : Node3D
 	private void ActualizarAimPivotTransform(Vector3 extraLocalOffset = default)
 	{
 		if (_aimPivot == null || !GodotObject.IsInstanceValid(_aimPivot)) return;
+		var def = ArmaRigs[_armaActual];
 		float pitch = _modoPreview ? 0.0f : (EnProne ? Mathf.Clamp(_aimPitchRad, Mathf.DegToRad(-20.0f), Mathf.DegToRad(28.0f)) : (_aimPitchRad + _recoilPitch));
+		float yawConv = 0.0f;
 		float pivY = EnProne
 			? Mathf.Clamp(_liveAimPivotY + 0.06f, 0.24f, 0.52f)
 			: ((EnPrimeraPersona && !_modoPreview) ? _shoulderHeight : _liveAimPivotY);
 		float pivZ = EnProne
 			? (_liveAimPivotZ - (EnPrimeraPersona && !_modoPreview ? 0.14f : 0.06f))
 			: ((EnPrimeraPersona && !_modoPreview) ? 0.0f : _liveAimPivotZ);
+		if (!EnPrimeraPersona && !_modoPreview && _tieneObjetivoMiraMundo && !ModoCasual && !ModoKungFu && !_enMoto && _armaActual != 14)
+		{
+			Vector3 targetLocal = ToLocal(_objetivoMiraMundo);
+			float offX = (def.EsDual || _armaActual == 7) ? 0.0f : def.Pos.X;
+			Vector3 refLocal = new Vector3(offX, pivY + def.Pos.Y * 0.5f, pivZ);
+			Vector3 delta = targetLocal - refLocal;
+			if (delta.LengthSquared() > 4.0f && -delta.Z > 1.2f)
+			{
+				yawConv = Mathf.Clamp(Mathf.Atan2(-delta.X, -delta.Z), Mathf.DegToRad(-24.0f), Mathf.DegToRad(24.0f));
+				float horiz = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
+				float pitchTarget = Mathf.Atan2(delta.Y, Mathf.Max(0.25f, horiz));
+				pitch = Mathf.Clamp(pitchTarget, _aimPitchRad - Mathf.DegToRad(14.0f), _aimPitchRad + Mathf.DegToRad(14.0f)) + (EnProne ? 0.0f : _recoilPitch);
+				if (EnProne) pitch = Mathf.Clamp(pitch, Mathf.DegToRad(-20.0f), Mathf.DegToRad(28.0f));
+			}
+		}
+		if (_armaActual == 7) pitch += _efectosArmas.TwinDshkReloadPitchRad;
 		_aimPivot.Position = new Vector3(0.0f, pivY, pivZ + _recoilBackZ);
-		_aimPivot.Rotation = new Vector3(pitch, 0.0f, 0.0f);
-
-		var def = ArmaRigs[_armaActual];
+		_aimPivot.Rotation = new Vector3(pitch, yawConv, 0.0f);
 		Vector3 off1p = (EnPrimeraPersona && !_modoPreview) ? def.Offset1P : Vector3.Zero;
 		if (_armaActual == 1 && _propDualDeagleIzq != null)
 		{
@@ -1655,16 +1822,44 @@ public partial class AvatarRigController : Node3D
 		if (_flashTimer > 0.0f)
 		{
 			_flashTimer = Mathf.Max(0.0f, _flashTimer - dt);
-			if (_flashBocaAvatar != null && GodotObject.IsInstanceValid(_flashBocaAvatar))
+			bool vis = _flashTimer > 0.0f && Visible && !ModoCasual && !_ocultarArmaPorDistancia && !_enMoto;
+			if (_armaActual == 7)
 			{
-				bool vis = _flashTimer > 0.0f && Visible && !ModoCasual && !_ocultarArmaPorDistancia && !_enMoto;
-				_flashBocaAvatar.Visible = vis;
-				if (vis) _flashBocaAvatar.GlobalPosition = ObtenerPosicionBocaCanon();
+				ObtenerPosicionesBocasTwinDshk(out Vector3 bIzq, out Vector3 bDer);
+				if (_flashBocaAvatar != null && GodotObject.IsInstanceValid(_flashBocaAvatar))
+				{
+					_flashBocaAvatar.Visible = vis;
+					if (vis) _flashBocaAvatar.GlobalPosition = bIzq;
+				}
+				if (_flashBocaAvatar2 != null && GodotObject.IsInstanceValid(_flashBocaAvatar2))
+				{
+					_flashBocaAvatar2.Visible = vis;
+					if (vis) _flashBocaAvatar2.GlobalPosition = bDer;
+				}
+			}
+			else
+			{
+				if (_flashBocaAvatar != null && GodotObject.IsInstanceValid(_flashBocaAvatar))
+				{
+					_flashBocaAvatar.Visible = vis;
+					if (vis) _flashBocaAvatar.GlobalPosition = ObtenerPosicionBocaCanon(usarUltimoDisparado: true);
+				}
+				if (_flashBocaAvatar2 != null && GodotObject.IsInstanceValid(_flashBocaAvatar2) && _flashBocaAvatar2.Visible)
+				{
+					_flashBocaAvatar2.Visible = false;
+				}
 			}
 		}
-		else if (_flashBocaAvatar != null && GodotObject.IsInstanceValid(_flashBocaAvatar) && _flashBocaAvatar.Visible)
+		else
 		{
-			_flashBocaAvatar.Visible = false;
+			if (_flashBocaAvatar != null && GodotObject.IsInstanceValid(_flashBocaAvatar) && _flashBocaAvatar.Visible)
+			{
+				_flashBocaAvatar.Visible = false;
+			}
+			if (_flashBocaAvatar2 != null && GodotObject.IsInstanceValid(_flashBocaAvatar2) && _flashBocaAvatar2.Visible)
+			{
+				_flashBocaAvatar2.Visible = false;
+			}
 		}
 
 		if (_minigunSpinSpeed > 0.05f)
@@ -1675,6 +1870,9 @@ public partial class AvatarRigController : Node3D
 			}
 			_minigunSpinSpeed = Mathf.MoveToward(_minigunSpinSpeed, 0.0f, dt * 65.0f);
 		}
+
+		bool armaVisEfectos = Visible && !ModoCasual && !ModoKungFu && !_ocultarArmaPorDistancia && !_enMoto && !_enVehiculo && !_muerto;
+		_efectosArmas.Actualizar(dt, _armaActual, armaVisEfectos, EnPrimeraPersona, ObtenerPosBocaParaHumo);
 
 		// Animación mecánica real del Revólver .44 (tambor giratorio 60°, martillo, gatillo y basculado al recargar)
 		if (_armaActual == 16 || _revolverShotAnim > 0.0f || _revolverReloadTimer > 0.0f)
@@ -1950,7 +2148,10 @@ public partial class AvatarRigController : Node3D
 		}
 		if (shiftZ > 0.002f)
 		{
-			ActualizarAimPivotTransform(new Vector3(0.0f, 0.0f, Mathf.Min(shiftZ, 0.18f)));
+			float maxShift = _armaActual == 3
+				? (EnProne ? 0.18f : 0.035f)
+				: (EnProne ? 0.32f : 0.18f);
+			ActualizarAimPivotTransform(new Vector3(0.0f, 0.0f, Mathf.Min(shiftZ, maxShift)));
 		}
 
 		if (_aimPivot == null || !GodotObject.IsInstanceValid(_aimPivot)) return;
@@ -2359,12 +2560,31 @@ public partial class AvatarRigController : Node3D
 	{
 		if (_skeleton == null || curlDeg <= 0.1f) return;
 		float rad = Mathf.DegToRad(curlDeg);
+		float gatilloPull = _revolverShotAnim > 0.0f
+			? Mathf.Sin(_revolverShotAnim * Mathf.Pi)
+			: (_flashTimer > 0.0f ? 0.85f : 0.0f);
 		for (int i = 0; i < dedos.Count; i++)
 		{
 			int b = dedos[i];
 			float factor = (i % 3) switch { 0 => 0.88f, 1 => 1.0f, _ => 0.74f };
-			// Dedo índice (índices 0, 1, 2) ligeramente más abierto sobre el gatillo
-			if (dedoIndiceGatillo && i < 3) factor *= 0.68f;
+			// Dedo índice (índices 0, 1, 2): extendido hacia el guardamonte/gatillo en vez de cerrarse en puño
+			if (dedoIndiceGatillo && i < 3)
+			{
+				if (esDerecha && _armaActual == 16)
+				{
+					// Solo Revólver .44: índice curvado de forma natural dentro del guardamonte sobre el gatillo (sin quedar recto hacia afuera)
+					factor = i switch
+					{
+						0 => Mathf.Lerp(0.26f, 0.36f, gatilloPull),
+						1 => Mathf.Lerp(0.72f, 0.88f, gatilloPull),
+						_ => Mathf.Lerp(0.64f, 0.78f, gatilloPull)
+					};
+				}
+				else
+				{
+					factor *= 0.68f;
+				}
+			}
 			Quaternion restQ = _skeleton.GetBoneRest(b).Basis.GetRotationQuaternion();
 			_skeleton.SetBonePoseRotation(b, restQ * new Quaternion(Vector3.Right, rad * factor));
 		}

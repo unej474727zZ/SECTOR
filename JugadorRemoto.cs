@@ -11,6 +11,7 @@ public partial class JugadorRemoto : CharacterBody3D
 	public long PeerId { get; private set; }
 	public string Nickname { get; private set; } = "Operador";
 	public int AvatarId { get; private set; } = 0;
+	public int ArmaActual => _armaActual;
 	public bool EstaMuerto { get; private set; } = false;
 
 	private AvatarRigController _rig;

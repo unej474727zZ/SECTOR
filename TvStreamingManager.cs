@@ -223,7 +223,8 @@ public partial class TvStreamingManager : Node
 			bool enVista = cam.IsPositionInFrustum(tvPos) || (dist < 4.8f && camFwd.Dot(-toCam) > 0.20f);
 			if (!enVista) continue;
 
-			// Comprobación rápida de línea de vista para evitar encender TVs detrás de muros exteriores cerrados
+			// Comprobación rápida de línea de vista: solo bloquear si hay una pared/estructura sólida (StaticBody3D),
+			// nunca por NPCs, jugador (CharacterBody3D) ni muebles/sillas (RigidBody3D) dentro de Minas Grill o Casa #70.
 			if (space != null && dist > 3.2f)
 			{
 				Vector3 finRayo = tvPos + tv.DireccionFrontalWorld * 0.28f;
@@ -232,11 +233,15 @@ public partial class TvStreamingManager : Node
 				var hit = space.IntersectRay(q);
 				if (hit.Count > 0)
 				{
-					Vector3 hp = hit["position"].AsVector3();
-					if (hp.DistanceTo(tvPos) > 1.35f)
+					var hitObj = hit["collider"].AsGodotObject();
+					if (hitObj is StaticBody3D)
 					{
-						// Hay una pared sólida en medio -> no activar desde afuera
-						continue;
+						Vector3 hp = hit["position"].AsVector3();
+						if (hp.DistanceTo(tvPos) > 1.35f)
+						{
+							// Hay una pared sólida en medio -> no activar desde afuera
+							continue;
+						}
 					}
 				}
 			}
@@ -302,6 +307,7 @@ public partial class TvStreamingManager : Node
 
 		CanalActivo = canalId.Trim().ToLowerInvariant();
 		EstadoTexto = $"SINTONIZANDO {CanalActivo.ToUpperInvariant()}...";
+		_liveTexture = null;
 		_acumStatus = 0.0;
 
 		int mySid;
@@ -346,6 +352,7 @@ public partial class TvStreamingManager : Node
 
 		CanalActivo = "";
 		_tvPrincipalActual = null;
+		_liveTexture = null;
 		_tiempoSinVista = 0.0f;
 		EstadoTexto = "TV EN REPOSO";
 
@@ -396,7 +403,7 @@ public partial class TvStreamingManager : Node
 				while (!EstaCancelado(mySid, ct))
 				{
 					using var readTo = CancellationTokenSource.CreateLinkedTokenSource(ct);
-					readTo.CancelAfter(TimeSpan.FromSeconds(12));
+					readTo.CancelAfter(TimeSpan.FromSeconds(22));
 					int n = await stream.ReadAsync(readBuf, 0, readBuf.Length, readTo.Token).ConfigureAwait(false);
 					if (n <= 0) break;
 
@@ -479,7 +486,7 @@ public partial class TvStreamingManager : Node
 				while (!EstaCancelado(mySid, ct))
 				{
 					using var readTo = CancellationTokenSource.CreateLinkedTokenSource(ct);
-					readTo.CancelAfter(TimeSpan.FromSeconds(12));
+					readTo.CancelAfter(TimeSpan.FromSeconds(22));
 					int n = await stream.ReadAsync(buf, 0, buf.Length, readTo.Token).ConfigureAwait(false);
 					if (n <= 0) break;
 

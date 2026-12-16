@@ -39,6 +39,9 @@ public partial class MiniMapaRadar : Control
 
 	private Button _minimapPanel;
 	private Control _minimapCanvas;
+	private Button _btnBinoculares;
+	private Control _btnBinocCanvas;
+	private bool _hoverBinoculares = false;
 	private Control _bigMapPanel;
 	private Control _bigMapCanvas;
 	private Control _rippleOverlay;
@@ -105,6 +108,12 @@ public partial class MiniMapaRadar : Control
 		return _minimapPanel != null ? _minimapPanel.GetGlobalRect() : new Rect2();
 	}
 
+	public bool PuntoEnBotonBinoculares(Vector2 pos)
+	{
+		return _btnBinoculares != null && _btnBinoculares.Visible && _btnBinoculares.IsVisibleInTree() &&
+			   _btnBinoculares.GetGlobalRect().HasPoint(pos);
+	}
+
 	public void AlternarMapaGrande(Vector2? posToque = null)
 	{
 		if (posToque.HasValue)
@@ -137,10 +146,10 @@ public partial class MiniMapaRadar : Control
 
 	private void ConstruirUi()
 	{
-		// En móvil e integrada (Intel HD 4600 / Mali), hint_screen_texture fuerza un blit completo del framebuffer CADA frame!
-		// Desactivar mapa_contraste_dinamico en GPUs integradas (ColOutlineSentinel ya garantiza 100% legibilidad).
-		var shMapaDinamico = _esGpuIntegrada ? null : ResourceLoader.Load<Shader>("res://shaders/mapa_contraste_dinamico.gdshader");
-		ShaderMaterial CrearMatMapa() => shMapaDinamico != null ? new ShaderMaterial { Shader = shMapaDinamico } : null;
+		// En PC (incluyendo GPUs integradas) activamos contraste dinámico compartiendo un único ShaderMaterial;
+		// en móvil se omite por ancho de banda (ColOutlineSentinel ya da contraste).
+		var shMapaDinamico = _esMovil ? null : ResourceLoader.Load<Shader>("res://shaders/mapa_contraste_dinamico.gdshader");
+		var matMapaDinamico = shMapaDinamico != null ? new ShaderMaterial { Shader = shMapaDinamico } : null;
 
 		// 1. Minimapa arriba a la derecha (Button plano sin fondo ni marco, tocable/clickeable)
 		_minimapPanel = new Button
@@ -165,10 +174,47 @@ public partial class MiniMapaRadar : Control
 			Position = Vector2.Zero,
 			ClipContents = false,
 			MouseFilter = MouseFilterEnum.Ignore,
-			Material = CrearMatMapa()
+			Material = matMapaDinamico
 		};
 		_minimapCanvas.Draw += DibujarMinimapa;
 		_minimapPanel.AddChild(_minimapCanvas);
+
+		// 1B. Icono de Binoculares debajo del minimapa en PC para invocar los binoculares (en móvil va en ControlesTactiles)
+		if (!_esMovil)
+		{
+			_btnBinoculares = new Button
+			{
+				Name = "BtnBinocularesBajoMapa",
+				Flat = true,
+				Text = "",
+				TooltipText = "Invocar Binoculares [F8]",
+				FocusMode = FocusModeEnum.None,
+				MouseFilter = MouseFilterEnum.Stop
+			};
+			_btnBinoculares.AddThemeStyleboxOverride("normal", emptySb);
+			_btnBinoculares.AddThemeStyleboxOverride("hover", emptySb);
+			_btnBinoculares.AddThemeStyleboxOverride("pressed", emptySb);
+			_btnBinoculares.AddThemeStyleboxOverride("focus", emptySb);
+			_btnBinoculares.MouseEntered += () => { _hoverBinoculares = true; _btnBinocCanvas?.QueueRedraw(); };
+			_btnBinoculares.MouseExited += () => { _hoverBinoculares = false; _btnBinocCanvas?.QueueRedraw(); };
+			_btnBinoculares.Pressed += () =>
+			{
+				SpawnRipple(_btnBinoculares.GlobalPosition + _btnBinoculares.Size * 0.5f);
+				_jugador?.InvocarBinocularesDesdeIconoHud();
+			};
+			AddChild(_btnBinoculares);
+
+			_btnBinocCanvas = new Control
+			{
+				Name = "IconoBinocularesCanvas",
+				Position = Vector2.Zero,
+				ClipContents = false,
+				MouseFilter = MouseFilterEnum.Ignore,
+				Material = matMapaDinamico
+			};
+			_btnBinocCanvas.Draw += DibujarIconoBinoculares;
+			_btnBinoculares.AddChild(_btnBinocCanvas);
+		}
 
 		// 2. Mapa grande flotante y transparente (NUNCA bloquea toques, ratón ni movimiento)
 		_bigMapPanel = new Control
@@ -187,7 +233,7 @@ public partial class MiniMapaRadar : Control
 			Size = BigMapBaseSize,
 			ClipContents = false,
 			MouseFilter = MouseFilterEnum.Ignore,
-			Material = CrearMatMapa()
+			Material = matMapaDinamico
 		};
 		_bigMapCanvas.Draw += DibujarMapaGrande;
 		_bigMapPanel.AddChild(_bigMapCanvas);
@@ -223,6 +269,17 @@ public partial class MiniMapaRadar : Control
 		{
 			_minimapCanvas.Position = Vector2.Zero;
 			_minimapCanvas.Size = _minimapSize;
+		}
+		if (_btnBinoculares != null)
+		{
+			Vector2 binSz = new Vector2(68.0f, 48.0f);
+			_btnBinoculares.Position = new Vector2(vp.X - 14.0f - side * 0.5f - binSz.X * 0.5f, 12.0f + side + 4.0f);
+			_btnBinoculares.Size = binSz;
+			if (_btnBinocCanvas != null)
+			{
+				_btnBinocCanvas.Position = Vector2.Zero;
+				_btnBinocCanvas.Size = binSz;
+			}
 		}
 		if (_rippleOverlay != null)
 		{
@@ -265,7 +322,7 @@ public partial class MiniMapaRadar : Control
 		if (_minimapPanel == null || !_minimapPanel.IsVisibleInTree()) return;
 		if (@event is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
 		{
-			if (_minimapPanel.GetGlobalRect().HasPoint(mb.Position))
+			if (_minimapPanel.GetGlobalRect().HasPoint(mb.Position) || PuntoEnBotonBinoculares(mb.Position))
 			{
 				SpawnRipple(mb.Position);
 			}
@@ -291,6 +348,13 @@ public partial class MiniMapaRadar : Control
 				if (_ripples[i].Time >= _ripples[i].Duration) _ripples.RemoveAt(i);
 			}
 			_rippleOverlay?.QueueRedraw();
+		}
+
+		if (_btnBinoculares != null && _jugador != null && IsInstanceValid(_jugador))
+		{
+			bool disponible = !_jugador.EnVehiculo && !_jugador.EnModoDron && !_jugador.EnAsiento && !_jugador.EscondidoEnTanqueAgua && !_jugador.EstaMuerto;
+			Color modDest = disponible ? Colors.White : new Color(1.0f, 1.0f, 1.0f, 0.45f);
+			if (_btnBinoculares.Modulate != modDest) _btnBinoculares.Modulate = modDest;
 		}
 
 		if (MapaGrandeAbierto && _bigMapPanel != null && _bigMapPanel.Visible)
@@ -366,6 +430,64 @@ public partial class MiniMapaRadar : Control
 			_rippleOverlay.DrawCircle(r.Pos, Mathf.Lerp(11.0f, 22.0f, easeT), new Color(1, 1, 1, 0.42f * alpha));
 			_rippleOverlay.DrawCircle(r.Pos, 5.5f, new Color(1, 1, 1, 0.85f * (1.0f - t * 0.7f)));
 			_rippleOverlay.DrawArc(r.Pos, Mathf.Lerp(10.0f, 38.0f, easeT), 0.0f, Mathf.Tau, 32, new Color(0.98f, 0.99f, 1.0f, 0.92f * alpha), 2.0f, true);
+		}
+	}
+
+	private void DibujarIconoBinoculares()
+	{
+		if (_btnBinocCanvas == null) return;
+		Vector2 sz = _btnBinocCanvas.Size;
+		Vector2 c = new Vector2(sz.X * 0.5f, sz.Y * 0.40f);
+		Color cuerpoCol = _hoverBinoculares ? ColBandoBlue : ColWhiteNeon;
+
+		if (_hoverBinoculares)
+		{
+			_btnBinocCanvas.DrawRect(new Rect2(Vector2.One * 2.0f, sz - Vector2.One * 4.0f), ColOutlineSentinel, false, 3.0f);
+			_btnBinocCanvas.DrawRect(new Rect2(Vector2.One * 2.0f, sz - Vector2.One * 4.0f), ColBandoBlue, false, 1.5f);
+		}
+
+		// Silueta doble de binoculares (oculares superiores, cuerpo/puente central y lentes frontales grandes)
+		Vector2 eyeL = c + new Vector2(-7.5f, -7.5f);
+		Vector2 eyeR = c + new Vector2(7.5f, -7.5f);
+		Vector2 objL = c + new Vector2(-10.0f, 5.5f);
+		Vector2 objR = c + new Vector2(10.0f, 5.5f);
+		Vector2 bridgeC = c + new Vector2(0.0f, -1.0f);
+
+		// Pass 1: contorno centinela para contraste dinámico sobre cualquier fondo
+		_btnBinocCanvas.DrawLine(eyeL, objL, ColOutlineSentinel, 9.5f, true);
+		_btnBinocCanvas.DrawLine(eyeR, objR, ColOutlineSentinel, 9.5f, true);
+		_btnBinocCanvas.DrawLine(c + new Vector2(-7.5f, -1.5f), c + new Vector2(7.5f, -1.5f), ColOutlineSentinel, 7.0f, true);
+		_btnBinocCanvas.DrawCircle(bridgeC, 4.8f, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(eyeL, 5.6f, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(eyeR, 5.6f, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(objL, 8.6f, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(objR, 8.6f, ColOutlineSentinel);
+
+		// Pass 2: cuerpo metálico claro + puente + lentes ópticos cian
+		_btnBinocCanvas.DrawLine(eyeL, objL, cuerpoCol, 6.2f, true);
+		_btnBinocCanvas.DrawLine(eyeR, objR, cuerpoCol, 6.2f, true);
+		_btnBinocCanvas.DrawLine(c + new Vector2(-7.5f, -1.5f), c + new Vector2(7.5f, -1.5f), cuerpoCol, 4.0f, true);
+		_btnBinocCanvas.DrawCircle(bridgeC, 3.0f, cuerpoCol);
+		_btnBinocCanvas.DrawCircle(eyeL, 4.0f, cuerpoCol);
+		_btnBinocCanvas.DrawCircle(eyeR, 4.0f, cuerpoCol);
+		_btnBinocCanvas.DrawCircle(objL, 6.8f, cuerpoCol);
+		_btnBinocCanvas.DrawCircle(objR, 6.8f, cuerpoCol);
+
+		// Cristales frontales + reflejo óptico
+		_btnBinocCanvas.DrawCircle(objL, 4.5f, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(objR, 4.5f, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(objL, 3.6f, ColBandoBlue);
+		_btnBinocCanvas.DrawCircle(objR, 3.6f, ColBandoBlue);
+		_btnBinocCanvas.DrawCircle(objL + new Vector2(-1.1f, -1.1f), 1.1f, ColWhiteBright);
+		_btnBinocCanvas.DrawCircle(objR + new Vector2(-1.1f, -1.1f), 1.1f, ColWhiteBright);
+
+		Font font = ThemeDB.FallbackFont;
+		if (font != null)
+		{
+			string tag = "[F8]";
+			int fs = 11;
+			Vector2 ts = font.GetStringSize(tag, HorizontalAlignment.Left, -1, fs);
+			DibujarTextoContraste(_btnBinocCanvas, font, new Vector2((sz.X - ts.X) * 0.5f, sz.Y - 3.0f), tag, fs, cuerpoCol, 3);
 		}
 	}
 

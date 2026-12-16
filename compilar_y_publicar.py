@@ -477,6 +477,13 @@ def main():
     print(f"  Android APK: {APK_FILE} ({apk_mb:.1f} MB, sha256={apk_sha256[:12]}...)")
     print(f"  APK Vers.  : {and_versioned_apk}")
 
+    if args.adb and shutil.which("adb"):
+        print("\n[ADB] Instalando y lanzando APK en dispositivo conectado...")
+        res = subprocess.run(["adb", "install", "-r", "-d", APK_FILE])
+        if res.returncode == 0:
+            subprocess.run(["adb", "shell", "am", "force-stop", "com.maracay.sector5destructible"])
+            subprocess.run(["adb", "shell", "monkey", "-p", "com.maracay.sector5destructible", "-c", "android.intent.category.LAUNCHER", "1"])
+
     if args.deploy:
         print(f"\n[4/4] Publicando al VPS ({VPS_HOST}:{VPS_REMOTE_DIR})...")
         ssh_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3"]
@@ -540,8 +547,9 @@ def main():
 
         if os.path.isfile(server_bin):
             print("\n[SERVER] Subiendo Servidor Dedicado Sector 5 al VPS (/opt/sector5)...")
+            import tarfile
             srv_staging = "/opt/sector5/.staging"
-            run_cmd(["ssh", *ssh_opts, VPS_HOST, f"rm -rf {srv_staging} && mkdir -p {srv_staging}"])
+            srv_bundle = os.path.join(server_dir, "sector5_server_bundle.tar.gz")
             srv_items = [server_bin]
             srv_pck = os.path.join(server_dir, "Sector5_Server.pck")
             if os.path.isfile(srv_pck):
@@ -549,8 +557,20 @@ def main():
             srv_data = os.path.join(server_dir, "data_sector5_linuxbsd_x86_64")
             if os.path.isdir(srv_data):
                 srv_items.append(srv_data)
-            run_cmd(["scp", *ssh_opts, "-r", *srv_items, f"{VPS_HOST}:{srv_staging}/"])
+            with tarfile.open(srv_bundle, "w:gz", compresslevel=1) as tf:
+                for it in srv_items:
+                    tf.add(it, arcname=os.path.basename(it))
+            bmb = os.path.getsize(srv_bundle) / (1024 * 1024)
+            print(f"  [VPS-UPLOAD] Subiendo paquete servidor ({bmb:.1f} MB)...", flush=True)
+            run_cmd(["ssh", *ssh_opts, VPS_HOST, f"rm -rf {srv_staging} && mkdir -p {srv_staging}"])
+            run_cmd(["scp", *ssh_opts, srv_bundle, f"{VPS_HOST}:{srv_staging}/sector5_server_bundle.tar.gz"])
+            try:
+                os.remove(srv_bundle)
+            except OSError:
+                pass
             srv_setup = (
+                f"tar -xzf {srv_staging}/sector5_server_bundle.tar.gz -C {srv_staging} && "
+                f"rm -f {srv_staging}/sector5_server_bundle.tar.gz && "
                 "systemctl stop sector5-game 2>/dev/null || true; "
                 f"rm -rf /opt/sector5/data_sector5_linuxbsd_x86_64 && "
                 f"mv -f {srv_staging}/* /opt/sector5/ && "
@@ -577,13 +597,6 @@ def main():
                 "ss -tulpn | grep -E '7780|8085|7777' || true"
             )
             run_cmd(["ssh", *ssh_opts, VPS_HOST, srv_setup])
-
-    if args.adb and shutil.which("adb"):
-        print("\n[ADB] Instalando y lanzando APK en dispositivo conectado...")
-        res = subprocess.run(["adb", "install", "-r", "-d", APK_FILE])
-        if res.returncode == 0:
-            subprocess.run(["adb", "shell", "am", "force-stop", "com.maracay.sector5destructible"])
-            subprocess.run(["adb", "shell", "monkey", "-p", "com.maracay.sector5destructible", "-c", "android.intent.category.LAUNCHER", "1"])
 
     if args.git_push and shutil.which("git"):
         print("\n[GIT] Sincronizando cambios con GitHub (origin main)...")

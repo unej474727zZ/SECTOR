@@ -684,6 +684,7 @@ public partial class MenuArmasHolografico : Control
 	private string ObtenerMunicionDetallada(int wIdx)
 	{
 		if (_jugador == null || !GodotObject.IsInstanceValid(_jugador)) return "ESTADO: OPERATIVA";
+		if (_jugador.EstaRecargando && wIdx == 7) return "ESTADO: RECARGANDO CINTAS 12.7mm...";
 		if (_jugador.EstaRecargando && (wIdx == 0 || wIdx == 2)) return "ESTADO: RECARGANDO CARGADOR...";
 		bool inf = _jugador.MunicionInfinita || _jugador.ModoSandbox;
 		return wIdx switch
@@ -695,7 +696,7 @@ public partial class MenuArmasHolografico : Control
 			4 => "TAMBOR ROTATIVO 6 CAÑONES   |   FUEGO CONTINUO",
 			5 => "COMBUSTIÓN PRESURIZADA   |   IMPACTO EN ÁREA",
 			6 => "CADENA INDUSTRIAL   |   DEMOLICIÓN CUERPO A CUERPO",
-			7 => "SALVA DOBLE 12.7mm   |   DESTRUCCIÓN PESADA",
+			7 => $"CINTAS DOBLES 12.7mm: {_jugador.BalasCintaDshkActual} / {_jugador.CapacidadCintaDshk}   |   DESTRUCCIÓN PESADA",
 			8 => _jugador.GrappleActivo ? "GANCHO EN TRACCIÓN   |   TOCA SALTAR PARA SOLTAR" : "CABLE REFORZADO 95m   |   IMPULSO AÉREO",
 			9 => inf ? "COHETES RPG-7 ILIMITADOS   |   ANTI-EDIFICIOS" : $"COHETES RPG-7 DISPONIBLES: {_jugador.CohetesRpgRestantes}",
 			10 => "MISIL GUIADO TOP-ATTACK   |   BLOQUEO DE TANQUES",

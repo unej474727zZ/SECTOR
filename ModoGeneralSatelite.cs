@@ -331,7 +331,7 @@ public partial class ModoGeneralSatelite : Node3D
 			{
 				// Dirección natural de desplazamiento de la mira: adelante (arriba) mueve hacia adelante (-Z), derecha hacia +X
 				float factor = _alturaOrbital * 0.0024f;
-				_focoXZ.X = Mathf.Clamp(_focoXZ.X + sd.Relative.X * factor, -420.0f, 760.0f);
+				_focoXZ.X = Mathf.Clamp(_focoXZ.X + sd.Relative.X * factor, -610.0f, 760.0f);
 				_focoXZ.Z = Mathf.Clamp(_focoXZ.Z + sd.Relative.Y * factor, -540.0f, 600.0f);
 			}
 			_posCursorMovil = GetViewport().GetVisibleRect().Size * 0.5f;
@@ -488,7 +488,7 @@ public partial class ModoGeneralSatelite : Node3D
 				pan = new Vector2(Input.GetAxis("cam_izquierda", "cam_derecha"), Input.GetAxis("cam_arriba", "cam_abajo"));
 			}
 			float velPan = _alturaOrbital * 0.95f * (Input.IsActionPressed("correr") ? 1.8f : 1.0f);
-			_focoXZ.X = Mathf.Clamp(_focoXZ.X + pan.X * velPan * dt, -420.0f, 760.0f);
+			_focoXZ.X = Mathf.Clamp(_focoXZ.X + pan.X * velPan * dt, -610.0f, 760.0f);
 			_focoXZ.Z = Mathf.Clamp(_focoXZ.Z + pan.Y * velPan * dt, -540.0f, 600.0f);
 			_focoXZ.Y = _mundo != null ? _mundo.ObtenerAlturaSuelo(_focoXZ.X, _focoXZ.Z) : _focoXZ.Y;
 

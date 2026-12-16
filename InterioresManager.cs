@@ -73,18 +73,18 @@ public partial class InterioresManager : Node3D
 		_esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
 		_esGpuIntegrada = _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
 
-		// Presupuesto calibrado por GPU: evita saturar Intel HD 4600 con 12 interiores simultáneos (700+ objetos/draw calls!)
+		// Presupuesto calibrado por GPU: en Intel HD 4600 y Moto G15 hidratar 1 interior cercano (ahorra ~100 draw calls / ~600 objetos)
 		if (_esMovil)
 		{
-			_maxActivos = 2;
-			_radioHidratar = 15.0f;
-			_radioDescargar = 28.0f;
+			_maxActivos = 1;
+			_radioHidratar = 13.5f;
+			_radioDescargar = 22.0f;
 		}
 		else if (_esGpuIntegrada)
 		{
-			_maxActivos = 3;
-			_radioHidratar = 18.0f;
-			_radioDescargar = 30.0f;
+			_maxActivos = 1;
+			_radioHidratar = 15.0f;
+			_radioDescargar = 24.0f;
 		}
 		else
 		{
@@ -178,6 +178,92 @@ public partial class InterioresManager : Node3D
 			return Mathf.Sqrt(bestSq);
 		}
 
+		static bool PuntoEnPoligono(float px, float pz, Vector2[] poly)
+		{
+			bool dentro = false;
+			int m = poly.Length;
+			for (int a = 0, b = m - 1; a < m; b = a++)
+			{
+				if (((poly[a].Y > pz) != (poly[b].Y > pz)) &&
+				    (px < (poly[b].X - poly[a].X) * (pz - poly[a].Y) / ((poly[b].Y - poly[a].Y) + 1e-9f) + poly[a].X))
+				{
+					dentro = !dentro;
+				}
+			}
+			return dentro;
+		}
+
+		bool PuntoDespejadoParaAcceso(Vector2 posXZ, Vector2 outN, int edId, Vector2[] fp, float nearD, float nearRad, float farD, float farRad)
+		{
+			Vector2 pNear = posXZ + outN * nearD;
+			Vector2 pFar = posXZ + outN * farD;
+			if (PuntoEnPoligono(pNear.X, pNear.Y, fp) || PuntoEnPoligono(pFar.X, pFar.Y, fp))
+				return false;
+			return _mundo.EstaLibreDeOtrosEdificios(pNear.X, pNear.Y, edId, nearRad) &&
+			       _mundo.EstaLibreDeOtrosEdificios(pFar.X, pFar.Y, edId, farRad);
+		}
+
+		bool BuscarUDespejadoEnArista(
+			Vector2 p0, Vector2 dir, float len, Vector2 outN, int edId, Vector2[] fp,
+			float nearD, float nearRad, float farD, float farRad,
+			out float uLibre, out Vector2 posLibre)
+		{
+			// Primero intentar el centro exacto de la arista
+			float uMid = len * 0.5f;
+			Vector2 posMid = p0 + dir * uMid;
+			if (PuntoDespejadoParaAcceso(posMid, outN, edId, fp, nearD, nearRad, farD, farRad))
+			{
+				uLibre = uMid;
+				posLibre = posMid;
+				return true;
+			}
+
+			// En aristas largas (>= 3.6m, ej. fachadas parcialmente adosadas frente a patios o calles),
+			// buscar el tramo abierto real más amplio evitando paredes vecinas.
+			if (len >= 3.6f)
+			{
+				float margen = Mathf.Min(1.05f, len * 0.18f);
+				int muestras = Mathf.Clamp((int)(len / 1.4f), 5, 21);
+				int mejorRunIni = -1, mejorRunLen = 0;
+				int curIni = -1, curLen = 0;
+
+				for (int s = 0; s < muestras; s++)
+				{
+					float t = muestras == 1 ? 0.5f : s / (float)(muestras - 1);
+					float u = Mathf.Lerp(margen, len - margen, t);
+					Vector2 pos = p0 + dir * u;
+					if (PuntoDespejadoParaAcceso(pos, outN, edId, fp, nearD, nearRad, farD, farRad))
+					{
+						if (curIni < 0) curIni = s;
+						curLen++;
+						if (curLen > mejorRunLen)
+						{
+							mejorRunLen = curLen;
+							mejorRunIni = curIni;
+						}
+					}
+					else
+					{
+						curIni = -1;
+						curLen = 0;
+					}
+				}
+
+				if (mejorRunLen >= 1 && mejorRunIni >= 0)
+				{
+					float sMid = mejorRunIni + (mejorRunLen - 1) * 0.5f;
+					float tBest = muestras == 1 ? 0.5f : sMid / (float)(muestras - 1);
+					uLibre = Mathf.Lerp(margen, len - margen, tBest);
+					posLibre = p0 + dir * uLibre;
+					return true;
+				}
+			}
+
+			uLibre = uMid;
+			posLibre = posMid;
+			return false;
+		}
+
 		foreach (var ed in _mundo.ObtenerTodosLosEdificios())
 		{
 			if (ed.Clase == "muro_perimetral") continue;
@@ -203,30 +289,71 @@ public partial class InterioresManager : Node3D
 				AristasDespejadas = new bool[n]
 			};
 
-			// Evaluar cada arista del perímetro
-			var candidatas = new List<(int idx, float len, Vector2 mid, Vector2 outN, float distCalle, bool despejada)>();
+			// Evaluar cada arista del perímetro exigiendo holgura real cercana (0.85m) y frontal (1.65m)
+			var candidatas = new List<(int idx, float len, float uLibre, Vector2 posLibre, Vector2 outN, float distCalle)>();
 			for (int i = 0; i < n; i++)
 			{
 				Vector2 p0 = fp[i];
 				Vector2 p1 = fp[(i + 1) % n];
 				float len = p0.DistanceTo(p1);
-				if (len < 1.75f) continue;
+				if (len < 1.65f) continue;
 
 				Vector2 dir = (p1 - p0) / len;
 				Vector2 outN = new Vector2(dir.Y * signCW, -dir.X * signCW);
-				Vector2 mid = (p0 + p1) * 0.5f;
 
-				// Comprobar que no haya otro edificio pegado bloqueando el frente (medianera)
+				// Comprobar que no sea medianera ciega y que exista al menos un tramo realmente libre frente a la arista
 				bool esBlind = ed.BlindEdges != null && ed.BlindEdges.Contains(i);
-				bool despejada = !esBlind && _mundo.EstaLibreDeOtrosEdificios(mid.X + outN.X * 1.55f, mid.Y + outN.Y * 1.55f, ed.Id, 0.55f);
+				if (esBlind) continue;
+
+				bool despejada = BuscarUDespejadoEnArista(
+					p0, dir, len, outN, ed.Id, fp,
+					nearD: 0.85f, nearRad: 0.42f, farD: 1.65f, farRad: 0.52f,
+					out float uLibre, out Vector2 posLibre);
 				plan.AristasDespejadas[i] = despejada;
 
 				if (!despejada) continue;
 
-				// Distancia a la vía más cercana desde un punto ligeramente delante de la fachada
-				Vector2 frente = mid + outN * 2.2f;
-				float dCalle = DistViaCercana(frente, 18.0f);
-				candidatas.Add((i, len, mid, outN, dCalle, despejada));
+				// Distancia a la vía más cercana desde un punto ligeramente delante del acceso despejado
+				Vector2 frente = posLibre + outN * 2.2f;
+				float dCalle = DistViaCercana(frente, 22.0f);
+				candidatas.Add((i, len, uLibre, posLibre, outN, dCalle));
+			}
+
+			// Fallback ajustado SOLO si existe una arista no-ciega con holgura física real (>= 1.25m ancho y >= 1.20m libre al frente)
+			// NUNCA colocar una puerta abriendo contra una pared sólida de ladrillo.
+			if (candidatas.Count == 0)
+			{
+				for (int i = 0; i < n; i++)
+				{
+					Vector2 p0 = fp[i];
+					Vector2 p1 = fp[(i + 1) % n];
+					float len = p0.DistanceTo(p1);
+					if (len < 1.25f) continue;
+
+					bool esBlind = ed.BlindEdges != null && ed.BlindEdges.Contains(i);
+					if (esBlind) continue;
+
+					Vector2 dir = (p1 - p0) / len;
+					Vector2 outN = new Vector2(dir.Y * signCW, -dir.X * signCW);
+					if (!BuscarUDespejadoEnArista(
+						p0, dir, len, outN, ed.Id, fp,
+						nearD: 0.72f, nearRad: 0.36f, farD: 1.22f, farRad: 0.40f,
+						out float uLibre, out Vector2 posLibre))
+					{
+						continue;
+					}
+
+					plan.AristasDespejadas[i] = true;
+					float dCalle = DistViaCercana(posLibre + outN * 1.8f, 22.0f);
+					candidatas.Add((i, len, uLibre, posLibre, outN, dCalle));
+				}
+			}
+
+			// Si el inmueble está 100% rodeado por edificios vecinos (anexo interno de manzana sin frente exterior),
+			// dejarlo sin puertas ni hidratación interior en lugar de abrir una puerta absurda contra un muro sólido.
+			if (candidatas.Count == 0)
+			{
+				continue;
 			}
 
 			// Ordenar candidatas por cercanía a vía pública (desempatando por longitud de fachada)
@@ -236,33 +363,10 @@ public partial class InterioresManager : Node3D
 				return cmp != 0 ? cmp : b.len.CompareTo(a.len);
 			});
 
-			if (candidatas.Count == 0)
-			{
-				// Fallback seguro: la arista más larga del edificio siempre recibe al menos 1 puerta
-				int bestI = 0; float bestL = 0.0f;
-				for (int i = 0; i < n; i++)
-				{
-					float l = fp[i].DistanceTo(fp[(i + 1) % n]);
-					if (l > bestL) { bestL = l; bestI = i; }
-				}
-				Vector2 p0 = fp[bestI], p1 = fp[(bestI + 1) % n];
-				Vector2 dir = (p1 - p0) / Mathf.Max(0.1f, bestL);
-				Vector2 outN = new Vector2(dir.Y * signCW, -dir.X * signCW);
-				plan.AristasDespejadas[bestI] = true;
-				plan.Accesos.Add(new AccesoPlan
-				{
-					IndiceArista = bestI,
-					UEnArista = bestL * 0.5f,
-					Ancho = Mathf.Clamp(bestL * 0.35f, 0.98f, 1.15f),
-					Tipo = TipoPuertaInteractiva.PuertaResidencial,
-					PosicionXZ = (p0 + p1) * 0.5f,
-					NormalExterior = outN
-				});
-			}
-			else
 			{
 				var prim = candidatas[0];
-				plan.TieneAccesoCalle = prim.distCalle < 14.5f;
+				bool esComplejoGrande = ed.Area >= 350.0f;
+				plan.TieneAccesoCalle = prim.distCalle < 15.5f || esComplejoGrande;
 				bool esGrande = (ed.Area >= 140.0f) || (prim.len >= 9.0f) || esComercio;
 
 				// 1. Acceso principal (Minas Grill recibe 2 amplios arcos comerciales abiertos a la Av. Bolívar igual que en la vida real)
@@ -293,19 +397,22 @@ public partial class InterioresManager : Node3D
 				}
 				else if (esGrande && prim.len >= 4.4f)
 				{
+					Vector2 p0 = fp[prim.idx], p1 = fp[(prim.idx + 1) % n];
+					Vector2 dir = (p1 - p0) / prim.len;
 					TipoPuertaInteractiva tipoGrande = esComercio
 						? TipoPuertaInteractiva.SantaMariaComercial
 						: TipoPuertaInteractiva.PortonGarajeDoble;
 					float anchoG = Mathf.Clamp(prim.len * 0.38f, 3.10f, 3.95f);
 
-					// Si la fachada principal es ancha (>= 7.2m), colocamos Portón/Santamaría + Puerta Peatonal al lado!
-					if (prim.len >= 7.2f)
-					{
-						float uPorton = prim.len * 0.34f;
-						float uPeaton = prim.len * 0.78f;
-						Vector2 p0 = fp[prim.idx], p1 = fp[(prim.idx + 1) % n];
-						Vector2 dir = (p1 - p0) / prim.len;
+					// Verificar si ambos puntos (portón + peatonal) están despejados; si la arista es parcialmente adosada usar uLibre
+					float uPorton = prim.len * 0.34f;
+					float uPeaton = prim.len * 0.78f;
+					bool ambosLibres = prim.len >= 7.2f &&
+						PuntoDespejadoParaAcceso(p0 + dir * uPorton, prim.outN, ed.Id, fp, 0.85f, 0.42f, 1.65f, 0.52f) &&
+						PuntoDespejadoParaAcceso(p0 + dir * uPeaton, prim.outN, ed.Id, fp, 0.85f, 0.42f, 1.65f, 0.52f);
 
+					if (ambosLibres)
+					{
 						plan.Accesos.Add(new AccesoPlan
 						{
 							IndiceArista = prim.idx,
@@ -327,13 +434,14 @@ public partial class InterioresManager : Node3D
 					}
 					else
 					{
+						bool cabePortonEnU = prim.uLibre >= anchoG * 0.5f + 0.35f && (prim.len - prim.uLibre) >= anchoG * 0.5f + 0.35f;
 						plan.Accesos.Add(new AccesoPlan
 						{
 							IndiceArista = prim.idx,
-							UEnArista = prim.len * 0.5f,
-							Ancho = anchoG,
-							Tipo = tipoGrande,
-							PosicionXZ = prim.mid,
+							UEnArista = prim.uLibre,
+							Ancho = cabePortonEnU ? anchoG : 1.08f,
+							Tipo = cabePortonEnU ? tipoGrande : TipoPuertaInteractiva.PuertaResidencial,
+							PosicionXZ = prim.posLibre,
 							NormalExterior = prim.outN
 						});
 					}
@@ -343,70 +451,80 @@ public partial class InterioresManager : Node3D
 					plan.Accesos.Add(new AccesoPlan
 					{
 						IndiceArista = prim.idx,
-						UEnArista = prim.len * 0.5f,
-						Ancho = 1.08f,
+						UEnArista = prim.uLibre,
+						Ancho = Mathf.Clamp(prim.len * 0.45f, 0.96f, 1.08f),
 						Tipo = TipoPuertaInteractiva.PuertaResidencial,
-						PosicionXZ = prim.mid,
+						PosicionXZ = prim.posLibre,
 						NormalExterior = prim.outN
 					});
 				}
 
 				// 2. Puertas secundarias automáticas:
 				//    - En ESQUINA (otra arista perpendicular |dot| < 0.48 que da a vía pública dist < 11.5m)
-				//    - Y SIEMPRE puerta trasera al patio interior / fondo (arista opuesta dot < -0.38 o lateral interior más alejada de la calle),
-				//      garantizando que ningún patio interior quede sellado sin paso hacia la calle.
+				//    - Y SIEMPRE puerta trasera al patio interior / fondo (hasta 2 accesos en complejos grandes >= 350m²
+				//      con orientaciones distintas), garantizando que ningún patio interior grande quede sellado sin paso.
 				bool tieneEsquina = false;
-				int idxPatio = -1;
-				float scorePatio = -1.0f;
+				var patioCands = new List<(float score, int k)>();
 
 				for (int k = 1; k < candidatas.Count; k++)
 				{
 					var sec = candidatas[k];
-					if (sec.len < 2.2f) continue;
+					if (sec.len < 1.85f) continue;
 					float dot = prim.outN.Dot(sec.outN);
 					bool esEsquina = !tieneEsquina && Mathf.Abs(dot) < 0.48f && sec.distCalle < 11.5f;
 					if (esEsquina)
 					{
-						bool secPorton = esGrande && sec.len >= 5.2f && plan.Accesos.Count == 1;
+						bool secPorton = esGrande && sec.len >= 5.2f && plan.Accesos.Count == 1 &&
+							sec.uLibre >= 1.95f && (sec.len - sec.uLibre) >= 1.95f;
 						plan.Accesos.Add(new AccesoPlan
 						{
 							IndiceArista = sec.idx,
-							UEnArista = sec.len * 0.5f,
+							UEnArista = sec.uLibre,
 							Ancho = secPorton ? 3.25f : 1.06f,
 							Tipo = secPorton
 								? (esComercio ? TipoPuertaInteractiva.SantaMariaComercial : TipoPuertaInteractiva.PortonGarajeDoble)
 								: TipoPuertaInteractiva.PuertaResidencial,
-							PosicionXZ = sec.mid,
+							PosicionXZ = sec.posLibre,
 							NormalExterior = sec.outN
 						});
 						tieneEsquina = true;
 						continue;
 					}
 
-					// Candidata a puerta trasera / patio (cualquier arista despejada opuesta o orientada hacia patio interior)
-					if (dot < -0.38f || (dot < 0.25f && sec.distCalle > prim.distCalle + 2.2f))
+					// Candidata a puerta trasera / patio (opuesta o orientada hacia patio interior / flanco alejado de la calle)
+					bool esTrasera = dot < -0.25f || (dot < 0.35f && sec.distCalle > prim.distCalle + 1.8f) || (esComplejoGrande && dot < 0.45f);
+					if (esTrasera)
 					{
-						float sc = sec.len + (dot < -0.38f ? 6.0f : 0.0f);
-						if (sc > scorePatio)
-						{
-							scorePatio = sc;
-							idxPatio = k;
-						}
+						float sc = sec.len + (dot < -0.35f ? 6.0f : 0.0f) + (sec.distCalle > prim.distCalle + 2.0f ? 2.5f : 0.0f);
+						patioCands.Add((sc, k));
 					}
 				}
 
-				if (idxPatio >= 0)
+				patioCands.Sort((a, b) => b.score.CompareTo(a.score));
+				int maxPatioPuertas = esComplejoGrande ? 2 : 1;
+				var patioNormales = new List<Vector2>(2);
+				foreach (var (_, kPat) in patioCands)
 				{
-					var pat = candidatas[idxPatio];
+					if (patioNormales.Count >= maxPatioPuertas) break;
+					var pat = candidatas[kPat];
+					// Evitar duplicar dos puertas traseras mirando exactamente hacia el mismo lado
+					bool mismaDir = false;
+					foreach (var pn in patioNormales)
+					{
+						if (pn.Dot(pat.outN) > 0.60f) { mismaDir = true; break; }
+					}
+					if (mismaDir) continue;
+
 					plan.Accesos.Add(new AccesoPlan
 					{
 						IndiceArista = pat.idx,
-						UEnArista = pat.len * 0.5f,
+						UEnArista = pat.uLibre,
 						Ancho = 1.08f,
 						Tipo = TipoPuertaInteractiva.PuertaResidencial,
-						PosicionXZ = pat.mid,
+						PosicionXZ = pat.posLibre,
 						NormalExterior = pat.outN
 					});
+					patioNormales.Add(pat.outN);
 				}
 			}
 

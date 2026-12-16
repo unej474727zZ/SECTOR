@@ -47,6 +47,77 @@ DEFAULT_PLAYLIST_FEEDS = {
     ],
 }
 
+# Fuentes directas públicas (MP4/HLS sin bloqueo anti-bot, juegos PS5/Next-Gen recientes + 3D/Freak)
+BUILTIN_DIRECT_PLAYLISTS = {
+    "playstation": [
+        {
+            "title": "PS5/Next-Gen: Grand Theft Auto VI — Official Trailer 2",
+            "url": "https://archive.org/download/youtube-VQRLujxTm3c/20250506%20-%20Grand%20Theft%20Auto%20VI%20Trailer%202%20%5BVQRLujxTm3c%5D.mp4",
+            "seek": 2,
+        },
+        {
+            "title": "PS5/Next-Gen: Grand Theft Auto VI — Official Trailer 1",
+            "url": "https://archive.org/download/youtube-QdBZY2fkU-0/QdBZY2fkU-0.mp4",
+            "seek": 2,
+        },
+    ],
+    "freak3d": [
+        {
+            "title": "3D / Freak: Elephants Dream (Surreal 3D)",
+            "url": "https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4",
+            "seek": 22,
+        },
+        {
+            "title": "3D / Freak: Cosmos Laundromat (Blender 3D)",
+            "url": "https://archive.org/download/CosmosLaundromatFirstCycle/Cosmos%20Laundromat%20-%20First%20Cycle%20%281080p%29.mp4",
+            "seek": 18,
+        },
+        {
+            "title": "3D / Freak: Sintel (Blender 3D Action)",
+            "url": "https://archive.org/download/Sintel/sintel-2048-stereo_512kb.mp4",
+            "seek": 25,
+        },
+        {
+            "title": "3D / Freak: Spring (Blender Open Movie)",
+            "url": "https://archive.org/download/spring_blenderopenmovie/Spring%20-%20Blender%20Open%20Movie%20-%20YouTube.mp4",
+            "seek": 20,
+        },
+        {
+            "title": "3D / Freak: Big Buck Bunny (3D Animation)",
+            "url": "https://archive.org/download/BigBuckBunny_328/BigBuckBunny_512kb.mp4",
+            "seek": 24,
+        },
+        {
+            "title": "3D / Freak: Snowman Waiting for Spring (3D Music)",
+            "url": "https://archive.org/download/snowman-waiting-for-spring-blender-music-animation/%E3%80%8E%E7%A7%81%E3%81%AF%E6%98%A5%E5%BE%85%E3%81%A4%E3%82%B9%E3%83%8E%E3%83%BC%E3%83%9E%E3%83%B3%E3%80%8F%20%20Snowman%20waiting%20for%20spring%20%20_%20Blender%20Music%20Animation.mp4",
+            "seek": 12,
+        },
+    ],
+}
+
+# Catálogo oficial en vivo (Steam CDN HLS) de los títulos más recientes PS5 / Next-Gen / Ultra-realistas
+STEAM_NEXTGEN_APPS = [
+    (1938090, "Call of Duty: MW4", 2),
+    (2406770, "Bodycam", 2),
+    (1963610, "Road to Vostok", 1),
+    (2344520, "Diablo IV", 1),
+    (2381520, "Unrecord", 1),
+    (2807960, "Battlefield 6", 2),
+    (3764200, "Resident Evil Requiem (RE9)", 2),
+    (3017860, "DOOM: The Dark Ages", 2),
+    (1643320, "S.T.A.L.K.E.R. 2", 1),
+    (3321460, "Crimson Desert", 1),
+    (3489700, "Stellar Blade", 1),
+    (2358720, "Black Myth: Wukong", 1),
+    (2651280, "Marvel's Spider-Man 2", 1),
+    (2322010, "God of War Ragnarök", 1),
+    (2531310, "The Last of Us Part II Remastered", 1),
+    (553850, "HELLDIVERS 2", 1),
+    (1091500, "Cyberpunk 2077", 1),
+    (2124490, "Silent Hill 2 Remake", 1),
+    (1144200, "Ready or Not", 1),
+]
+
 DIRECT_MEDIA_EXTS = (".mp4", ".webm", ".mkv", ".mov", ".m3u8", ".ts", ".flv", ".ogv", ".avi", ".mpd")
 
 
@@ -112,6 +183,49 @@ class PlaylistCatalog:
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[float, list[dict]]] = {}
         self._bad_urls: dict[str, float] = {}
+        self._steam_items: list[dict] = []
+        self._steam_ts: float = 0.0
+        self._steam_refreshing: bool = False
+
+    def trigger_steam_refresh_async(self):
+        with self._lock:
+            if self._steam_refreshing:
+                return
+            if self._steam_items and (time.time() - self._steam_ts) < 21600.0:
+                return
+            self._steam_refreshing = True
+
+        def _job():
+            fetched: list[dict] = []
+            for appid, game_label, max_v in STEAM_NEXTGEN_APPS:
+                try:
+                    req = urllib.request.Request(
+                        f"https://store.steampowered.com/api/appdetails?appids={appid}",
+                        headers={"User-Agent": "Mozilla/5.0"},
+                    )
+                    dd = json.loads(urllib.request.urlopen(req, timeout=5).read().decode("utf-8", "ignore"))
+                    movies = dd.get(str(appid), {}).get("data", {}).get("movies", [])
+                    for mv in movies[:max_v]:
+                        hls_u = mv.get("hls_h264") or ""
+                        if hls_u:
+                            mname = str(mv.get("name") or "Official Trailer").strip()
+                            fetched.append({
+                                "url": hls_u,
+                                "title": f"PS5/Next-Gen: {game_label} — {mname}"[:92],
+                                "is_local": False,
+                                "seek": 0,
+                            })
+                except Exception:
+                    pass
+            with self._lock:
+                if fetched:
+                    self._steam_items = fetched
+                    self._steam_ts = time.time()
+                    self._cache.pop("playstation", None)
+                self._steam_refreshing = False
+            print(f"[TV-STEAM] Catálogo Next-Gen actualizado: {len(fetched)} tráilers oficiales", flush=True)
+
+        threading.Thread(target=_job, name="tv-steam-refresh", daemon=True).start()
 
     def mark_bad(self, url: str):
         with self._lock:
@@ -144,56 +258,80 @@ class PlaylistCatalog:
 
         items: list[dict] = []
 
-        # 1. Local media folder (e.g. /opt/sector5/tv_media/freak3d/*.mp4)
-        folder = os.path.join(MEDIA_DIR, channel_id)
-        if os.path.isdir(folder):
-            for fn in sorted(os.listdir(folder)):
-                if fn.lower().endswith((".mp4", ".webm", ".mkv", ".mov")):
-                    full = os.path.join(folder, fn)
-                    title = os.path.splitext(fn)[0].replace("_", " ").replace("-", " ").strip()
-                    items.append({"url": full, "title": f"[LOCAL] {title}", "is_local": True})
-
-        # 2. Custom JSON entries (if operator added extra URLs)
+        # 1. Custom JSON entries (if operator added extra URLs)
         cfg = self._load_custom_cfg()
         for entry in cfg.get(channel_id, []):
             if isinstance(entry, str) and entry.strip():
-                items.append({"url": entry.strip(), "title": entry.strip(), "is_local": False})
+                items.append({"url": entry.strip(), "title": entry.strip(), "is_local": False, "seek": 0})
             elif isinstance(entry, dict) and entry.get("url"):
                 items.append({
                     "url": str(entry["url"]).strip(),
                     "title": str(entry.get("title") or entry["url"]).strip(),
                     "is_local": False,
+                    "seek": int(entry.get("seek") or 0),
                 })
 
-        # 3. Live YouTube RSS feeds
-        feeds = DEFAULT_PLAYLIST_FEEDS.get(channel_id, [])
-        rss_items: list[dict] = []
-        for label, cid in feeds:
-            try:
-                req = urllib.request.Request(
-                    f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}",
-                    headers={"User-Agent": "Mozilla/5.0 (Sector5SmartTV)"},
-                )
-                xml = urllib.request.urlopen(req, timeout=8).read().decode("utf-8", "ignore")
-                entries = re.findall(r"<entry>(.*?)</entry>", xml, flags=re.S)
-                for ent in entries[:12]:
-                    m_vid = re.search(r"<yt:videoId>([^<]+)</yt:videoId>", ent)
-                    m_tit = re.search(r"<title>([^<]+)</title>", ent)
-                    if m_vid:
-                        vid = m_vid.group(1).strip()
-                        tit = (m_tit.group(1).strip() if m_tit else f"{label} Video")
-                        tit = tit.replace("&amp;", "&").replace("&quot;", '"').replace("&#39;", "'")
-                        rss_items.append({
-                            "url": f"https://www.youtube.com/watch?v={vid}",
-                            "title": f"{label}: {tit}",
-                            "is_local": False,
-                        })
-            except Exception as ex:
-                print(f"[TV-RSS] Error feed {label} ({cid}): {ex}", flush=True)
+        # 2. Local cached media folder (arranque instantáneo <0.4s en Minas Grill y Casa #70!)
+        local_items: list[dict] = []
+        folder = os.path.join(MEDIA_DIR, channel_id)
+        if os.path.isdir(folder):
+            for fn in sorted(os.listdir(folder)):
+                if fn.lower().endswith((".mp4", ".webm", ".mkv", ".mov")):
+                    full = os.path.join(folder, fn)
+                    if os.path.getsize(full) < 100_000:
+                        continue
+                    title = re.sub(r"^\d+[\s_-]+", "", os.path.splitext(fn)[0]).replace("_", " ").replace("-", " ").strip()
+                    prefix = "PS5 / Next-Gen" if channel_id == "playstation" else "3D / Freak"
+                    seek_loc = 2 if channel_id == "playstation" else 14
+                    local_items.append({"url": full, "title": f"{prefix}: {title}", "is_local": True, "seek": seek_loc})
+        if len(local_items) > 1:
+            random.shuffle(local_items)
+        items.extend(local_items)
 
-        if channel_id == "freak3d" and len(rss_items) > 1:
-            random.shuffle(rss_items)
-        items.extend(rss_items)
+        # 3. Verified public direct MP4 + Steam CDN HLS streams (juegos PS5/Next-Gen más recientes, sin bloqueo anti-bot!)
+        direct_items = [
+            {"url": d["url"], "title": d["title"], "is_local": False, "seek": int(d.get("seek", 0))}
+            for d in BUILTIN_DIRECT_PLAYLISTS.get(channel_id, [])
+        ]
+        if channel_id == "playstation":
+            self.trigger_steam_refresh_async()
+            with self._lock:
+                steam_snap = list(self._steam_items)
+            direct_items.extend(steam_snap)
+        if len(direct_items) > 1:
+            random.shuffle(direct_items)
+        items.extend(direct_items)
+
+        # 4. Optional YouTube RSS feeds ONLY if operator supplied yt_cookies.txt
+        if os.path.isfile(COOKIES_FILE):
+            feeds = DEFAULT_PLAYLIST_FEEDS.get(channel_id, [])
+            rss_items: list[dict] = []
+            for label, cid in feeds:
+                try:
+                    req = urllib.request.Request(
+                        f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}",
+                        headers={"User-Agent": "Mozilla/5.0 (Sector5SmartTV)"},
+                    )
+                    xml = urllib.request.urlopen(req, timeout=8).read().decode("utf-8", "ignore")
+                    entries = re.findall(r"<entry>(.*?)</entry>", xml, flags=re.S)
+                    for ent in entries[:12]:
+                        m_vid = re.search(r"<yt:videoId>([^<]+)</yt:videoId>", ent)
+                        m_tit = re.search(r"<title>([^<]+)</title>", ent)
+                        if m_vid:
+                            vid = m_vid.group(1).strip()
+                            tit = (m_tit.group(1).strip() if m_tit else f"{label} Video")
+                            tit = tit.replace("&amp;", "&").replace("&quot;", '"').replace("&#39;", "'")
+                            rss_items.append({
+                                "url": f"https://www.youtube.com/watch?v={vid}",
+                                "title": f"{label}: {tit}",
+                                "is_local": False,
+                                "seek": 0,
+                            })
+                except Exception as ex:
+                    print(f"[TV-RSS] Error feed {label} ({cid}): {ex}", flush=True)
+            if channel_id == "freak3d" and len(rss_items) > 1:
+                random.shuffle(rss_items)
+            items.extend(rss_items)
 
         with self._lock:
             self._cache[channel_id] = (now, list(items))
@@ -283,8 +421,9 @@ class ChannelHub:
         self.generation = 0
         self.playlist_idx = 0
 
-        self.latest_jpeg: bytes = make_status_jpeg(width, height)
+        self.latest_jpeg: bytes = b""
         self.frame_seq = 0
+        self.has_live_frame = False
         self._worker: threading.Thread | None = None
         self._proc: subprocess.Popen | None = None
         self._running = False
@@ -341,6 +480,8 @@ class ChannelHub:
                 self.current_title = f"Canal {mode.upper()}"
                 self.current_url = ""
             self._kill_proc_locked()
+            self.has_live_frame = False
+            self.latest_jpeg = b""
             self.frame_cond.notify_all()
         return True, "OK"
 
@@ -349,6 +490,7 @@ class ChannelHub:
             self.playlist_idx += 1
             self.generation += 1
             self._kill_proc_locked()
+            self.has_live_frame = False
             self.frame_cond.notify_all()
 
     def register_video_viewer(self):
@@ -405,6 +547,7 @@ class ChannelHub:
     def _push_frame(self, jpeg_bytes: bytes):
         with self.frame_cond:
             self.latest_jpeg = jpeg_bytes
+            self.has_live_frame = True
             self.frame_seq += 1
             self.frame_cond.notify_all()
 
@@ -421,27 +564,27 @@ class ChannelHub:
                 except Exception:
                     pass
 
-    def _pick_next_source(self) -> tuple[str | None, str, str]:
+    def _pick_next_source(self) -> tuple[str | None, str, str, int]:
         with self.lock:
             mode = self.mode
             custom_url = self.custom_url
             idx = self.playlist_idx
 
         if mode == "cosmic":
-            return None, "Ruido Cósmico", "cosmic"
+            return None, "Ruido Cósmico", "cosmic", 0
 
         if mode == "url":
             if not custom_url:
-                return None, "Sin URL", "URL vacía"
+                return None, "Sin URL", "URL vacía", 0
             media, title, err = resolve_stream_source(custom_url, custom_url)
             if media:
-                return media, title, ""
-            return None, custom_url, err
+                return media, title, "", 0
+            return None, custom_url, err, 0
 
         # Playlist channel (playstation or freak3d)
         items = CATALOG.get_items(mode)
         if not items:
-            return None, f"Sin señal en {mode}", "Catálogo vacío"
+            return None, f"Sin señal en {mode}", "Catálogo vacío", 0
 
         n = len(items)
         for attempt in range(min(n, 8)):
@@ -454,11 +597,11 @@ class ChannelHub:
                 with self.lock:
                     self.playlist_idx = (idx + attempt + 1) % n
                     self.current_url = u
-                return media, title or cand["title"], ""
+                return media, title or cand["title"], "", int(cand.get("seek", 0))
             CATALOG.mark_bad(u)
             print(f"[TV-{self.channel_id}] Saltando {u}: {err}", flush=True)
 
-        return None, f"Reintentando {mode}...", "No se pudo resolver ningún video"
+        return None, f"Reintentando {mode}...", "No se pudo resolver ningún video", 0
 
     def _run_loop(self):
         print(f"[TV-{self.channel_id}] Worker iniciado", flush=True)
@@ -469,6 +612,8 @@ class ChannelHub:
                     idle_elapsed = time.time() - self.last_viewer_ts
                     if active_v == 0 and idle_elapsed >= IDLE_STOP_SEC:
                         self._kill_proc_locked()
+                        self.has_live_frame = False
+                        self.latest_jpeg = b""
                         if self.mode != "cosmic":
                             self.state = "standby"
                         self._running = False
@@ -480,45 +625,61 @@ class ChannelHub:
                 if cur_mode == "cosmic":
                     with self.lock:
                         self.state = "cosmic"
+                        self.has_live_frame = False
+                        self.latest_jpeg = b""
                     time.sleep(0.5)
                     continue
 
                 with self.lock:
                     self.state = "tuning"
 
-                media_url, title, err = self._pick_next_source()
+                media_url, title, err, seek_sec = self._pick_next_source()
+                need_retry_sleep = False
                 with self.lock:
                     if self.generation != gen_start:
                         continue
                     if not media_url:
                         self.state = "error"
+                        self.has_live_frame = False
+                        self.latest_jpeg = b""
                         self.last_error = err
                         self.current_title = f"Error: {err[:60]}"
-                        time.sleep(3.0)
-                        continue
-                    self.current_title = title
-                    self.last_error = ""
+                        need_retry_sleep = True
+                    else:
+                        self.current_title = title
+                        self.last_error = ""
 
-                self._stream_one_media(media_url, gen_start)
-                time.sleep(0.35)
+                if need_retry_sleep:
+                    # Dormir FUERA de self.lock para jamás bloquear /api/tv/status ni /casa70/tune!
+                    time.sleep(2.5)
+                    continue
+
+                ok_frames = self._stream_one_media(media_url, gen_start, seek_sec)
+                if not ok_frames:
+                    CATALOG.mark_bad(media_url)
+                time.sleep(0.25)
         finally:
             with self.lock:
                 self._kill_proc_locked()
                 self._running = False
 
-    def _stream_one_media(self, media_url: str, gen_start: int):
+    def _stream_one_media(self, media_url: str, gen_start: int, seek_sec: int = 0) -> bool:
         audio_r, audio_w = os.pipe()
         is_http = media_url.startswith("http://") or media_url.startswith("https://")
+        frames_emitted = 0
 
         cmd = ["nice", "-n", "10", FFMPEG_BIN, "-nostdin", "-loglevel", "error", "-threads", "1", "-re"]
         if is_http:
             cmd += [
+                "-user_agent", "Mozilla/5.0",
                 "-reconnect", "1",
                 "-reconnect_streamed", "1",
                 "-reconnect_on_network_error", "1",
                 "-reconnect_delay_max", "3",
                 "-rw_timeout", "10000000",
             ]
+        if seek_sec > 0 and not media_url.lower().endswith(".m3u8"):
+            cmd += ["-ss", str(seek_sec)]
         vf = (
             f"scale={self.width}:{self.height}:force_original_aspect_ratio=decrease,"
             f"pad={self.width}:{self.height}:(ow-iw)/2:(oh-ih)/2:black,"
@@ -600,6 +761,7 @@ class ChannelHub:
                         break
                     frame = bytes(buf[: e + 2])
                     del buf[: e + 2]
+                    frames_emitted += 1
                     self._push_frame(frame)
 
                 now = time.time()
@@ -632,6 +794,7 @@ class ChannelHub:
             with self.lock:
                 if self._proc is proc:
                     self._proc = None
+        return frames_emitted > 0
 
 
 HUBS: dict[str, ChannelHub] = {
@@ -718,15 +881,12 @@ class TvRequestHandler(BaseHTTPRequestHandler):
             try:
                 while True:
                     with hub.frame_cond:
-                        if hub.frame_seq == last_seq:
+                        if hub.frame_seq == last_seq or not hub.has_live_frame:
                             hub.frame_cond.wait(timeout=1.5)
-                        frame = hub.latest_jpeg
+                        frame = hub.latest_jpeg if hub.has_live_frame else b""
                         seq = hub.frame_seq
                         mode_now = hub.mode
-                    if mode_now == "cosmic":
-                        time.sleep(0.5)
-                        continue
-                    if not frame:
+                    if mode_now == "cosmic" or not frame:
                         continue
                     last_seq = seq
                     header = (
@@ -817,6 +977,7 @@ class TvRequestHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     os.makedirs(os.path.join(MEDIA_DIR, "playstation"), exist_ok=True)
     os.makedirs(os.path.join(MEDIA_DIR, "freak3d"), exist_ok=True)
+    CATALOG.trigger_steam_refresh_async()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), TvRequestHandler)
     print(f"[SECTOR5-TV] Smart TV On-Demand Relay listening on 127.0.0.1:{PORT}", flush=True)
     srv.serve_forever()

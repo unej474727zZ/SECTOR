@@ -2784,15 +2784,12 @@ public partial class Mundo : Node3D
 				fp[i] = new Vector2(dto.Fp[i][0], dto.Fp[i][1]);
 			}
 
-			// Descartar polígonos falsos/tiras estrechas de satélite (< 18 m² o espesor < 2.6 m) que parecían fachadas de cartón sin interior
-			float maxEdge = 0.0f;
-			for (int i = 0; i < fp.Length; i++)
-			{
-				float el = fp[i].DistanceTo(fp[(i + 1) % fp.Length]);
-				if (el > maxEdge) maxEdge = el;
-			}
-			float espesorAprox = dto.Area / Mathf.Max(0.1f, maxEdge);
-			if (dto.Id != 1 && string.IsNullOrWhiteSpace(dto.Name) && (dto.Area < 18.0f || espesorAprox < 2.6f))
+			// Conservar TODOS los edificios reales y muros perimetrales soldados por soldar_casas_maracay.py (v3).
+			// Descartar únicamente geometrías genuinamente degeneradas (< 0.08 m² en muros o < 4.0 m² en edificios)
+			// para jamás excavar huecos ni grietas fantasmas en medio de las manzanas ya soldadas.
+			bool esMuroDto = string.Equals(dto.BClass, "muro_perimetral", StringComparison.OrdinalIgnoreCase);
+			float areaMinimaValida = esMuroDto ? 0.08f : 4.0f;
+			if (dto.Id != 1 && string.IsNullOrWhiteSpace(dto.Name) && dto.Area < areaMinimaValida)
 			{
 				filtradosFalsos++;
 				continue;
@@ -2855,7 +2852,7 @@ public partial class Mundo : Node3D
 		}
 		if (filtradosFalsos > 0)
 		{
-			TelemetriaLive.Info("MUNDO", $"Filtradas {filtradosFalsos} estructuras degeneradas/fachadas falsas (<18m² o <2.6m espesor). Reales={TotalEdificios}");
+			TelemetriaLive.Info("MUNDO", $"Filtradas {filtradosFalsos} estructuras degeneradas (<4m² o muro <0.08m²). Reales={TotalEdificios}");
 		}
 
 		foreach (var kv in _chunksEdificios)
@@ -3617,8 +3614,8 @@ public partial class Mundo : Node3D
 			}
 		}
 		int baseCount = lista.Count;
-		int MaxTotalArboles = _esMovil ? 780 : 2100;
-		const float MinXMap = -410.0f, MaxXMap = 700.0f, MinZMap = -515.0f, MaxZMap = 570.0f;
+		int MaxTotalArboles = _esMovil ? 880 : 2400;
+		const float MinXMap = -595.0f, MaxXMap = 700.0f, MinZMap = -515.0f, MaxZMap = 570.0f;
 		const float TreeCell = 10.0f;
 		const float RoadCell = 32.0f;
 

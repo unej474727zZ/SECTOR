@@ -3,7 +3,7 @@ using System;
 
 /// <summary>
 /// Pantalla de transición 100% pantalla completa (sin barras de progreso, sin porcentajes ni pie de carga)
-/// con las 35 tecnologías reales usadas para construir Maracay Destructible animadas en mosaico 7x5
+/// con las 42 tecnologías reales usadas para construir Maracay Destructible animadas en mosaico 7x6
 /// mientras Godot carga res://mundo.tscn en segundo plano (LoadThreadedRequest).
 /// </summary>
 public partial class PantallaTransicionTecnologias : CanvasLayer
@@ -28,39 +28,47 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 
 	private static readonly TechTile[] Tecnologias =
 	{
-		// Fila 0 (7 columnas x 5 filas = 35 tecnologías de borde a borde, sin espacios vacíos)
+		// Fila 0 — Motor 3D, Runtime y Pipeline Gráfico Dual (7 columnas x 6 filas = 42 tecnologías sin espacios vacíos)
 		new("godot",         "GODOT 4.7",          "3D ENGINE",       new Color(0.28f, 0.55f, 0.75f), new Color(0.055f, 0.095f, 0.145f)),
 		new("csharp",        "C# / .NET 9",        "RUNTIME",         new Color(0.61f, 0.31f, 0.85f), new Color(0.110f, 0.055f, 0.165f)),
 		new("vulkan",        "VULKAN",             "DESKTOP GPU",     new Color(0.88f, 0.20f, 0.25f), new Color(0.165f, 0.045f, 0.065f)),
+		new("d3d12_angle",   "D3D12 / ANGLE",      "DUAL BACKEND",    new Color(0.24f, 0.68f, 0.98f), new Color(0.045f, 0.105f, 0.175f)),
 		new("gles",          "OPENGLES 3",         "MOBILE GPU",      new Color(0.22f, 0.78f, 0.96f), new Color(0.045f, 0.125f, 0.165f)),
+		new("sdfgi",         "SDFGI / HDR",        "FORWARD+ GI",     new Color(1.00f, 0.74f, 0.24f), new Color(0.165f, 0.105f, 0.035f)),
 		new("shaders",       "GLSL SHADERS",       "WATER · SKY",     new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
+		// Fila 1 — Óptica PiP, Física, Móvil, Red y Servidor Dedicado
+		new("pip_scope",     "PIP FISHEYE",        "DUAL-CAM SCOPE",  new Color(0.18f, 0.96f, 0.84f), new Color(0.035f, 0.145f, 0.135f)),
 		new("jolt",          "JOLT PHYSICS",       "MASS · IMPACT",   new Color(0.96f, 0.52f, 0.14f), new Color(0.165f, 0.085f, 0.035f)),
 		new("android",       "ANDROID NDK",        "ARM64 APK",       new Color(0.24f, 0.86f, 0.52f), new Color(0.045f, 0.140f, 0.080f)),
-		// Fila 1
 		new("enet",          "ENET UDP",           "MULTIPLAYER",     new Color(1.00f, 0.72f, 0.16f), new Color(0.155f, 0.105f, 0.040f)),
 		new("python",        "PYTHON 3",           "BUILD · MAP",     new Color(0.24f, 0.56f, 0.84f), new Color(0.055f, 0.095f, 0.150f)),
+		new("vps",           "LINUX VPS",          "DEDICATED",       new Color(0.95f, 0.63f, 0.15f), new Color(0.155f, 0.095f, 0.040f)),
+		new("nginx",         "NGINX",              "OTA · RELAY",     new Color(0.00f, 0.78f, 0.45f), new Color(0.035f, 0.130f, 0.085f)),
+		// Fila 2 — Cartografía Satelital Real de Maracay + Geometría 3D
+		new("google_ob",     "GOOGLE OB v3",       "BUILDINGS 2D",    new Color(0.32f, 0.74f, 1.00f), new Color(0.050f, 0.105f, 0.170f)),
+		new("google_25d",    "GOOGLE 2.5D",        "HEIGHTS 0.5M",    new Color(0.34f, 0.90f, 0.62f), new Color(0.045f, 0.140f, 0.095f)),
+		new("overture",      "OVERTURE MAPS",      "PARQUET · ROADS", new Color(0.64f, 0.48f, 1.00f), new Color(0.105f, 0.065f, 0.175f)),
 		new("osm",           "OPENSTREETMAP",      "REAL MARACAY",    new Color(0.49f, 0.81f, 0.38f), new Color(0.070f, 0.130f, 0.060f)),
+		new("terrarium",     "TERRARIUM DEM",      "AWS ELEV Z15",    new Color(0.96f, 0.60f, 0.24f), new Color(0.160f, 0.090f, 0.040f)),
 		new("shapely",       "SHAPELY",            "POLYGONS 2D",     new Color(0.95f, 0.48f, 0.20f), new Color(0.160f, 0.080f, 0.045f)),
 		new("gltf",          "GLTF 2.0 / GLB",     "3D AVATARS",      new Color(0.55f, 0.78f, 0.25f), new Color(0.090f, 0.135f, 0.045f)),
+		// Fila 3 — Assets 3D, Animación IK y Audio Espacial / Streaming
 		new("kenney",        "KENNEY CC0",         "CITY · GRILL",    new Color(0.98f, 0.78f, 0.20f), new Color(0.155f, 0.120f, 0.040f)),
 		new("quaternius",    "QUATERNIUS",         "3D VEHICLES",     new Color(0.32f, 0.67f, 1.00f), new Color(0.055f, 0.105f, 0.170f)),
-		// Fila 2
 		new("mixamo",        "MIXAMO FBX",         "KUNG FU · ANIMS", new Color(1.00f, 0.36f, 0.24f), new Color(0.170f, 0.055f, 0.045f)),
 		new("humanoid_ik",   "HUMANOID IK",        "2H · SPINE PITCH",new Color(0.40f, 0.94f, 0.78f), new Color(0.045f, 0.145f, 0.125f)),
 		new("audio",         "OPUS / ADPCM",       "LIVE VOICE",      new Color(0.92f, 0.30f, 0.67f), new Color(0.155f, 0.055f, 0.120f)),
 		new("dsp_audio",     "DSP AUDIO 3D",       "SPATIAL · SFX",   new Color(0.96f, 0.64f, 0.92f), new Color(0.145f, 0.075f, 0.145f)),
 		new("ffmpeg",        "FFMPEG",             "AUDIO · VIDEO",   new Color(0.16f, 0.75f, 0.42f), new Color(0.040f, 0.125f, 0.070f)),
+		// Fila 4 — TV en Vivo, Clima Real y Astronomía NASA / Hipparcos
 		new("ytdlp",         "YT-DLP",             "LIVE TV STREAM",  new Color(1.00f, 0.22f, 0.30f), new Color(0.170f, 0.040f, 0.060f)),
 		new("deno",          "DENO",               "JS RUNTIME",      new Color(0.84f, 0.92f, 1.00f), new Color(0.080f, 0.095f, 0.130f)),
-		// Fila 3 (VPS, Clima y Astronomía Real en Vivo)
-		new("vps",           "LINUX VPS",          "DEDICATED",       new Color(0.95f, 0.63f, 0.15f), new Color(0.155f, 0.095f, 0.040f)),
-		new("nginx",         "NGINX",              "OTA · RELAY",     new Color(0.00f, 0.78f, 0.45f), new Color(0.035f, 0.130f, 0.085f)),
 		new("meteo",         "OPEN-METEO",         "24H WEATHER",     new Color(0.25f, 0.78f, 0.96f), new Color(0.045f, 0.115f, 0.165f)),
 		new("iss_api",       "WHERETHEISS API",    "LIVE ISS ORBIT",  new Color(0.28f, 0.90f, 1.00f), new Color(0.040f, 0.125f, 0.175f)),
 		new("nasa_3d",       "NASA 3D ISS",        "SPACE STATION",   new Color(1.00f, 0.80f, 0.24f), new Color(0.150f, 0.110f, 0.040f)),
 		new("pyephem",       "PYEPHEM VSOP87",     "PLANETS · MOON",  new Color(0.98f, 0.70f, 0.34f), new Color(0.165f, 0.095f, 0.045f)),
 		new("hipparcos",     "HIPPARCOS BSC5",     "1,198 REAL STARS",new Color(0.66f, 0.86f, 1.00f), new Color(0.055f, 0.105f, 0.180f)),
-		// Fila 4 (Cielo Profundo + GitHub + Suite IA y Orquestación)
+		// Fila 5 — Cielo Profundo, GitHub y Suite IA Agéntica
 		new("messier",       "MESSIER / NGC",      "DEEP SKY · DSO",  new Color(0.92f, 0.48f, 0.96f), new Color(0.155f, 0.055f, 0.165f)),
 		new("github",        "GITHUB",             "SOURCE · CI",     new Color(0.75f, 0.78f, 0.88f), new Color(0.085f, 0.095f, 0.135f)),
 		new("antigravity",   "ANTIGRAVITY",        "AGENTIC IDE",     new Color(0.30f, 0.88f, 1.00f), new Color(0.045f, 0.125f, 0.180f)),
@@ -146,11 +154,11 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		_lienzo.DrawRect(new Rect2(Vector2.Zero, vp), new Color(0.02f, 0.03f, 0.06f, 1.0f), true);
 
 		const int cols = 7;
-		const int rows = 5;
-		float gap = Mathf.Clamp(Mathf.Min(vp.X, vp.Y) * 0.0040f, 2.0f, 5.0f);
+		const int rows = 6;
+		float gap = Mathf.Clamp(Mathf.Min(vp.X, vp.Y) * 0.0038f, 2.0f, 5.0f);
 		float tileW = (vp.X - gap * (cols + 1)) / cols;
 		float tileH = (vp.Y - gap * (rows + 1)) / rows;
-		float escalaTile = Mathf.Min(tileW / 195.0f, tileH / 145.0f);
+		float escalaTile = Mathf.Min(tileW / 192.0f, tileH / 128.0f);
 
 		// Onda diagonal neón recorriendo toda la pantalla en bucle suave
 		float phase = _tiempo * 2.4f;
@@ -223,6 +231,11 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 				_lienzo.DrawString(font, pT, tech.Nombre, HorizontalAlignment.Left, -1, fsTitle, new Color(0.95f, 0.98f, 1.0f, 0.92f + 0.08f * wave));
 
 				Vector2 szS = font.GetStringSize(tech.Subtitulo, HorizontalAlignment.Left, -1, fsSub);
+				if (szS.X > tileW - 10.0f && fsSub > 7)
+				{
+					fsSub = Mathf.Max(7, Mathf.FloorToInt(fsSub * ((tileW - 10.0f) / Mathf.Max(1.0f, szS.X))));
+					szS = font.GetStringSize(tech.Subtitulo, HorizontalAlignment.Left, -1, fsSub);
+				}
 				Vector2 pS = new Vector2(x0 + (tileW - szS.X) * 0.5f, y0 + tileH * 0.92f);
 				_lienzo.DrawString(font, pS, tech.Subtitulo, HorizontalAlignment.Left, -1, fsSub, new Color(tech.Acento.R, tech.Acento.G, tech.Acento.B, 0.86f));
 			}
@@ -726,6 +739,86 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 					}
 					c.DrawPolyline(sp, arm == 0 ? bright : acc, lw);
 				}
+				break;
+			}
+			case "d3d12_angle":
+			{
+				// Dos tarjetas/capas de render dual acopladas (Direct3D 12 + ANGLE GLES)
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.72f, -r * 0.52f), new Vector2(r * 0.86f, r * 0.68f)), new Color(acc.R, acc.G, acc.B, 0.30f), true);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.72f, -r * 0.52f), new Vector2(r * 0.86f, r * 0.68f)), acc, false, lw);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.14f, -r * 0.16f), new Vector2(r * 0.86f, r * 0.68f)), dark, true);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.14f, -r * 0.16f), new Vector2(r * 0.86f, r * 0.68f)), bright, false, lw);
+				DibujarTextoCentrado(c, font, p + new Vector2(r * 0.28f, r * 0.18f), "D12", Mathf.Max(10, Mathf.RoundToInt(r * 0.48f)), Colors.White);
+				break;
+			}
+			case "sdfgi":
+			{
+				// Sol radiante + grilla de luz global rebotada (SDFGI / HDR)
+				c.DrawCircle(p, r * 0.34f, Colors.White);
+				c.DrawCircle(p, r * 0.52f, new Color(acc.R, acc.G, acc.B, 0.40f));
+				for (int i = 0; i < 8; i++)
+				{
+					float a = t * 0.7f + i * (Mathf.Tau / 8.0f);
+					Vector2 d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+					c.DrawLine(p + d * (r * 0.46f), p + d * (r * 0.86f), (i % 2 == 0) ? bright : acc, lw);
+				}
+				break;
+			}
+			case "pip_scope":
+			{
+				// Lente circular ojo de pez con curvatura óptica + retícula Mil-Dot central iluminada
+				c.DrawCircle(p, r * 0.82f, dark);
+				c.DrawArc(p, r * 0.82f, 0.0f, Mathf.Tau, 32, bright, lw * 1.25f);
+				c.DrawArc(p, r * 0.62f, -2.5f, -0.9f, 16, new Color(0.85f, 1.0f, 1.0f, 0.55f), lw * 0.85f);
+				c.DrawLine(p + new Vector2(-r * 0.76f, 0), p + new Vector2(-r * 0.16f, 0), acc, lw * 0.85f);
+				c.DrawLine(p + new Vector2(r * 0.16f, 0), p + new Vector2(r * 0.76f, 0), acc, lw * 0.85f);
+				c.DrawLine(p + new Vector2(0, -r * 0.76f), p + new Vector2(0, -r * 0.16f), acc, lw * 0.85f);
+				c.DrawLine(p + new Vector2(0, r * 0.16f), p + new Vector2(0, r * 0.76f), acc, lw * 0.85f);
+				c.DrawCircle(p, r * 0.14f, new Color(1.0f, 0.24f, 0.20f, 0.96f));
+				break;
+			}
+			case "google_ob":
+			{
+				// Huellas 2D satelitales de manzanas/casas vistas en planta (Open Buildings v3)
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.72f, -r * 0.62f), new Vector2(r * 0.60f, r * 0.50f)), acc, true);
+				c.DrawRect(new Rect2(p + new Vector2(r * 0.02f, -r * 0.62f), new Vector2(r * 0.70f, r * 0.38f)), bright, true);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.72f, r * 0.02f), new Vector2(r * 0.46f, r * 0.60f)), bright * 0.85f, true);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.14f, -r * 0.12f), new Vector2(r * 0.86f, r * 0.74f)), new Color(acc.R, acc.G, acc.B, 0.45f), true);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.14f, -r * 0.12f), new Vector2(r * 0.86f, r * 0.74f)), Colors.White, false, lw * 0.9f);
+				break;
+			}
+			case "google_25d":
+			{
+				// Barras extruidas de altura real 2.5D con cota de elevación
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.70f, r * 0.05f), new Vector2(r * 0.36f, r * 0.62f)), acc * 0.85f, true);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.18f, -r * 0.62f), new Vector2(r * 0.36f, r * 1.29f)), bright, true);
+				c.DrawRect(new Rect2(p + new Vector2(r * 0.34f, -r * 0.24f), new Vector2(r * 0.36f, r * 0.91f)), acc, true);
+				c.DrawLine(p + new Vector2(-r * 0.82f, r * 0.67f), p + new Vector2(r * 0.82f, r * 0.67f), Colors.White, lw * 0.9f);
+				break;
+			}
+			case "overture":
+			{
+				// Red vial vectorial GeoParquet con intersección iluminada
+				c.DrawLine(p + new Vector2(-r * 0.80f, -r * 0.22f), p + new Vector2(r * 0.80f, r * 0.22f), acc, lw * 1.4f);
+				c.DrawLine(p + new Vector2(-r * 0.24f, -r * 0.80f), p + new Vector2(r * 0.24f, r * 0.80f), bright, lw * 1.4f);
+				c.DrawCircle(p, r * 0.24f, Colors.White);
+				c.DrawCircle(p, r * 0.11f, dark);
+				break;
+			}
+			case "terrarium":
+			{
+				// Curvas topográficas y cumbre de elevación DEM (AWS Terrarium z15)
+				var mt = new Vector2[]
+				{
+					p + new Vector2(-r * 0.84f, r * 0.62f),
+					p + new Vector2(-r * 0.22f, -r * 0.58f),
+					p + new Vector2(r * 0.14f, r * 0.06f),
+					p + new Vector2(r * 0.44f, -r * 0.34f),
+					p + new Vector2(r * 0.84f, r * 0.62f)
+				};
+				c.DrawColoredPolygon(mt, new Color(acc.R, acc.G, acc.B, 0.35f));
+				c.DrawPolyline(mt, bright, lw);
+				c.DrawLine(p + new Vector2(-r * 0.66f, r * 0.34f), p + new Vector2(r * 0.66f, r * 0.34f), new Color(1.0f, 1.0f, 1.0f, 0.45f), lw * 0.7f);
 				break;
 			}
 			case "orchestrator":

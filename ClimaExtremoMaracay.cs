@@ -12,7 +12,7 @@ using System.Collections.Generic;
 /// - Tornado EF-4 Destructivo: embudo 3D con shader ciclónico + nube pared + anillo de escombros (3 draw calls),
 ///   succión y lanzamiento físico real de autos, motos, escombros, corotos, civiles/NPCs y daño estructural.
 /// - Apocalipsis Climático: todos los fenómenos extremos activos simultáneamente.
-/// - Eventos sorpresivos ocasionales en modo Real 24h con respeto estricto al presupuesto de 27-32 FPS (Moto G15 / Intel HD 4600).
+/// - Solo se activa manualmente desde el selector de Clima (el modo Normal / Real 24h respeta 100% el clima real de Maracay sin sorpresas).
 /// </summary>
 public partial class ClimaExtremoMaracay : Node3D
 {
@@ -136,7 +136,8 @@ public partial class ClimaExtremoMaracay : Node3D
 	private float _acumDanoEdifTornado = 0.0f;
 	private float _acumAudioClima = 0.0f;
 
-	// Eventos sorpresivos en modo REAL 24H
+	// Eventos sorpresivos desactivados por orden directa: el modo Normal / Real 24h es 100% clima real sincronizado
+	public bool EventosSorpresivosHabilitados { get; set; } = false;
 	private float _timerProximoSorpresa = 220.0f;
 	private float _timerDuracionSorpresa = 0.0f;
 
@@ -681,11 +682,11 @@ public partial class ClimaExtremoMaracay : Node3D
 
 	private void ActualizarEventosSorpresivos(float dt, bool esModoReal24h)
 	{
-		if (!esModoReal24h)
+		if (!EventosSorpresivosHabilitados || !esModoReal24h)
 		{
 			if (EsEventoSorpresivo)
 			{
-				EsEventoSorpresivo = false;
+				EstablecerTipo(TipoClimaExtremo.Ninguno, esSorpresivo: false);
 				_timerDuracionSorpresa = 0.0f;
 			}
 			return;

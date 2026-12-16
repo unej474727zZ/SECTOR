@@ -10,9 +10,9 @@
 | `C` | Alternar marcha (Caminar → Trote → Correr → Casual) |
 | `Alt` | Cuerpo a tierra (**Prone** — sin arma en Casual / con arma si tienes una equipada) |
 | `V` | Cambiar vista (1ª Persona ⇄ 3ª Persona / cámara de vehículo) |
-| `+` | Acercar zoom óptico universal |
+| `+` | Acercar zoom óptico universal *(en armas con mira incluida activa automáticamente la mira óptica Ojo de Pez PiP manteniendo el fondo en 1x)* |
 | `-` | Alejar zoom óptico universal |
-| `Rueda del ratón` | Zoom óptico rápido / altura orbital en Satélite |
+| `Rueda del ratón` | Zoom óptico rápido *(activa automáticamente mira Ojo de Pez PiP en armas con mira incluida)* / altura orbital en Satélite |
 | `E` | Usar / Interactuar (puertas, vehículos, ascensores, tanques de agua, sofás/sentarse, Control Remoto Smart TV 55", objetos/corotos, accesos del parque) |
 
 ## 2. Combate, Arsenal (19 Armas + La Hora del Kung Fu) y Mochila
@@ -61,7 +61,7 @@
 | `X` | Pulso de Sonar (Rayos X) |
 | `I` | Visión Nocturna (NVG) |
 | `Z` | Linterna de cabecera *(Auto / Encendida / Apagada, a pie)* |
-| `F8` | Abrir / cerrar **Binoculares Astronómicos** (`10x–45x` · rueda / `+/-` zoom · seguimiento ISS en vivo) |
+| `F8` | Abrir / cerrar **Binoculares Astronómicos** (`10x–45x` · rueda / `+/-` zoom · seguimiento ISS en vivo · también desde el icono de binoculares debajo del minimapa) |
 | `F9` | Simular paso orbital de la **Estación Espacial Internacional (ISS)** sobre Maracay (`95s`) |
 | `J` | Cambiar calidad gráfica (`Bajo / Medio / Alto / Ultra+`) |
 | `L` | Mostrar / ocultar etiquetas y marcadores 3D |

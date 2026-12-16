@@ -40,6 +40,8 @@ public partial class GestorDestruccion : Node3D
 	private StandardMaterial3D _matMarcaCuchillo;
 	private StandardMaterial3D _matMarcaEstocada;
 	private StandardMaterial3D _matMarcaPalanca;
+	private StandardMaterial3D _matMarcaMotosierra;
+	private SphereShape3D _shapeCalorLlamarada;
 	private sealed class MarcaMeleeActiva
 	{
 		public MeshInstance3D Nodo;
@@ -656,6 +658,8 @@ public partial class GestorDestruccion : Node3D
 		_matMarcaCuchillo = CrearMaterialMarcaMelee(128, 48, 2.1f, 7.4f, 2.3f, 0.42f, esPalanca: false);
 		_matMarcaEstocada = CrearMaterialMarcaMelee(96, 48, 4.2f, 10.8f, 1.65f, 0.35f, esPalanca: false);
 		_matMarcaPalanca = CrearMaterialMarcaMelee(96, 64, 5.0f, 14.0f, 1.9f, 1.25f, esPalanca: true);
+		_matMarcaMotosierra = CrearMaterialMarcaMotosierra();
+		_shapeCalorLlamarada = new SphereShape3D { Radius = 2.30f };
 		InicializarHuellasOrugas(usarLigeroDest);
 	}
 
@@ -849,6 +853,152 @@ public partial class GestorDestruccion : Node3D
 		};
 	}
 
+	private static StandardMaterial3D CrearMaterialMarcaMotosierra()
+	{
+		// Réplica fiel de cut_mark_tex / cut_mark_mat de o_s_s_vr/scripts/weapons/chainsaw_weapon.gd:
+		// ranura dentada carbonizada al centro con borde incandescente naranja-ámbar por fricción.
+		const int w = 128;
+		const int h = 48;
+		byte[] bytes = new byte[w * h * 4];
+		float centerY = (h - 1) * 0.5f;
+		float centerX = (w - 1) * 0.5f;
+		float halfSpan = Mathf.Max(1.0f, centerX - 2.0f);
+
+		for (int y = 0; y < h; y++)
+		{
+			float dy = Mathf.Abs(y - centerY);
+			for (int x = 0; x < w; x++)
+			{
+				int idx = (y * w + x) * 4;
+				float nx = (x - centerX) / halfSpan;
+				float taper = Mathf.Clamp(1.0f - Mathf.Pow(Mathf.Abs(nx), 2.1f), 0.0f, 1.0f);
+				if (taper <= 0.01f) continue;
+
+				float teeth = (Mathf.Sin(x * 0.95f) * 0.65f + Mathf.Cos(x * 1.95f) * 0.35f) * 0.85f;
+				float slotHalfW = Mathf.Max(0.75f, 2.95f + teeth) * taper;
+				float emberHalfW = (slotHalfW + 3.6f + Mathf.Abs(teeth) * 0.8f) * taper;
+				float outerHalfW = (emberHalfW + 4.2f) * taper;
+
+				if (dy <= slotHalfW)
+				{
+					byte c = (byte)Mathf.RoundToInt(Mathf.Lerp(10.0f, 26.0f, dy / Mathf.Max(0.2f, slotHalfW)));
+					bytes[idx] = c;
+					bytes[idx + 1] = (byte)(c / 2 + 2);
+					bytes[idx + 2] = (byte)(c / 3);
+					bytes[idx + 3] = (byte)Mathf.RoundToInt(Mathf.Clamp(0.96f * (0.75f + 0.25f * taper), 0.0f, 1.0f) * 255.0f);
+				}
+				else if (dy <= emberHalfW)
+				{
+					float t = (dy - slotHalfW) / Mathf.Max(0.2f, emberHalfW - slotHalfW);
+					float glow = Mathf.Pow(Mathf.Clamp(1.0f - t, 0.0f, 1.0f), 1.15f) * taper;
+					bytes[idx] = (byte)Mathf.RoundToInt(Mathf.Lerp(255.0f, 210.0f, t));
+					bytes[idx + 1] = (byte)Mathf.RoundToInt(Mathf.Lerp(135.0f, 56.0f, t));
+					bytes[idx + 2] = (byte)Mathf.RoundToInt(Mathf.Lerp(26.0f, 8.0f, t));
+					bytes[idx + 3] = (byte)Mathf.RoundToInt(Mathf.Clamp(glow * 0.92f, 0.0f, 1.0f) * 255.0f);
+				}
+				else if (dy <= outerHalfW)
+				{
+					float t = (dy - emberHalfW) / Mathf.Max(0.2f, outerHalfW - emberHalfW);
+					float soot = Mathf.Pow(Mathf.Clamp(1.0f - t, 0.0f, 1.0f), 1.6f) * taper;
+					bytes[idx] = 38;
+					bytes[idx + 1] = 28;
+					bytes[idx + 2] = 22;
+					bytes[idx + 3] = (byte)Mathf.RoundToInt(soot * 0.56f * 255.0f);
+				}
+			}
+		}
+
+		var img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, bytes);
+		var tex = ImageTexture.CreateFromImage(img);
+		return new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			AlbedoTexture = tex,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled
+		};
+	}
+
+	private void CrearChispasMotosierra(Vector3 hitPos, Vector3 hitNormal, bool esSuperficieDura)
+	{
+		Vector3 n = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : Vector3.Up;
+		int count = esSuperficieDura ? 3 : 2;
+		for (int i = 0; i < count; i++)
+		{
+			Vector3 vel = n * (float)GD.RandRange(2.4, 4.6)
+				+ new Vector3((float)GD.RandRange(-1.8, 1.8), (float)GD.RandRange(0.8, 2.6), (float)GD.RandRange(-1.8, 1.8));
+			Color col = esSuperficieDura
+				? new Color(1.0f, (float)GD.RandRange(0.55, 0.88), 0.16f, 0.96f)
+				: new Color(0.85f, 0.62f, 0.28f, 0.85f);
+			CrearPuffVfx(hitPos + n * 0.05f, vel, esSuperficieDura ? 0.09f : 0.12f, 0.42f, 0.18f, col, esSuperficieDura);
+		}
+	}
+
+	private void CrearMarcaMotosierra(Vector3 hitPos, Vector3 hitNormal, Vector3 dirAtaque, Node col)
+	{
+		if (_mallaMarcaMelee == null || _matMarcaMotosierra == null) return;
+		Vector3 n = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : -dirAtaque.Normalized();
+		Vector3 fwd = dirAtaque.LengthSquared() > 0.001f ? dirAtaque.Normalized() : Vector3.Forward;
+
+		Vector3 camRight = fwd.Cross(Vector3.Up);
+		if (camRight.LengthSquared() < 0.001f) camRight = Vector3.Right;
+		camRight = camRight.Normalized();
+		Vector3 camUp = camRight.Cross(fwd).Normalized();
+
+		// Ranura de corte casi vertical con ligera variación diagonal (espada de motosierra vertical/inclinada)
+		float ang = (float)GD.RandRange(-0.35, 0.35);
+		Vector3 bladePlane = (camUp * Mathf.Cos(ang) + camRight * Mathf.Sin(ang)).Normalized();
+		Vector3 cutTangent = bladePlane - n * bladePlane.Dot(n);
+		if (cutTangent.LengthSquared() < 0.002f)
+		{
+			cutTangent = camRight - n * camRight.Dot(n);
+			if (cutTangent.LengthSquared() < 0.002f) cutTangent = camUp - n * camUp.Dot(n);
+		}
+		cutTangent = cutTangent.Normalized();
+		Vector3 bitangent = n.Cross(cutTangent).Normalized();
+		cutTangent = bitangent.Cross(n).Normalized();
+
+		float len = (float)GD.RandRange(0.28, 0.40);
+		float wid = (float)GD.RandRange(0.065, 0.095);
+
+		while (_marcasMelee.Count >= _maxMarcasMelee)
+		{
+			var viejo = _marcasMelee[0];
+			_marcasMelee.RemoveAt(0);
+			if (viejo.Nodo != null && IsInstanceValid(viejo.Nodo)) viejo.Nodo.QueueFree();
+		}
+
+		Vector3 posMarca = hitPos + n * 0.015f;
+		var worldTf = new Transform3D(new Basis(cutTangent * len, bitangent * wid, n), posMarca);
+
+		Node3D padre = this;
+		if (col is Node3D n3 && IsInstanceValid(n3)
+			&& (col is CorotoReactivo || col is VehiculoUrbano || col is MotoUrbana || col is TanqueT72 || col is PiezaEstructural || PuertaInteractiva.ResolverDesdeCollider(col) != null)
+			&& n3.GlobalTransform.Basis.Scale.DistanceSquaredTo(Vector3.One) < 0.01f)
+		{
+			padre = n3;
+		}
+
+		var mesh = new MeshInstance3D
+		{
+			Mesh = _mallaMarcaMelee,
+			MaterialOverride = _matMarcaMotosierra,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			GIMode = GeometryInstance3D.GIModeEnum.Disabled,
+			VisibilityRangeEnd = 48.0f
+		};
+		padre.AddChild(mesh);
+		mesh.Transform = padre == this ? worldTf : (padre.GlobalTransform.AffineInverse() * worldTf);
+
+		_marcasMelee.Add(new MarcaMeleeActiva
+		{
+			Nodo = mesh,
+			EscalaInicial = mesh.Scale,
+			TiempoRestante = 36.0f
+		});
+	}
+
 	private static StandardMaterial3D CrearMat(Color c, float roughness)
 	{
 		return new StandardMaterial3D { AlbedoColor = c, Roughness = roughness, Metallic = 0.0f };
@@ -862,10 +1012,10 @@ public partial class GestorDestruccion : Node3D
 	// -----------------------------------------------------------------------
 	// 1. Disparo de Fusil 7.62mm (destrucción precisa panel por panel)
 	// -----------------------------------------------------------------------
-	public void ProcesarDisparoFusil(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null, float dano = 28.0f, float alcance = 220.0f, bool esPesado = false)
+	public void ProcesarDisparoFusil(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null, float dano = 28.0f, float alcance = 220.0f, bool esPesado = false, int armaSlotAudio = 0, bool silenciarAudio = false, Vector3? posAudioRemoto = null)
 	{
 		_combate?.DesatarCaos("disparos del jugador");
-		_audio?.ReproducirRifle();
+		if (!silenciarAudio) _audio?.ReproducirDisparoArma(armaSlotAudio, posAudioRemoto);
 
 		var spaceState = GetWorld3D().DirectSpaceState;
 		Vector3 destino = origen + direccion * alcance;
@@ -1125,9 +1275,10 @@ public partial class GestorDestruccion : Node3D
 		}
 	}
 
-	public void ProcesarLlamarada(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null)
+	public void ProcesarLlamarada(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null, Vector3? posAudioRemoto = null)
 	{
 		_combate?.DesatarCaos("lanzallamas del jugador");
+		_audio?.NotificarLlamaradaActiva(posAudioRemoto);
 		Vector3 ini = origenVisual ?? (origen + direccion * 0.85f - Vector3.Up * 0.12f);
 		CrearPuffVfx(ini, direccion * 14.0f + Vector3.Up * 1.4f, 0.24f, 1.05f, 0.36f, new Color(1.0f, 0.54f, 0.10f, 0.92f), true);
 		CrearPuffVfx(ini + direccion * 2.2f, direccion * 11.0f + Vector3.Up * 2.2f, 0.36f, 1.35f, 0.44f, new Color(1.0f, 0.28f, 0.06f, 0.85f), true);
@@ -1136,58 +1287,107 @@ public partial class GestorDestruccion : Node3D
 		var query = PhysicsRayQueryParameters3D.Create(origen, origen + direccion * 14.5f);
 		query.Exclude = new Godot.Collections.Array<Rid> { excluirJugador };
 		var hit = spaceState.IntersectRay(query);
-		if (hit.Count == 0) return;
 
-		Vector3 hitPos = hit["position"].AsVector3();
-		Node col = hit["collider"].Obj as Node;
-		CrearPuffVfx(hitPos, Vector3.Up * 2.4f, 0.34f, 1.25f, 0.42f, new Color(1.0f, 0.42f, 0.08f, 0.88f), true);
-		RegistrarZonaFuego(hitPos, radio: 2.35f, duracion: 8.5f, intensidad: 1.05f, fuente: "llamas de lanzallamas");
+		Vector3 focoCalor = origen + direccion * 7.5f;
+		Node colDirecto = null;
+		if (hit.Count > 0)
+		{
+			Vector3 hitPos = hit["position"].AsVector3();
+			focoCalor = hitPos;
+			Node col = hit["collider"].Obj as Node;
+			colDirecto = col;
+			CrearPuffVfx(hitPos, Vector3.Up * 2.4f, 0.34f, 1.25f, 0.42f, new Color(1.0f, 0.42f, 0.08f, 0.88f), true);
+			RegistrarZonaFuego(hitPos, radio: 2.35f, duracion: 8.5f, intensidad: 1.05f, fuente: "llamas de lanzallamas");
 
-		if (col is EnemigoIA enemigo)
-		{
-			bool murio = enemigo.RecibirDano(20.0f, hitPos, direccion * 2.0f, esExplosion: false);
-			_jugador?.MostrarConfirmacionImpacto(murio);
+			if (col is EnemigoIA enemigo)
+			{
+				bool murio = enemigo.RecibirDano(20.0f, hitPos, direccion * 2.0f, esExplosion: false);
+				_jugador?.MostrarConfirmacionImpacto(murio);
+			}
+			else if (col is CivilPanico civilLlama && !civilLlama.Muerto)
+			{
+				bool murio = civilLlama.RecibirDano(24.0f, hitPos, direccion * 2.2f, esExplosion: false, deJugador: true);
+				_jugador?.MostrarConfirmacionImpacto(murio);
+			}
+			else if (col is MinasGrillNpc mgLlama && !mgLlama.Muerto)
+			{
+				bool murio = mgLlama.RecibirDano(24.0f, hitPos, direccion * 2.2f, esExplosion: false);
+				_jugador?.MostrarConfirmacionImpacto(murio);
+			}
+			else if (col is JugadorRemoto remoto && !remoto.EstaMuerto)
+			{
+				RedMultijugador.Instancia?.NotificarDanoAPeer(remoto.PeerId, 16.0f);
+				_jugador?.MostrarConfirmacionImpacto(false);
+			}
+			else if (col is MotoUrbana motoLlama)
+			{
+				bool dest = motoLlama.RecibirDano(24.0f, hitPos, direccion * 2.0f, MotoUrbana.TipoDanoMoto.Lanzallamas, desdeRed: false, origenAtacante: origen);
+				_jugador?.MostrarConfirmacionImpacto(dest);
+			}
+			else if (VehiculoUrbano.ResolverDesdeCollider(col, out _, out _) is VehiculoUrbano vehLlama)
+			{
+				bool dest = vehLlama.RecibirDano(28.0f, hitPos, direccion * 2.5f, VehiculoUrbano.TipoDanoVehiculo.Lanzallamas, this);
+				_jugador?.MostrarConfirmacionImpacto(dest);
+			}
+			else if (col is CorotoReactivo corotoLlama && !corotoLlama.Destruido)
+			{
+				bool dest = corotoLlama.RecibirFuego(28.0f, hitPos, direccion, this);
+				_jugador?.MostrarConfirmacionImpacto(dest);
+			}
+			else if (col != null && col.HasMeta("is_carros_ambient") && _mundo?.Ambientacion != null)
+			{
+				_mundo.Ambientacion.DanarCarroEnPunto(hitPos, 24.0f, this);
+			}
+			else if (col != null && col.HasMeta("is_surtidor_gasolina") && _mundo?.Ambientacion != null)
+			{
+				_mundo.Ambientacion.DanarSurtidorEnPunto(hitPos, 32.0f, this);
+			}
+			else if (col != null && col.HasMeta("is_arboles_ambient") && _mundo?.Ambientacion != null)
+			{
+				bool derribado = _mundo.Ambientacion.IncendiarArbolEnPunto(hitPos, 16.0f, this);
+				_jugador?.MostrarConfirmacionImpacto(derribado);
+			}
 		}
-		else if (col is CivilPanico civilLlama && !civilLlama.Muerto)
+
+		// Ignición térmica de área alrededor del chorro / impacto: garantiza detonar bombonas de gas e incendiar árboles al rociar cerca
+		if (_shapeCalorLlamarada != null)
 		{
-			bool murio = civilLlama.RecibirDano(24.0f, hitPos, direccion * 2.2f, esExplosion: false, deJugador: true);
-			_jugador?.MostrarConfirmacionImpacto(murio);
-		}
-		else if (col is MinasGrillNpc mgLlama && !mgLlama.Muerto)
-		{
-			bool murio = mgLlama.RecibirDano(24.0f, hitPos, direccion * 2.2f, esExplosion: false);
-			_jugador?.MostrarConfirmacionImpacto(murio);
-		}
-		else if (col is JugadorRemoto remoto && !remoto.EstaMuerto)
-		{
-			RedMultijugador.Instancia?.NotificarDanoAPeer(remoto.PeerId, 16.0f);
-			_jugador?.MostrarConfirmacionImpacto(false);
-		}
-		else if (col is MotoUrbana motoLlama)
-		{
-			bool dest = motoLlama.RecibirDano(24.0f, hitPos, direccion * 2.0f, MotoUrbana.TipoDanoMoto.Lanzallamas, desdeRed: false, origenAtacante: origen);
-			_jugador?.MostrarConfirmacionImpacto(dest);
-		}
-		else if (VehiculoUrbano.ResolverDesdeCollider(col, out _, out _) is VehiculoUrbano vehLlama)
-		{
-			bool dest = vehLlama.RecibirDano(28.0f, hitPos, direccion * 2.5f, VehiculoUrbano.TipoDanoVehiculo.Lanzallamas, this);
-			_jugador?.MostrarConfirmacionImpacto(dest);
-		}
-		else if (col != null && col.HasMeta("is_carros_ambient") && _mundo?.Ambientacion != null)
-		{
-			_mundo.Ambientacion.DanarCarroEnPunto(hitPos, 24.0f, this);
-		}
-		else if (col != null && col.HasMeta("is_surtidor_gasolina") && _mundo?.Ambientacion != null)
-		{
-			_mundo.Ambientacion.DanarSurtidorEnPunto(hitPos, 32.0f, this);
-		}
-		else if (col != null && col.HasMeta("is_arboles_ambient") && _mundo?.Ambientacion != null)
-		{
-			_mundo.Ambientacion.DanarArbolEnPunto(hitPos, 22.0f, this);
+			var qCalor = new PhysicsShapeQueryParameters3D
+			{
+				Shape = _shapeCalorLlamarada,
+				Transform = new Transform3D(Basis.Identity, focoCalor),
+				Exclude = new Godot.Collections.Array<Rid> { excluirJugador }
+			};
+			var cercanos = spaceState.IntersectShape(qCalor, 16);
+			bool arbolYaPrendido = colDirecto != null && colDirecto.HasMeta("is_arboles_ambient");
+			foreach (var item in cercanos)
+			{
+				if (!item.TryGetValue("collider", out var cVar)) continue;
+				Node n = cVar.Obj as Node;
+				if (n == null || n == colDirecto) continue;
+				if (n is CorotoReactivo corotoCerca && !corotoCerca.Destruido)
+				{
+					bool dest = corotoCerca.RecibirFuego(18.0f, corotoCerca.GlobalPosition, direccion, this);
+					if (dest) _jugador?.MostrarConfirmacionImpacto(true);
+				}
+				else if (!arbolYaPrendido && n.HasMeta("is_arboles_ambient") && _mundo?.Ambientacion != null)
+				{
+					arbolYaPrendido = true;
+					_mundo.Ambientacion.IncendiarArbolEnPunto(focoCalor, 10.0f, this, 3.6f);
+				}
+				else if (n.HasMeta("is_surtidor_gasolina") && _mundo?.Ambientacion != null)
+				{
+					_mundo.Ambientacion.DanarSurtidorEnPunto(focoCalor, 18.0f, this);
+				}
+			}
+			if (!arbolYaPrendido && _mundo?.Ambientacion != null)
+			{
+				_mundo.Ambientacion.IncendiarArbolEnPunto(focoCalor, 10.0f, this, 3.2f);
+			}
 		}
 	}
 
-	public void ProcesarCorteMotosierra(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null)
+	public void ProcesarCorteMotosierra(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null, Vector3? posAudioRemoto = null)
 	{
 		_combate?.DesatarCaos("motosierra del jugador");
 		var spaceState = GetWorld3D().DirectSpaceState;
@@ -1195,70 +1395,108 @@ public partial class GestorDestruccion : Node3D
 		query.Exclude = new Godot.Collections.Array<Rid> { excluirJugador };
 		var hit = spaceState.IntersectRay(query);
 		if (hit.Count == 0) return;
+		_audio?.NotificarCorteMotosierra(posAudioRemoto);
 
 		Vector3 hitPos = hit["position"].AsVector3();
 		Vector3 hitNormal = hit["normal"].AsVector3();
 		Node col = hit["collider"].Obj as Node;
-		CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 3.2f + Vector3.Up * 1.5f, 0.16f, 0.65f, 0.22f, new Color(1.0f, 0.84f, 0.22f, 0.95f), true);
-		_audio?.ReproducirImpacto();
 
 		if (col is EnemigoIA enemigo)
 		{
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.8f + Vector3.Up * 1.1f, 0.16f, 0.58f, 0.24f, new Color(0.78f, 0.08f, 0.06f, 0.92f), false);
+			_audio?.ReproducirImpacto();
 			bool murio = enemigo.RecibirDano(46.0f, hitPos, direccion * 6.0f, esExplosion: false);
 			_jugador?.MostrarConfirmacionImpacto(murio);
 		}
 		else if (col is CivilPanico civilSierra && !civilSierra.Muerto)
 		{
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.8f + Vector3.Up * 1.1f, 0.16f, 0.58f, 0.24f, new Color(0.78f, 0.08f, 0.06f, 0.92f), false);
+			_audio?.ReproducirImpacto();
 			bool murio = civilSierra.RecibirDano(52.0f, hitPos, direccion * 6.0f, esExplosion: false, deJugador: true);
 			_jugador?.MostrarConfirmacionImpacto(murio);
 		}
 		else if (col is MinasGrillNpc mgSierra && !mgSierra.Muerto)
 		{
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.8f + Vector3.Up * 1.1f, 0.16f, 0.58f, 0.24f, new Color(0.78f, 0.08f, 0.06f, 0.92f), false);
+			_audio?.ReproducirImpacto();
 			bool murio = mgSierra.RecibirDano(52.0f, hitPos, direccion * 6.0f, esExplosion: false);
 			_jugador?.MostrarConfirmacionImpacto(murio);
 		}
 		else if (col is JugadorRemoto remoto && !remoto.EstaMuerto)
 		{
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.8f + Vector3.Up * 1.1f, 0.16f, 0.58f, 0.24f, new Color(0.78f, 0.08f, 0.06f, 0.92f), false);
+			_audio?.ReproducirImpacto();
 			RedMultijugador.Instancia?.NotificarDanoAPeer(remoto.PeerId, 38.0f);
 			_jugador?.MostrarConfirmacionImpacto(false);
 		}
 		else if (col is MotoUrbana motoSierra)
 		{
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
+			_audio?.ReproducirChispaElectrica(hitPos);
 			bool dest = motoSierra.RecibirDano(34.0f, hitPos, direccion * 5.0f, MotoUrbana.TipoDanoMoto.Motosierra, desdeRed: false, origenAtacante: origen);
+			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 		}
 		else if (VehiculoUrbano.ResolverDesdeCollider(col, out _, out _) is VehiculoUrbano vehSierra)
 		{
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
+			_audio?.ReproducirChispaElectrica(hitPos);
 			bool dest = vehSierra.RecibirDano(38.0f, hitPos, direccion * 5.0f, VehiculoUrbano.TipoDanoVehiculo.Motosierra, this);
+			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 		}
-		else if (col is PiezaEstructural pz)
+		else if (col is VidrioRompible vidrio && !vidrio.Roto)
 		{
-			pz.RecibirDano(34.0f, hitPos, direccion * 7.0f, this, true);
-			_jugador?.MostrarConfirmacionImpacto(pz.Destruida);
+			vidrio.Romper(hitPos, direccion, this);
+			_jugador?.MostrarConfirmacionImpacto(true);
 		}
-		else if (col != null && (col.HasMeta("is_building_chunk") || col.HasMeta("interior_building_id")) && _mundo != null)
+		else if (PuertaInteractiva.ResolverDesdeCollider(col) is PuertaInteractiva puerta)
 		{
-			var edDest = col.HasMeta("interior_building_id")
-				? _mundo.ConvertirADestructiblePorId((int)col.GetMeta("interior_building_id"))
-				: _mundo.ConvertirADestructibleEnPunto(hitPos, hitNormal);
-			if (edDest != null)
-			{
-				var masCercana = BuscarPiezaMasCercana(edDest, hitPos, 3.5f);
-				masCercana?.RecibirDano(34.0f, hitPos, direccion * 7.0f, this, true);
-			}
+			bool esPuertaMadera = puerta.Tipo == TipoPuertaInteractiva.PuertaInteriorMadera;
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: !esPuertaMadera);
+			if (esPuertaMadera) _audio?.ReproducirImpacto();
+			else _audio?.ReproducirChispaElectrica(hitPos);
+			bool dest = esPuertaMadera && puerta.RecibirDano(32.0f, hitPos, direccion * 5.0f, this);
+			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
+			_jugador?.MostrarConfirmacionImpacto(dest);
+		}
+		else if (col is PiezaEstructural || col is TanqueT72 || (col != null && (col.HasMeta("is_building_chunk") || col.HasMeta("interior_building_id"))))
+		{
+			// Motosierra NO derriba paredes de concreto/bloque ni blindaje pesado: rebota con chispas y marca incandescente (o_s_s_vr)
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
+			_audio?.ReproducirChispaElectrica(hitPos);
+			CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 		}
 		else if (col != null && col.HasMeta("is_carros_ambient") && _mundo?.Ambientacion != null)
 		{
-			_mundo.Ambientacion.DanarCarroEnPunto(hitPos, 35.0f, this);
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
+			_audio?.ReproducirChispaElectrica(hitPos);
+			bool dest = _mundo.Ambientacion.DanarCarroEnPunto(hitPos, 35.0f, this);
+			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 		}
 		else if (col != null && col.HasMeta("is_arboles_ambient") && _mundo?.Ambientacion != null)
 		{
-			_mundo.Ambientacion.DanarArbolEnPunto(hitPos, 35.0f, this);
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: false);
+			_audio?.ReproducirImpacto();
+			bool dest = _mundo.Ambientacion.DanarArbolEnPunto(hitPos, 35.0f, this);
+			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 		}
-		else if (col is CorotoReactivo coroto)
+		else if (col is CorotoReactivo coroto && !coroto.Destruido)
 		{
-			coroto.RecibirImpacto(40.0f, hitPos, direccion, this);
+			bool esAcero = coroto.Tipo == TipoCoroto.BombonaGas || coroto.Tipo == TipoCoroto.Cocina || coroto.Tipo == TipoCoroto.Electrodomestico;
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: esAcero);
+			if (esAcero) _audio?.ReproducirChispaElectrica(hitPos);
+			else _audio?.ReproducirImpacto();
+			bool dest = coroto.RecibirImpacto(40.0f, hitPos, direccion, this);
+			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
+			_jugador?.MostrarConfirmacionImpacto(dest);
+		}
+		else
+		{
+			// Asfalto, acera, poste, concreto o suelo: chispas + marca incandescente de sierra sin daño estructural
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
+			_audio?.ReproducirChispaElectrica(hitPos);
+			CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 		}
 	}
 

@@ -360,15 +360,16 @@ public partial class GestorCombate : Node3D
 			_trazadoras.RemoveAt(0);
 		}
 
-		Vector3 mid = (origen + destino) * 0.5f;
+		float largoVis = Mathf.Min(largo, 85.0f);
+		Vector3 dir = (destino - origen).Normalized();
+		Vector3 mid = origen + dir * (largoVis * 0.5f);
 		var nodo = new MeshInstance3D
 		{
 			Mesh = MallaCaja,
-			Scale = new Vector3(0.032f, 0.032f, Mathf.Min(largo, 85.0f)),
+			Scale = new Vector3(0.032f, 0.032f, largoVis),
 			MaterialOverride = esEnemiga ? _matTrazadoraEnemiga : _matTrazadoraJugador
 		};
 		AddChild(nodo);
-		Vector3 dir = (destino - origen).Normalized();
 		Vector3 upRef = Mathf.Abs(dir.Dot(Vector3.Up)) > 0.96f ? Vector3.Right : Vector3.Up;
 		nodo.LookAtFromPosition(mid, destino, upRef);
 

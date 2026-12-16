@@ -360,6 +360,42 @@ public partial class CorotoReactivo : RigidBody3D
 		return false;
 	}
 
+	public bool RecibirFuego(float danoFuego, Vector3 puntoImpacto, Vector3 direccion, GestorDestruccion gestor)
+	{
+		if (Destruido) return false;
+		_gestor = gestor ?? _gestor;
+		Hp -= danoFuego;
+
+		Vector3 dir = direccion.LengthSquared() > 0.001f ? direccion.Normalized() : Vector3.Up;
+		if (Tipo == TipoCoroto.BombonaGas || Tipo == TipoCoroto.Cocina)
+		{
+			_gestor?.Audio?.ReproducirChispaElectrica(GlobalPosition);
+			_gestor?.CrearPuffVfx(puntoImpacto, Vector3.Up * 1.8f, 0.22f, 0.95f, 0.34f, new Color(1.0f, 0.56f, 0.12f, 0.95f), true);
+			if (!_mechaGasActiva)
+			{
+				ActivarFugaValvula(Tipo == TipoCoroto.BombonaGas ? 0.40f : 0.70f);
+			}
+			else if (_tiempoMechaGas > 0.28f)
+			{
+				_tiempoMechaGas = 0.28f;
+			}
+			if (Hp <= 0.0f || (Tipo == TipoCoroto.BombonaGas && (Hp <= 14.0f || EnVueloLanzado)))
+			{
+				DetonarGas();
+				return true;
+			}
+			return false;
+		}
+
+		_gestor?.CrearPuffVfx(puntoImpacto, Vector3.Up * 1.4f, 0.20f, 0.85f, 0.40f, new Color(1.0f, 0.42f, 0.08f, 0.88f), true);
+		if (Hp <= 0.0f)
+		{
+			DestruirCoroto(dir);
+			return true;
+		}
+		return false;
+	}
+
 	public bool RecibirImpacto(float dano, Vector3 puntoImpacto, Vector3 direccion, GestorDestruccion gestor, bool esExplosion = false, bool esGolpeMano = false, bool esCuchillo = false, bool esPalanca = false)
 	{
 		if (Destruido) return false;

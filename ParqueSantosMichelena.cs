@@ -166,12 +166,6 @@ public partial class ParqueSantosMichelena : Node3D
 		var edificios = _mundo.ObtenerTodosEdificiosValidos(14.0f);
 		foreach (var ed in edificios)
 		{
-			if (ed.Id == 115)
-			{
-				edAntena = ed;
-				bestDistSq = 0.0f;
-				break;
-			}
 			float dx = ed.CentroXZ.X - targetAntenaXZ.X;
 			float dz = ed.CentroXZ.Y - targetAntenaXZ.Y;
 			float d2 = dx * dx + dz * dz;
@@ -186,7 +180,7 @@ public partial class ParqueSantosMichelena : Node3D
 		float az = targetAntenaXZ.Y;
 		float ay = _mundo.ObtenerAlturaSuelo(ax, az) + 7.2f;
 
-		if (edAntena != null && (edAntena.Id == 115 || bestDistSq < 420.0f))
+		if (edAntena != null && bestDistSq < 420.0f)
 		{
 			ax = Mathf.Clamp(targetAntenaXZ.X, edAntena.MinX + 1.8f, edAntena.MaxX - 1.8f);
 			az = Mathf.Clamp(targetAntenaXZ.Y, edAntena.MinZ + 1.8f, edAntena.MaxZ - 1.8f);
