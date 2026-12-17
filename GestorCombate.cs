@@ -396,6 +396,45 @@ public partial class GestorCombate : Node3D
 		}
 	}
 
+	public override void _Process(double delta)
+	{
+		float dt = (float)delta;
+		if (!CombateActivo || _jugador == null || _jugador.EstaMuerto) return;
+
+		// Spawns de enemigos y snipers fuera de _PhysicsProcess para evitar tirones de Jolt CPU en móvil
+		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
+		int maxCalle = _esMovil ? 4 : (esIntegrada ? 4 : 8);
+		int maxSnipers = _esMovil ? 1 : (esIntegrada ? 2 : MaxSnipersAzotea);
+		_temporizadorSpawn -= dt;
+		if (_temporizadorSpawn <= 0.0f && (_enemigos.Count - ContarSnipersVivos()) < maxCalle)
+		{
+			if (SpawnUnEnemigo())
+			{
+				_temporizadorSpawn = _esMovil ? 2.6f : 1.6f;
+				return;
+			}
+			_temporizadorSpawn = 0.8f;
+		}
+
+		// Reciclar francotiradores que quedaron muy lejos (>265m) del jugador
+		for (int i = _enemigos.Count - 1; i >= 0; i--)
+		{
+			var e = _enemigos[i];
+			if (e != null && IsInstanceValid(e) && !e.Muerto && e.EsSniper &&
+				e.GlobalPosition.DistanceSquaredTo(_jugador.GlobalPosition) > 265.0f * 265.0f)
+			{
+				_enemigos.RemoveAt(i);
+				e.QueueFree();
+			}
+		}
+
+		_temporizadorSniper -= dt;
+		if (_temporizadorSniper <= 0.0f && ContarSnipersVivos() < maxSnipers)
+		{
+			_temporizadorSniper = SpawnSniperAzotea() ? 5.5f : 2.5f;
+		}
+	}
+
 	public override void _PhysicsProcess(double delta)
 	{
 		float dt = (float)delta;
@@ -419,44 +458,6 @@ public partial class GestorCombate : Node3D
 			{
 				_enemigos.RemoveAt(i);
 			}
-		}
-
-		if (!CombateActivo || _jugador == null || _jugador.EstaMuerto) return;
-
-		// Población ambiental de NPCs caminando al azar y combatiendo entre sí (cap fluido en móvil y GPU integrada)
-		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
-		int maxCalle = _esMovil ? 4 : (esIntegrada ? 4 : 8);
-		int maxSnipers = _esMovil ? 1 : (esIntegrada ? 2 : MaxSnipersAzotea);
-		_temporizadorSpawn -= dt;
-		if (_temporizadorSpawn <= 0.0f && (_enemigos.Count - ContarSnipersVivos()) < maxCalle)
-		{
-			if (SpawnUnEnemigo())
-			{
-				_temporizadorSpawn = _esMovil ? 2.2f : 1.6f;
-			}
-			else
-			{
-				_temporizadorSpawn = 0.8f;
-			}
-		}
-
-		// Reciclar francotiradores que quedaron muy lejos (>265m) del jugador para que siempre aparezcan en azoteas nuevas aleatorias
-		for (int i = _enemigos.Count - 1; i >= 0; i--)
-		{
-			var e = _enemigos[i];
-			if (e != null && IsInstanceValid(e) && !e.Muerto && e.EsSniper &&
-				e.GlobalPosition.DistanceSquaredTo(_jugador.GlobalPosition) > 265.0f * 265.0f)
-			{
-				_enemigos.RemoveAt(i);
-				e.QueueFree();
-			}
-		}
-
-		// Snipers tácticos apostados en azoteas 100% aleatorias de edificios de 2+ pisos (nunca repiten la misma azotea!)
-		_temporizadorSniper -= dt;
-		if (_temporizadorSniper <= 0.0f && ContarSnipersVivos() < maxSnipers)
-		{
-			_temporizadorSniper = SpawnSniperAzotea() ? 5.0f : 2.5f;
 		}
 	}
 

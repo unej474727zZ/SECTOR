@@ -97,6 +97,8 @@ public partial class GestorDestruccion : Node3D
 		public float HalfY;
 	}
 	private int _indiceChequeoDormidos = 0;
+	private int _tickEscombrosMovil = 0;
+	private static readonly bool _esMovilDest = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
 
 	private sealed class ZonaFuego
 	{
@@ -567,10 +569,12 @@ public partial class GestorDestruccion : Node3D
 		MallaCuboUnitario = new BoxMesh { Size = Vector3.One };
 		MallaEsferaVfx = new SphereMesh { Radius = 0.5f, Height = 1.0f, RadialSegments = 8, Rings = 5 };
 
-		var shaderFachada = ResourceLoader.Load<Shader>("res://shaders/fachada_maracay.gdshader");
+		var shaderFachada = ResourceLoader.Load<Shader>(_esMovilDest
+			? "res://shaders/fachada_maracay_movil.gdshader"
+			: "res://shaders/fachada_maracay.gdshader");
 		var shaderLadrillo = ResourceLoader.Load<Shader>("res://shaders/ladrillo_roto.gdshader");
 		var texLadrillo = ResourceLoader.Load<Texture2D>("res://texturas_pbr/ladrillo_albedo.png");
-		var normLadrillo = ResourceLoader.Load<Texture2D>("res://texturas_pbr/ladrillo_normal.png");
+		var normLadrillo = _esMovilDest ? null : ResourceLoader.Load<Texture2D>("res://texturas_pbr/ladrillo_normal.png");
 
 		bool usarLigeroDest = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile") || GestorGraficosMaracay.EsGpuIntegradaActual;
 		_materialesFachada = new Material[ColoresFachada.Length];
@@ -3970,7 +3974,9 @@ public partial class GestorDestruccion : Node3D
 		bool revisarGolpeJugador = _jugador != null && IsInstanceValid(_jugador) && !_jugador.EstaMuerto && !_jugador.EnModoDron && !_jugador.EnTanque;
 		Vector3 posJugador = revisarGolpeJugador ? (_jugador.GlobalPosition + Vector3.Up * 1.0f) : Vector3.Zero;
 
-		// Revisión rotativa ultra-ligera (máx. 6 escombros dormidos por tick): si desapareció su apoyo inferior, caen al instante
+		// Revisión rotativa ultra-ligera: en móvil solo cada 6 ticks y máx 2 escombros dormidos (evita 168 raycasts/s inútiles contra el terreno 67k tris)
+		bool chequearDormidosEsteTick = !_esMovilDest || ((++_tickEscombrosMovil % 6) == 0);
+		int maxDormidosTick = _esMovilDest ? 2 : 6;
 		int idx = 0;
 		int revisadosDormidos = 0;
 		int total = _escombros.Count;
@@ -3983,7 +3989,7 @@ public partial class GestorDestruccion : Node3D
 
 			if (esc.Dormido)
 			{
-				if (revisadosDormidos < 6 && (curIdx >= startIdx || (startIdx + 6 > total && curIdx < (startIdx + 6) % total)))
+				if (chequearDormidosEsteTick && revisadosDormidos < maxDormidosTick && (curIdx >= startIdx || (startIdx + maxDormidosTick > total && curIdx < (startIdx + maxDormidosTick) % total)))
 				{
 					revisadosDormidos++;
 					if (!TieneSoporteDebajo(esc.Cuerpo, esc.HalfY + 0.36f) && PuedeAplicarImpulsoFisico(esc.Cuerpo))
@@ -4035,7 +4041,7 @@ public partial class GestorDestruccion : Node3D
 				}
 			}
 		}
-		if (total > 0) _indiceChequeoDormidos = (_indiceChequeoDormidos + 6) % total;
+		if (total > 0 && chequearDormidosEsteTick) _indiceChequeoDormidos = (_indiceChequeoDormidos + maxDormidosTick) % total;
 	}
 
 	private void ActualizarVfx(float dt)

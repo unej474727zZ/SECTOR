@@ -99,6 +99,12 @@ public partial class AmbientacionMaracay : Node3D
 	private sealed class PosteEstado
 	{
 		public int Indice;
+		public int IndiceLocal;
+		public Vector3 ChunkOrigin;
+		public MultiMesh MmTubo;
+		public MultiMesh MmBrazo;
+		public MultiMesh MmHalo;
+		public MultiMesh MmCono;
 		public Vector3 Pos;
 		public float Yaw;
 		public float Hp = 48.0f;
@@ -112,19 +118,35 @@ public partial class AmbientacionMaracay : Node3D
 		public List<int> TramosConectados;
 	}
 
+	private sealed class CablesChunk
+	{
+		public Vector3 ChunkOrigin;
+		public ArrayMesh Mesh;
+		public MeshInstance3D Nodo;
+		public Vector3[] Verts;
+		public int[] Indices;
+		public bool Sucio;
+	}
+
 	private sealed class TramoCableEstado
 	{
 		public int PosteA;
 		public int PosteB;
 		public Vector3 SideDir;
+		public float SignCrucetaA = 1.0f;
+		public float SignCrucetaB = 1.0f;
 		public float Dist;
 		public float SagNormal;
+		public CablesChunk Chunk;
 		public int VertBase;
 	}
 
 	private sealed class TanqueTechoEstado
 	{
 		public int Indice;
+		public int IndiceLocal;
+		public Vector3 ChunkOrigin;
+		public MultiMesh MmTanque;
 		public int EdificioId = -1;
 		public Vector3 BasePos;
 		public Vector3 Pos;
@@ -140,6 +162,9 @@ public partial class AmbientacionMaracay : Node3D
 	private sealed class CasetaTechoEstado
 	{
 		public int Indice;
+		public int IndiceLocal;
+		public Vector3 ChunkOrigin;
+		public MultiMesh MmCaseta;
 		public int EdificioId = -1;
 		public Vector3 BasePos;
 		public Vector3 Pos;
@@ -259,14 +284,11 @@ public partial class AmbientacionMaracay : Node3D
 	private ShaderMaterial _matCopaPalma;
 	private float _ultimoVientoFollaje = -1.0f;
 
-	private const int CableSegs = 4;
+	private const int CableSegs = 5;
 	private const int CableLineas = 3;
+	private const float ChunkPostesSize = 96.0f;
 	private const float AnguloCaidaPosteMax = 1.5446f; // ~88.5° (tendido sobre la calle)
-	private ArrayMesh _meshCables;
-	private MeshInstance3D _nodoCables;
-	private Vector3[] _cableVerts;
-	private int[] _cableIndices;
-	private bool _cablesSucios = false;
+	private readonly List<CablesChunk> _chunksCables = new();
 
 	private StandardMaterial3D _matSemRojoOn, _matSemRojoOff;
 	private StandardMaterial3D _matSemAmbarOn, _matSemAmbarOff;
@@ -275,14 +297,8 @@ public partial class AmbientacionMaracay : Node3D
 
 	private MultiMesh _mmCarrosCuerpos;
 	private MultiMesh _mmCarrosCabinas;
-	private MultiMesh _mmPostesTubos;
-	private MultiMesh _mmPostesBrazos;
-	private MultiMesh _mmPostesHalos;
-	private MultiMesh _mmPostesConos;
-	private MultiMesh _mmTanquesTecho;
-	private MultiMesh _mmCasetasTecho;
-	private MultiMeshInstance3D _nodoPostesHalos;
-	private MultiMeshInstance3D _nodoPostesConos;
+	private readonly List<MultiMeshInstance3D> _nodosPostesHalos = new();
+	private readonly List<MultiMeshInstance3D> _nodosPostesConos = new();
 	private StandardMaterial3D _matLampPoste;
 	private OmniLight3D[] _poolLucesPostes;
 	private bool _lucesPostesEncendidas = false;
@@ -911,8 +927,8 @@ public partial class AmbientacionMaracay : Node3D
 	{
 		if (t.Retirado) return;
 		t.Retirado = true;
-		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), t.Pos);
-		_mmTanquesTecho?.SetInstanceTransform(t.Indice, oculto);
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), Vector3.Zero);
+		t.MmTanque?.SetInstanceTransform(t.IndiceLocal, oculto);
 		if (t.ColTanque != null && IsInstanceValid(t.ColTanque))
 		{
 			t.ColTanque.Disabled = true;
@@ -924,8 +940,8 @@ public partial class AmbientacionMaracay : Node3D
 	{
 		if (c.Destruida) return;
 		c.Destruida = true;
-		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), c.Pos);
-		_mmCasetasTecho?.SetInstanceTransform(c.Indice, oculto);
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), Vector3.Zero);
+		c.MmCaseta?.SetInstanceTransform(c.IndiceLocal, oculto);
 		if (c.ColCaseta != null && IsInstanceValid(c.ColCaseta))
 		{
 			c.ColCaseta.Disabled = true;
@@ -938,8 +954,8 @@ public partial class AmbientacionMaracay : Node3D
 	{
 		if (c.Destruida) return;
 		c.Destruida = true;
-		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), c.Pos);
-		_mmCasetasTecho?.SetInstanceTransform(c.Indice, oculto);
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), Vector3.Zero);
+		c.MmCaseta?.SetInstanceTransform(c.IndiceLocal, oculto);
 		if (c.ColCaseta != null && IsInstanceValid(c.ColCaseta))
 		{
 			c.ColCaseta.Disabled = true;
@@ -994,7 +1010,7 @@ public partial class AmbientacionMaracay : Node3D
 			{
 				t.BasePos = new Vector3(t.BasePos.X, reg.TopY, t.BasePos.Z);
 				t.Pos = new Vector3(t.BasePos.X, reg.TopY + 0.68f * t.Escala, t.BasePos.Z);
-				_mmTanquesTecho?.SetInstanceTransform(t.Indice, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos));
+				t.MmTanque?.SetInstanceTransform(t.IndiceLocal, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos - t.ChunkOrigin));
 				if (t.ColTanque != null && IsInstanceValid(t.ColTanque)) t.ColTanque.Position = t.Pos;
 			}
 
@@ -1052,7 +1068,7 @@ public partial class AmbientacionMaracay : Node3D
 			{
 				t.BasePos = new Vector3(nuevo.Value.X, reg.TopY, nuevo.Value.Y);
 				t.Pos = new Vector3(nuevo.Value.X, reg.TopY + 0.68f * t.Escala, nuevo.Value.Y);
-				_mmTanquesTecho?.SetInstanceTransform(t.Indice, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos));
+				t.MmTanque?.SetInstanceTransform(t.IndiceLocal, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos - t.ChunkOrigin));
 				if (t.ColTanque != null && IsInstanceValid(t.ColTanque))
 				{
 					t.ColTanque.Position = t.Pos;
@@ -1105,7 +1121,7 @@ public partial class AmbientacionMaracay : Node3D
 				{
 					t.BasePos = new Vector3(t.BasePos.X, mejorEd.TopY, t.BasePos.Z);
 					t.Pos = new Vector3(t.BasePos.X, mejorEd.TopY + 0.68f * t.Escala, t.BasePos.Z);
-					_mmTanquesTecho?.SetInstanceTransform(t.Indice, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos));
+					t.MmTanque?.SetInstanceTransform(t.IndiceLocal, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos - t.ChunkOrigin));
 					if (t.ColTanque != null && IsInstanceValid(t.ColTanque)) t.ColTanque.Position = t.Pos;
 				}
 				tanquesVinculados++;
@@ -1476,10 +1492,10 @@ public partial class AmbientacionMaracay : Node3D
 		float yawEje = p.Yaw + (float)GD.RandRange(-0.45, 0.45);
 		p.EjeCaida = (Basis.FromEuler(new Vector3(0.0f, yawEje, 0.0f)) * Vector3.Right).Normalized();
 
-		// Apagar el halo y cono de luz del alumbrado al cortarse la corriente (escala 0 en su misma posición sin deformar AABB)
-		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), p.Pos);
-		_mmPostesHalos?.SetInstanceTransform(p.Indice, oculto);
-		_mmPostesConos?.SetInstanceTransform(p.Indice, oculto);
+		// Apagar el halo y cono de luz del alumbrado al cortarse la corriente (escala 0 en origen local sin deformar AABB)
+		Transform3D oculto = new Transform3D(Basis.Identity.Scaled(Vector3.Zero), Vector3.Zero);
+		p.MmHalo?.SetInstanceTransform(p.IndiceLocal, oculto);
+		p.MmCono?.SetInstanceTransform(p.IndiceLocal, oculto);
 
 		if (p.ColPoste != null && IsInstanceValid(p.ColPoste))
 		{
@@ -1495,11 +1511,10 @@ public partial class AmbientacionMaracay : Node3D
 		{
 			foreach (int idxTramo in p.TramosConectados)
 				RecalcularTramoCable(_tramosCable[idxTramo]);
-			_cablesSucios = true;
-			RefrescarMallaCables();
+			RefrescarMallasCablesSucias();
 
 			// Chispazo eléctrico azul-blanco al fracturarse la línea aérea
-			Vector3 tope = p.Pos + Vector3.Up * 6.45f;
+			Vector3 tope = p.Pos + Vector3.Up * 6.55f;
 			gestor?.CrearPuffVfx(tope, Vector3.Up * 1.4f, 0.25f, 1.35f, 0.34f, new Color(0.58f, 0.88f, 1.0f, 0.96f), true);
 			gestor?.CrearPuffVfx(tope + Vector3.Down * 0.4f, new Vector3((float)GD.RandRange(-1.8, 1.8), 0.6f, (float)GD.RandRange(-1.8, 1.8)), 0.18f, 0.95f, 0.28f, new Color(1.0f, 0.92f, 0.55f, 0.95f), true);
 		}
@@ -1513,9 +1528,10 @@ public partial class AmbientacionMaracay : Node3D
 		Basis rotYaw = Basis.FromEuler(new Vector3(0.0f, p.Yaw, 0.0f));
 		Basis rotActual = p.Derribado ? (new Basis(p.EjeCaida, p.AnguloCaida) * rotYaw) : rotYaw;
 		Vector3 pivot = p.Pos + new Vector3(0.0f, 0.12f * t, 0.0f);
+		Vector3 localPivot = pivot - p.ChunkOrigin;
 
-		_mmPostesTubos?.SetInstanceTransform(p.Indice, new Transform3D(rotActual, pivot + rotActual * new Vector3(0.0f, 3.65f, 0.0f)));
-		_mmPostesBrazos?.SetInstanceTransform(p.Indice, new Transform3D(rotActual, pivot + rotActual * new Vector3(0.0f, 7.25f, -0.75f)));
+		p.MmTubo?.SetInstanceTransform(p.IndiceLocal, new Transform3D(rotActual, localPivot));
+		p.MmBrazo?.SetInstanceTransform(p.IndiceLocal, new Transform3D(rotActual, localPivot + rotActual * new Vector3(0.0f, 7.25f, -0.75f)));
 		// Cuando el poste ya cayó y reposa en el suelo, alinear y reactivar su colisionador para que sea 100% sólido (no atravesable)
 		if (p.Derribado && !p.Cayendo && p.ColPoste != null && IsInstanceValid(p.ColPoste))
 		{
@@ -1528,6 +1544,7 @@ public partial class AmbientacionMaracay : Node3D
 	private void ActualizarPostesCayendo(float dt)
 	{
 		if (_postesCayendo.Count == 0) return;
+		bool hayCablesSucios = false;
 
 		for (int i = _postesCayendo.Count - 1; i >= 0; i--)
 		{
@@ -1550,7 +1567,7 @@ public partial class AmbientacionMaracay : Node3D
 					p.Rebotado = true;
 					p.VelocidadCaida = -p.VelocidadCaida * 0.20f;
 					// Golpe contra el asfalto: polvo y último chispazo si llevaba cables
-					Vector3 posTope = ObtenerPuntoAnclajePoste(p, 6.72f, Vector3.Zero, 1.0f);
+					Vector3 posTope = ObtenerPuntoAnclajePoste(p, 6.66f, 0.0f, 1.0f);
 					_gestorPendiente?.CrearPuffVfx(posTope, Vector3.Up * 1.1f, 0.35f, 1.55f, 0.48f, new Color(0.55f, 0.53f, 0.49f, 0.65f), false);
 					if (p.TramosConectados != null && p.TramosConectados.Count > 0)
 						_gestorPendiente?.CrearPuffVfx(posTope, Vector3.Up * 1.5f, 0.20f, 1.15f, 0.26f, new Color(0.62f, 0.90f, 1.0f, 0.95f), true);
@@ -1568,23 +1585,24 @@ public partial class AmbientacionMaracay : Node3D
 			{
 				foreach (int idxTramo in p.TramosConectados)
 					RecalcularTramoCable(_tramosCable[idxTramo]);
-				_cablesSucios = true;
+				hayCablesSucios = true;
 			}
 		}
 
-		if (_cablesSucios)
-			RefrescarMallaCables();
+		if (hayCablesSucios)
+			RefrescarMallasCablesSucias();
 	}
 
-	private Vector3 ObtenerPuntoAnclajePoste(PosteEstado p, float hLinea, Vector3 latVec, float tCaida)
+	private static Vector3 ObtenerPuntoAnclajePoste(PosteEstado p, float hLinea, float zLocalCruceta, float tCaida)
 	{
-		if (!p.Derribado)
-			return p.Pos + Vector3.Up * hLinea + latVec;
-
 		Basis rotYaw = Basis.FromEuler(new Vector3(0.0f, p.Yaw, 0.0f));
+		Vector3 localAnclaje = new Vector3(0.0f, hLinea, zLocalCruceta);
+		if (!p.Derribado)
+			return p.Pos + rotYaw * localAnclaje;
+
 		Basis rotActual = new Basis(p.EjeCaida, p.AnguloCaida) * rotYaw;
 		Vector3 pivot = p.Pos + new Vector3(0.0f, 0.12f * tCaida, 0.0f);
-		Vector3 pt = pivot + rotActual * new Vector3(0.0f, hLinea, 0.0f) + latVec * (1.0f - 0.35f * tCaida);
+		Vector3 pt = pivot + rotActual * localAnclaje;
 		float minY = p.Pos.Y + 0.09f;
 		if (pt.Y < minY) pt.Y = minY;
 		return pt;
@@ -1592,7 +1610,7 @@ public partial class AmbientacionMaracay : Node3D
 
 	private void RecalcularTramoCable(TramoCableEstado tramo)
 	{
-		if (_cableVerts == null || tramo == null) return;
+		if (tramo == null || tramo.Chunk == null || tramo.Chunk.Verts == null) return;
 
 		PosteEstado pAState = _postes[tramo.PosteA];
 		PosteEstado pBState = _postes[tramo.PosteB];
@@ -1603,18 +1621,21 @@ public partial class AmbientacionMaracay : Node3D
 		float fallMax = Mathf.Max(tA, tB);
 		float fallMin = Mathf.Min(tA, tB);
 
-		const float halfW = 0.026f;
+		// Cinta ligeramente más gruesa en móvil para eliminar aliasing sub-píxel (cero segmentos "cortados" flotando)
+		float halfW = _esMovil ? 0.038f : 0.030f;
 		const int vertsPorCinta = (CableSegs + 1) * 2;
 		const int vertsPorLinea = vertsPorCinta * 2;
+		Vector3 chunkOrigin = tramo.Chunk.ChunkOrigin;
+		Vector3[] verts = tramo.Chunk.Verts;
 
 		for (int linea = 0; linea < CableLineas; linea++)
 		{
-			float hLinea = 6.72f - linea * 0.42f;
-			float latOff = (linea - 1) * 0.22f;
-			Vector3 latVec = tramo.SideDir * latOff;
+			// Anclaje exacto en los 3 aisladores sobre la cruceta del poste (central ligeramente elevado)
+			float hLinea = linea == 1 ? 6.68f : 6.62f;
+			float latOff = (linea - 1) * 0.26f;
 
-			Vector3 ptA = ObtenerPuntoAnclajePoste(pAState, hLinea, latVec, tA);
-			Vector3 ptB = ObtenerPuntoAnclajePoste(pBState, hLinea, latVec, tB);
+			Vector3 ptA = ObtenerPuntoAnclajePoste(pAState, hLinea, latOff * tramo.SignCrucetaA, tA);
+			Vector3 ptB = ObtenerPuntoAnclajePoste(pBState, hLinea, latOff * tramo.SignCrucetaB, tB);
 
 			// Si solo un poste cayó hacia afuera, evitar estiramiento irreal: el cable se zafa del aislador y cae en la calle
 			if (aCaido && !bCaido)
@@ -1667,29 +1688,34 @@ public partial class AmbientacionMaracay : Node3D
 					}
 				}
 
+				Vector3 ptLoc = pt - chunkOrigin;
 				int vh = baseH + s * 2;
-				_cableVerts[vh] = pt - tramo.SideDir * halfW;
-				_cableVerts[vh + 1] = pt + tramo.SideDir * halfW;
+				verts[vh] = ptLoc - tramo.SideDir * halfW;
+				verts[vh + 1] = ptLoc + tramo.SideDir * halfW;
 
 				int vv = baseV + s * 2;
-				_cableVerts[vv] = pt - Vector3.Up * halfW;
-				_cableVerts[vv + 1] = pt + Vector3.Up * halfW;
+				verts[vv] = ptLoc - Vector3.Up * halfW;
+				verts[vv + 1] = ptLoc + Vector3.Up * halfW;
 			}
 		}
+
+		tramo.Chunk.Sucio = true;
 	}
 
-	private void RefrescarMallaCables()
+	private void RefrescarMallasCablesSucias()
 	{
-		if (_meshCables == null || _cableVerts == null || _cableIndices == null || _cableIndices.Length < 3) return;
-		_cablesSucios = false;
-
-		var arrays = new Godot.Collections.Array();
-		arrays.Resize((int)Mesh.ArrayType.Max);
-		arrays[(int)Mesh.ArrayType.Vertex] = _cableVerts;
-		arrays[(int)Mesh.ArrayType.Index] = _cableIndices;
-
-		_meshCables.ClearSurfaces();
-		_meshCables.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+		for (int i = 0; i < _chunksCables.Count; i++)
+		{
+			var ch = _chunksCables[i];
+			if (!ch.Sucio || ch.Mesh == null || ch.Verts == null || ch.Indices == null || ch.Indices.Length < 3) continue;
+			ch.Sucio = false;
+			var arrays = new Godot.Collections.Array();
+			arrays.Resize((int)Mesh.ArrayType.Max);
+			arrays[(int)Mesh.ArrayType.Vertex] = ch.Verts;
+			arrays[(int)Mesh.ArrayType.Index] = ch.Indices;
+			ch.Mesh.ClearSurfaces();
+			ch.Mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+		}
 	}
 
 	private void DerribarSemaforo(SemaforoEstado s, GestorDestruccion gestor)
@@ -3089,7 +3115,7 @@ public partial class AmbientacionMaracay : Node3D
 		ArrayMesh meshCopaPalma = CrearMallaCopaPalmera(usarLigeroArbol);
 		bool esGpuIntegrada = usarLigeroArbol;
 		var sombraObj = esGpuIntegrada ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On;
-		float visArboles = _esMovil ? 108.0f : (esGpuIntegrada ? 115.0f : 0.0f);
+		float visArboles = _esMovil ? 88.0f : (esGpuIntegrada ? 115.0f : 0.0f);
 
 		// 1. Árboles frondosos en chunks de 140x140m (corrige culling por centro en origen y optimiza Android/FETRARAGUA)
 		foreach (var kv in chunksFrondosos)
@@ -3744,26 +3770,90 @@ public partial class AmbientacionMaracay : Node3D
 		return st.Commit();
 	}
 
+	private static ArrayMesh CrearMallaPosteCompleto()
+	{
+		var st = new SurfaceTool();
+		st.Begin(Mesh.PrimitiveType.Triangles);
+
+		// 1. Fuste tubular cónico hundido -0.45m bajo la base (jamás flota en pendientes/aceras) hasta 7.35m
+		const int lados = 6;
+		const float yBot = -0.45f;
+		const float yTop = 7.35f;
+		const float rBot = 0.115f;
+		const float rTop = 0.068f;
+		for (int i = 0; i < lados; i++)
+		{
+			float a0 = i * (Mathf.Tau / lados);
+			float a1 = (i + 1) * (Mathf.Tau / lados);
+			Vector3 n0 = new Vector3(Mathf.Cos(a0), 0.0f, Mathf.Sin(a0));
+			Vector3 n1 = new Vector3(Mathf.Cos(a1), 0.0f, Mathf.Sin(a1));
+			Vector3 b0 = new Vector3(n0.X * rBot, yBot, n0.Z * rBot);
+			Vector3 b1 = new Vector3(n1.X * rBot, yBot, n1.Z * rBot);
+			Vector3 t0 = new Vector3(n0.X * rTop, yTop, n0.Z * rTop);
+			Vector3 t1 = new Vector3(n1.X * rTop, yTop, n1.Z * rTop);
+			st.SetNormal(n0); st.AddVertex(b0);
+			st.SetNormal(n1); st.AddVertex(b1);
+			st.SetNormal(n1); st.AddVertex(t1);
+			st.SetNormal(n0); st.AddVertex(b0);
+			st.SetNormal(n1); st.AddVertex(t1);
+			st.SetNormal(n0); st.AddVertex(t0);
+		}
+
+		// Helper para emitir cajas de la cruceta metálica y sus 3 aisladores
+		void EmitirCaja(Vector3 c, Vector3 half)
+		{
+			Vector3[] v =
+			{
+				c + new Vector3(-half.X, -half.Y,  half.Z),
+				c + new Vector3( half.X, -half.Y,  half.Z),
+				c + new Vector3( half.X,  half.Y,  half.Z),
+				c + new Vector3(-half.X,  half.Y,  half.Z),
+				c + new Vector3(-half.X, -half.Y, -half.Z),
+				c + new Vector3( half.X, -half.Y, -half.Z),
+				c + new Vector3( half.X,  half.Y, -half.Z),
+				c + new Vector3(-half.X,  half.Y, -half.Z),
+			};
+			(int a, int b, int cI, int d, Vector3 n)[] caras =
+			{
+				(0,1,2,3, Vector3.Back),
+				(5,4,7,6, Vector3.Forward),
+				(4,0,3,7, Vector3.Left),
+				(1,5,6,2, Vector3.Right),
+				(3,2,6,7, Vector3.Up),
+				(4,5,1,0, Vector3.Down),
+			};
+			foreach (var f in caras)
+			{
+				st.SetNormal(f.n); st.AddVertex(v[f.a]);
+				st.SetNormal(f.n); st.AddVertex(v[f.b]);
+				st.SetNormal(f.n); st.AddVertex(v[f.cI]);
+				st.SetNormal(f.n); st.AddVertex(v[f.a]);
+				st.SetNormal(f.n); st.AddVertex(v[f.cI]);
+				st.SetNormal(f.n); st.AddVertex(v[f.d]);
+			}
+		}
+
+		// 2. Cruceta horizontal transversal (eje Z local = perpendicular a la calle) a Y = 6.50m
+		EmitirCaja(new Vector3(0.0f, 6.50f, 0.0f), new Vector3(0.048f, 0.048f, 0.36f));
+		// 3. Tres aisladores físicos sobre la cruceta donde aterrizan los 3 cables (-0.26, 0, +0.26)
+		EmitirCaja(new Vector3(0.0f, 6.59f, -0.26f), new Vector3(0.032f, 0.048f, 0.032f));
+		EmitirCaja(new Vector3(0.0f, 6.62f,  0.00f), new Vector3(0.034f, 0.072f, 0.034f));
+		EmitirCaja(new Vector3(0.0f, 6.59f,  0.26f), new Vector3(0.032f, 0.048f, 0.032f));
+
+		return st.Commit();
+	}
+
 	private void ConstruirPostes(List<float[]> datos)
 	{
 		int count = datos.Count;
 		TotalPostes = count;
 		_postes.Clear();
+		_nodosPostesHalos.Clear();
+		_nodosPostesConos.Clear();
 
-		_mmPostesTubos = new MultiMesh
-		{
-			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-			Mesh = new CylinderMesh { TopRadius = 0.065f, BottomRadius = 0.11f, Height = 7.4f, RadialSegments = 6, Rings = 1 },
-			InstanceCount = count
-		};
+		var meshPosteCompleto = CrearMallaPosteCompleto();
 		var matAcero = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.58f, 0.60f), Roughness = 0.55f, Metallic = 0.45f };
-
-		_mmPostesBrazos = new MultiMesh
-		{
-			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-			Mesh = new BoxMesh { Size = new Vector3(0.22f, 0.12f, 1.65f) },
-			InstanceCount = count
-		};
+		var meshBrazo = new BoxMesh { Size = new Vector3(0.22f, 0.12f, 1.65f) };
 		_matLampPoste = new StandardMaterial3D
 		{
 			AlbedoColor = new Color(0.84f, 0.86f, 0.88f),
@@ -3774,14 +3864,9 @@ public partial class AmbientacionMaracay : Node3D
 			EmissionEnergyMultiplier = 4.6f
 		};
 
-		// Halos cálidos suaves en el suelo bajo cada poste (shader radial rápido sin pow() en móvil)
+		// Halos cálidos suaves en el suelo bajo cada poste
 		float haloSz = _esMovil ? 9.2f : 12.0f;
-		_mmPostesHalos = new MultiMesh
-		{
-			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-			Mesh = new PlaneMesh { Size = new Vector2(haloSz, haloSz), SubdivideWidth = 1, SubdivideDepth = 1 },
-			InstanceCount = count
-		};
+		var meshHalo = new PlaneMesh { Size = new Vector2(haloSz, haloSz), SubdivideWidth = 1, SubdivideDepth = 1 };
 		var shHalo = new Shader
 		{
 			Code = @"shader_type spatial;
@@ -3798,21 +3883,15 @@ void fragment() {
 		};
 		var matHalo = new ShaderMaterial { Shader = shHalo };
 
-		// Conos volumétricos suaves desde cada bombillo hacia el asfalto (1 draw call, 0 pases de luz en móvil)
-		_mmPostesConos = new MultiMesh
+		var meshCono = new CylinderMesh
 		{
-			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-			Mesh = new CylinderMesh
-			{
-				TopRadius = 0.32f,
-				BottomRadius = 3.90f,
-				Height = 6.90f,
-				RadialSegments = 8,
-				Rings = 1,
-				CapTop = false,
-				CapBottom = false
-			},
-			InstanceCount = count
+			TopRadius = 0.32f,
+			BottomRadius = 3.90f,
+			Height = 6.90f,
+			RadialSegments = 8,
+			Rings = 1,
+			CapTop = false,
+			CapBottom = false
 		};
 		var shCono = new Shader
 		{
@@ -3834,71 +3913,144 @@ void fragment() {
 		};
 		var matCono = new ShaderMaterial { Shader = shCono };
 
-		var colPostes = new StaticBody3D { Name = "ColisionPostes" };
-		colPostes.SetMeta("is_postes_ambient", true);
-		var shapePoste = new CylinderShape3D { Radius = 0.34f, Height = 7.4f };
-
+		// 1. Pre-construir todos los PosteEstado con altura corregida al terreno real (0 postes flotando!) y agrupar en chunks espaciales de 96m
+		var chunks = new Dictionary<Vector2I, List<PosteEstado>>();
+		int postesReasentados = 0;
 		for (int i = 0; i < count; i++)
 		{
 			var d = datos[i];
-			Vector3 pos = new Vector3(d[0], d[1], d[2]);
-			float yaw = d.Length > 3 ? d[3] : 0.0f;
-			Basis rot = Basis.FromEuler(new Vector3(0, yaw, 0));
-
-			_mmPostesTubos.SetInstanceTransform(i, new Transform3D(rot, pos + new Vector3(0, 3.65f, 0)));
-			Vector3 offsetBrazo = rot * new Vector3(0, 7.25f, -0.75f);
-			_mmPostesBrazos.SetInstanceTransform(i, new Transform3D(rot, pos + offsetBrazo));
-			Vector3 offsetHalo = rot * new Vector3(0, 0.36f, -1.55f);
-			_mmPostesHalos.SetInstanceTransform(i, new Transform3D(Basis.Identity, pos + offsetHalo));
-			Vector3 offsetCono = rot * new Vector3(0, 3.74f, -1.35f);
-			_mmPostesConos.SetInstanceTransform(i, new Transform3D(Basis.Identity, pos + offsetCono));
-
-			var colP = new CollisionShape3D
+			float px = d[0];
+			float py = d[1];
+			float pz = d[2];
+			if (_mundoRef != null)
 			{
-				Shape = shapePoste,
-				Position = pos + new Vector3(0, 3.65f, 0)
-			};
-			colPostes.AddChild(colP);
+				float ySuelo = _mundoRef.ObtenerAlturaSuelo(px, pz);
+				if (py - ySuelo > 0.45f)
+				{
+					py = ySuelo;
+					postesReasentados++;
+				}
+				else if (py > ySuelo + 0.14f)
+				{
+					py = ySuelo + 0.14f;
+					postesReasentados++;
+				}
+			}
+			Vector3 pos = new Vector3(px, py, pz);
+			float yaw = d.Length > 3 ? d[3] : 0.0f;
 
-			_postes.Add(new PosteEstado
+			var estado = new PosteEstado
 			{
 				Indice = i,
 				Pos = pos,
 				Yaw = yaw,
-				Hp = 48.0f,
-				ColPoste = colP
-			});
+				Hp = 48.0f
+			};
+			_postes.Add(estado);
+
+			Vector2I cKey = new Vector2I(Mathf.FloorToInt(pos.X / ChunkPostesSize), Mathf.FloorToInt(pos.Z / ChunkPostesSize));
+			if (!chunks.TryGetValue(cKey, out var lista))
+			{
+				lista = new List<PosteEstado>(12);
+				chunks[cKey] = lista;
+			}
+			lista.Add(estado);
 		}
 
-		bool esMovil = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		bool esMovil = _esMovil;
 		bool esIntPoste = esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
-		float visPostes = esMovil ? 110.0f : (esIntPoste ? 125.0f : 230.0f);
-		AddChild(new MultiMeshInstance3D { Name = "Postes_Tubos", Multimesh = _mmPostesTubos, MaterialOverride = matAcero, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPostes });
-		AddChild(new MultiMeshInstance3D { Name = "Postes_Luminarias", Multimesh = _mmPostesBrazos, MaterialOverride = _matLampPoste, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPostes });
-		_nodoPostesHalos = new MultiMeshInstance3D
-		{
-			Name = "Postes_HalosLuz",
-			Multimesh = _mmPostesHalos,
-			MaterialOverride = matHalo,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = visPostes,
-			Visible = false
-		};
-		AddChild(_nodoPostesHalos);
-		_nodoPostesConos = new MultiMeshInstance3D
-		{
-			Name = "Postes_ConosLuz",
-			Multimesh = _mmPostesConos,
-			MaterialOverride = matCono,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = visPostes,
-			Visible = false
-		};
-		AddChild(_nodoPostesConos);
-		AddChild(colPostes);
+		// Rango de visibilidad de postes siempre >= visCables + 173m para que NUNCA quede un cable visible sin sus 2 postes!
+		float visPostes = esMovil ? 285.0f : (esIntPoste ? 310.0f : 420.0f);
+		float visHalos = esMovil ? 95.0f : (esIntPoste ? 115.0f : 220.0f);
+		var shapePoste = new CylinderShape3D { Radius = 0.34f, Height = 7.4f };
 
-		// Pool dinámico de OmniLight3D reales solo en PC con GPU dedicada (4 postes más cercanos);
-		// en Android y GPUs integradas (ej. Intel HD 4600) usamos 0 OmniLight de poste (conos/halos + luminarias emisivas = alumbrado fluido)
+		foreach (var kv in chunks)
+		{
+			var lista = kv.Value;
+			if (lista.Count == 0) continue;
+
+			float sumX = 0.0f, sumY = 0.0f, sumZ = 0.0f;
+			for (int k = 0; k < lista.Count; k++)
+			{
+				sumX += lista[k].Pos.X;
+				sumY += lista[k].Pos.Y;
+				sumZ += lista[k].Pos.Z;
+			}
+			Vector3 chunkOrigin = new Vector3(sumX / lista.Count, sumY / lista.Count, sumZ / lista.Count);
+
+			var mmTubos = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = meshPosteCompleto, InstanceCount = lista.Count };
+			var mmBrazos = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = meshBrazo, InstanceCount = lista.Count };
+			var mmHalos = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = meshHalo, InstanceCount = lista.Count };
+			var mmConos = esIntPoste ? null : new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = meshCono, InstanceCount = lista.Count };
+
+			var colChunk = new StaticBody3D { Name = $"ColisionPostes_{kv.Key.X}_{kv.Key.Y}" };
+			colChunk.SetMeta("is_postes_ambient", true);
+
+			for (int k = 0; k < lista.Count; k++)
+			{
+				var p = lista[k];
+				p.IndiceLocal = k;
+				p.ChunkOrigin = chunkOrigin;
+				p.MmTubo = mmTubos;
+				p.MmBrazo = mmBrazos;
+				p.MmHalo = mmHalos;
+				p.MmCono = mmConos;
+
+				Basis rot = Basis.FromEuler(new Vector3(0.0f, p.Yaw, 0.0f));
+				Vector3 lp = p.Pos - chunkOrigin;
+				mmTubos.SetInstanceTransform(k, new Transform3D(rot, lp));
+				mmBrazos.SetInstanceTransform(k, new Transform3D(rot, lp + rot * new Vector3(0.0f, 7.25f, -0.75f)));
+				mmHalos.SetInstanceTransform(k, new Transform3D(Basis.Identity, lp + rot * new Vector3(0.0f, 0.36f, -1.55f)));
+				mmConos?.SetInstanceTransform(k, new Transform3D(Basis.Identity, lp + rot * new Vector3(0.0f, 3.74f, -1.35f)));
+
+				var colP = new CollisionShape3D
+				{
+					Shape = shapePoste,
+					Position = p.Pos + new Vector3(0.0f, 3.65f, 0.0f)
+				};
+				colChunk.AddChild(colP);
+				p.ColPoste = colP;
+			}
+
+			AddChild(new MultiMeshInstance3D { Name = $"Postes_Tubos_{kv.Key.X}_{kv.Key.Y}", Position = chunkOrigin, Multimesh = mmTubos, MaterialOverride = matAcero, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPostes });
+			AddChild(new MultiMeshInstance3D { Name = $"Postes_Luminarias_{kv.Key.X}_{kv.Key.Y}", Position = chunkOrigin, Multimesh = mmBrazos, MaterialOverride = _matLampPoste, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPostes });
+
+			var nodoHalo = new MultiMeshInstance3D
+			{
+				Name = $"Postes_Halos_{kv.Key.X}_{kv.Key.Y}",
+				Position = chunkOrigin,
+				Multimesh = mmHalos,
+				MaterialOverride = matHalo,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = visHalos,
+				Visible = false
+			};
+			AddChild(nodoHalo);
+			_nodosPostesHalos.Add(nodoHalo);
+
+			if (mmConos != null)
+			{
+				var nodoCono = new MultiMeshInstance3D
+				{
+					Name = $"Postes_Conos_{kv.Key.X}_{kv.Key.Y}",
+					Position = chunkOrigin,
+					Multimesh = mmConos,
+					MaterialOverride = matCono,
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+					VisibilityRangeEnd = visHalos,
+					Visible = false
+				};
+				AddChild(nodoCono);
+				_nodosPostesConos.Add(nodoCono);
+			}
+
+			AddChild(colChunk);
+		}
+
+		if (postesReasentados > 0)
+			TelemetriaLive.Info("POSTES", $"Postes chunked en {chunks.Count} bloques de {ChunkPostesSize:F0}m (reasentados al terreno={postesReasentados}).");
+
+		// Pool dinámico de OmniLight3D reales solo en PC con GPU dedicada (4 postes más cercanos)
 		int numLuces = (esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 0 : 4;
 		_poolLucesPostes = new OmniLight3D[numLuces];
 		for (int k = 0; k < _poolLucesPostes.Length; k++)
@@ -4001,9 +4153,12 @@ void fragment() {
 					mCan.AlbedoColor = encendidas ? new Color(1.0f, 0.97f, 0.88f) : new Color(0.76f, 0.78f, 0.80f);
 				}
 			}
-			if (_nodoPostesHalos != null) _nodoPostesHalos.Visible = encendidas;
-			// En móvil y GPUs integradas (Intel HD) omitir los 314 conos volumétricos aditivos (ahorra fuerte overdraw nocturno)
-			if (_nodoPostesConos != null) _nodoPostesConos.Visible = encendidas && !_esMovil && !GestorGraficosMaracay.EsGpuIntegradaActual;
+			for (int i = 0; i < _nodosPostesHalos.Count; i++)
+				if (_nodosPostesHalos[i] != null) _nodosPostesHalos[i].Visible = encendidas;
+			// En móvil y GPUs integradas (Intel HD) omitir conos volumétricos aditivos (ahorra fuerte overdraw nocturno)
+			bool mostrarConos = encendidas && !_esMovil && !GestorGraficosMaracay.EsGpuIntegradaActual;
+			for (int i = 0; i < _nodosPostesConos.Count; i++)
+				if (_nodosPostesConos[i] != null) _nodosPostesConos[i].Visible = mostrarConos;
 			if (!encendidas && _poolLucesPostes != null)
 			{
 				foreach (var l in _poolLucesPostes) if (l != null) l.Visible = false;
@@ -4229,19 +4384,13 @@ void fragment() {
 	}
 
 	/// <summary>
-	/// Tanques de agua venezolanos (azules y negros) sobre techos y platabandas — 1 draw call visual + colisión destructible + gravedad al colapsar.
+	/// Tanques de agua venezolanos (azules y negros) sobre techos y platabandas — chunked espacialmente para culling fiable + colisión destructible + gravedad al colapsar.
 	/// </summary>
 	private void ConstruirTanquesTecho(List<float[]> datos)
 	{
 		int count = datos.Count;
 		_tanquesTecho.Clear();
-		_mmTanquesTecho = new MultiMesh
-		{
-			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-			UseColors = true,
-			Mesh = new CylinderMesh { TopRadius = 0.56f, BottomRadius = 0.62f, Height = 1.38f, RadialSegments = _esMovil ? 6 : 8, Rings = 1 },
-			InstanceCount = count
-		};
+		var meshTanque = new CylinderMesh { TopRadius = 0.56f, BottomRadius = 0.62f, Height = 1.38f, RadialSegments = _esMovil ? 6 : 8, Rings = 1 };
 		var mat = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.45f, Metallic = 0.08f };
 		Color azul = new Color(0.11f, 0.46f, 0.84f);
 		Color negro = new Color(0.14f, 0.15f, 0.17f);
@@ -4249,6 +4398,8 @@ void fragment() {
 		var colBody = new StaticBody3D { Name = "ColisionTanquesTecho" };
 		colBody.SetMeta("is_tanques_techo_ambient", true);
 
+		const float chunkSz = 160.0f;
+		var chunks = new Dictionary<Vector2I, List<TanqueTechoEstado>>();
 		for (int i = 0; i < count; i++)
 		{
 			var d = datos[i];
@@ -4257,8 +4408,6 @@ void fragment() {
 			Color col = colTipo == 0 ? azul : negro;
 			Vector3 basePos = new Vector3(d[0], d[1], d[2]);
 			Vector3 pos = new Vector3(d[0], d[1] + 0.68f * sc, d[2]);
-			_mmTanquesTecho.SetInstanceTransform(i, new Transform3D(Basis.Identity.Scaled(Vector3.One * sc), pos));
-			_mmTanquesTecho.SetInstanceColor(i, col);
 
 			var colShape = new CollisionShape3D
 			{
@@ -4268,7 +4417,7 @@ void fragment() {
 			colBody.AddChild(colShape);
 
 			bool esAzul = colTipo == 0;
-			_tanquesTecho.Add(new TanqueTechoEstado
+			var t = new TanqueTechoEstado
 			{
 				Indice = i,
 				BasePos = basePos,
@@ -4280,31 +4429,52 @@ void fragment() {
 				TieneBotiquinOculto = esAzul && GD.Randf() < 0.28f,
 				Hp = 28.0f,
 				ColTanque = colShape
-			});
+			};
+			_tanquesTecho.Add(t);
+
+			Vector2I ck = new Vector2I(Mathf.FloorToInt(pos.X / chunkSz), Mathf.FloorToInt(pos.Z / chunkSz));
+			if (!chunks.TryGetValue(ck, out var lst)) { lst = new List<TanqueTechoEstado>(16); chunks[ck] = lst; }
+			lst.Add(t);
 		}
-		float visTanques = _esMovil ? 105.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 125.0f : 220.0f);
-		AddChild(new MultiMeshInstance3D { Name = "Techos_TanquesAgua", Multimesh = _mmTanquesTecho, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visTanques });
+
+		float visTanques = _esMovil ? 185.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 210.0f : 320.0f);
+		foreach (var kv in chunks)
+		{
+			var lst = kv.Value;
+			if (lst.Count == 0) continue;
+			float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+			for (int k = 0; k < lst.Count; k++) { sx += lst[k].Pos.X; sy += lst[k].Pos.Y; sz += lst[k].Pos.Z; }
+			Vector3 orig = new Vector3(sx / lst.Count, sy / lst.Count, sz / lst.Count);
+			var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = meshTanque, InstanceCount = lst.Count };
+			for (int k = 0; k < lst.Count; k++)
+			{
+				var t = lst[k];
+				t.IndiceLocal = k;
+				t.ChunkOrigin = orig;
+				t.MmTanque = mm;
+				mm.SetInstanceTransform(k, new Transform3D(Basis.Identity.Scaled(Vector3.One * t.Escala), t.Pos - orig));
+				mm.SetInstanceColor(k, t.Color);
+			}
+			AddChild(new MultiMeshInstance3D { Name = $"Techos_TanquesAgua_{kv.Key.X}_{kv.Key.Y}", Position = orig, Multimesh = mm, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visTanques });
+		}
 		AddChild(colBody);
 	}
 
 	/// <summary>
-	/// Casetas técnicas y cuartos de ascensor sobre azoteas de edificios de 3+ pisos — 1 draw call visual + colisión destructible + colapso.
+	/// Casetas técnicas y cuartos de ascensor sobre azoteas de edificios de 3+ pisos — chunked espacialmente + colisión destructible + colapso.
 	/// </summary>
 	private void ConstruirCasetasTecho(List<float[]> datos)
 	{
 		int count = datos.Count;
 		_casetasTecho.Clear();
-		_mmCasetasTecho = new MultiMesh
-		{
-			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-			Mesh = new BoxMesh { Size = Vector3.One },
-			InstanceCount = count
-		};
+		var meshCaseta = new BoxMesh { Size = Vector3.One };
 		var mat = new StandardMaterial3D { AlbedoColor = new Color(0.76f, 0.75f, 0.72f), Roughness = 0.90f };
 
 		var colBody = new StaticBody3D { Name = "ColisionCasetasTecho" };
 		colBody.SetMeta("is_casetas_techo_ambient", true);
 
+		const float chunkSz = 160.0f;
+		var chunks = new Dictionary<Vector2I, List<CasetaTechoEstado>>();
 		for (int i = 0; i < count; i++)
 		{
 			var d = datos[i];
@@ -4315,8 +4485,6 @@ void fragment() {
 			Vector3 basePos = new Vector3(d[0], d[1], d[2]);
 			Vector3 pos = new Vector3(d[0], d[1] + sy * 0.5f, d[2]);
 			Basis rot = Basis.FromEuler(new Vector3(0, yaw, 0));
-			Basis b = rot.Scaled(new Vector3(sx, sy, sz));
-			_mmCasetasTecho.SetInstanceTransform(i, new Transform3D(b, pos));
 
 			var colShape = new CollisionShape3D
 			{
@@ -4325,7 +4493,7 @@ void fragment() {
 			};
 			colBody.AddChild(colShape);
 
-			_casetasTecho.Add(new CasetaTechoEstado
+			var c = new CasetaTechoEstado
 			{
 				Indice = i,
 				BasePos = basePos,
@@ -4334,21 +4502,81 @@ void fragment() {
 				Yaw = yaw,
 				Hp = 55.0f,
 				ColCaseta = colShape
-			});
+			};
+			_casetasTecho.Add(c);
+
+			Vector2I ck = new Vector2I(Mathf.FloorToInt(pos.X / chunkSz), Mathf.FloorToInt(pos.Z / chunkSz));
+			if (!chunks.TryGetValue(ck, out var lst)) { lst = new List<CasetaTechoEstado>(8); chunks[ck] = lst; }
+			lst.Add(c);
 		}
-		float visCasetas = _esMovil ? 105.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 125.0f : 220.0f);
-		AddChild(new MultiMeshInstance3D { Name = "Techos_CasetasAscensor", Multimesh = _mmCasetasTecho, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visCasetas });
+
+		float visCasetas = _esMovil ? 185.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 210.0f : 320.0f);
+		foreach (var kv in chunks)
+		{
+			var lst = kv.Value;
+			if (lst.Count == 0) continue;
+			float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+			for (int k = 0; k < lst.Count; k++) { cx += lst[k].Pos.X; cy += lst[k].Pos.Y; cz += lst[k].Pos.Z; }
+			Vector3 orig = new Vector3(cx / lst.Count, cy / lst.Count, cz / lst.Count);
+			var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = meshCaseta, InstanceCount = lst.Count };
+			for (int k = 0; k < lst.Count; k++)
+			{
+				var c = lst[k];
+				c.IndiceLocal = k;
+				c.ChunkOrigin = orig;
+				c.MmCaseta = mm;
+				Basis rot = Basis.FromEuler(new Vector3(0.0f, c.Yaw, 0.0f));
+				mm.SetInstanceTransform(k, new Transform3D(rot.Scaled(c.Tam), c.Pos - orig));
+			}
+			AddChild(new MultiMeshInstance3D { Name = $"Techos_CasetasAscensor_{kv.Key.X}_{kv.Key.Y}", Position = orig, Multimesh = mm, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visCasetas });
+		}
 		AddChild(colBody);
 	}
 
+	private static bool Segmentos2DIntersectan(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+	{
+		static bool Ccw(Vector2 p, Vector2 q, Vector2 r) => (r.Y - p.Y) * (q.X - p.X) > (q.Y - p.Y) * (r.X - p.X);
+		return (Ccw(a, c, d) != Ccw(b, c, d)) && (Ccw(a, b, c) != Ccw(a, b, d));
+	}
+
+	private bool CableAtraviesaEdificio(Vector3 posA, Vector3 posB)
+	{
+		if (_mundoRef == null) return false;
+		Vector2 a2 = new Vector2(posA.X, posA.Z);
+		Vector2 b2 = new Vector2(posB.X, posB.Z);
+		Vector2 mid2 = (a2 + b2) * 0.5f;
+		float dist = a2.DistanceTo(b2);
+		float minCableY = Mathf.Min(posA.Y, posB.Y) + 5.65f;
+		float minX = Mathf.Min(a2.X, b2.X);
+		float maxX = Mathf.Max(a2.X, b2.X);
+		float minZ = Mathf.Min(a2.Y, b2.Y);
+		float maxZ = Mathf.Max(a2.Y, b2.Y);
+
+		foreach (var ed in _mundoRef.ObtenerEdificiosCercanosEnChunks(new Vector3(mid2.X, 0.0f, mid2.Y), dist * 0.52f + 12.0f))
+		{
+			if (ed.Clase == "muro_perimetral" || ed.Footprint == null || ed.Footprint.Length < 3) continue;
+			if (ed.TopY < minCableY) continue;
+			if (maxX < ed.MinX || minX > ed.MaxX || maxZ < ed.MinZ || minZ > ed.MaxZ) continue;
+			if (EdificioInterior.PuntoEnPoligono(mid2, ed.Footprint)) return true;
+			int n = ed.Footprint.Length;
+			for (int k = 0; k < n; k++)
+			{
+				if (Segmentos2DIntersectan(a2, b2, ed.Footprint[k], ed.Footprint[(k + 1) % n]))
+					return true;
+			}
+		}
+		return false;
+	}
+
 	/// <summary>
-	/// Tendido eléctrico aéreo conectado poste-a-poste (3 líneas en catenaria con doble cinta cruzada
-	/// combinadas en 1 solo ArrayMesh dinámico = 1 draw call). Al derribarse un poste, únicamente caen o bajan
-	/// los tramos conectados a ese poste sin afectar el resto de la cuadra.
+	/// Tendido eléctrico aéreo conectado poste-a-poste sobre crucetas reales con aisladores,
+	/// filtrado contra edificios/cruces diagonales irreales y chunked espacialmente para garantizar
+	/// que jamás aparezcan cables flotando sin postes ni cortados a mitad de cuadra.
 	/// </summary>
 	private void ConstruirTendidoElectrico(List<float[]> postes, List<int[]> cables)
 	{
 		_tramosCable.Clear();
+		_chunksCables.Clear();
 		foreach (var p in _postes)
 			p.TramosConectados = null;
 
@@ -4358,7 +4586,12 @@ void fragment() {
 		const int indicesPorCinta = CableSegs * 6;
 		const int indicesPorTramo = CableLineas * 2 * indicesPorCinta;
 
-		// 1. Filtrar tramos válidos y registrar adyacencia poste -> tramos
+		// 1. Filtrar tramos válidos, eliminar saltos diagonales irreales y cables que atraviesan edificios
+		var tramosPorChunk = new Dictionary<Vector2I, List<TramoCableEstado>>();
+		var edgesVistos = new HashSet<long>();
+		int filtradosEdificio = 0;
+		int filtradosGeometria = 0;
+
 		foreach (var edge in cables)
 		{
 			if (edge == null || edge.Length < 2) continue;
@@ -4366,15 +4599,36 @@ void fragment() {
 			int ib = edge[1];
 			if (ia < 0 || ib < 0 || ia >= _postes.Count || ib >= _postes.Count || ia == ib) continue;
 
-			Vector3 aBase = _postes[ia].Pos;
-			Vector3 bBase = _postes[ib].Pos;
+			long eKey = ia < ib ? (((long)ia << 32) | (uint)ib) : (((long)ib << 32) | (uint)ia);
+			if (!edgesVistos.Add(eKey)) continue;
+
+			PosteEstado pA = _postes[ia];
+			PosteEstado pB = _postes[ib];
+			Vector3 aBase = pA.Pos;
+			Vector3 bBase = pB.Pos;
 			Vector2 dXZ = new Vector2(bBase.X - aBase.X, bBase.Z - aBase.Z);
 			float dist = dXZ.Length();
-			if (dist < 6.0f || dist > 76.0f) continue;
+			if (dist < 5.5f || dist > 62.0f) { filtradosGeometria++; continue; }
 
-			Vector2 perpXZ = new Vector2(-dXZ.Y, dXZ.X) / dist;
+			Vector2 uXZ = dXZ / dist;
+			float armDot = Mathf.Sin(pA.Yaw) * Mathf.Sin(pB.Yaw) + Mathf.Cos(pA.Yaw) * Mathf.Cos(pB.Yaw);
+			float alignA = Mathf.Abs(uXZ.X * Mathf.Cos(pA.Yaw) - uXZ.Y * Mathf.Sin(pA.Yaw));
+			float alignB = Mathf.Abs(uXZ.X * Mathf.Cos(pB.Yaw) - uXZ.Y * Mathf.Sin(pB.Yaw));
+
+			// Rechazar cruces diagonales largos entre aceras opuestas o saltos de esquina desalineados
+			if (armDot < -0.5f && dist > 38.0f) { filtradosGeometria++; continue; }
+			if (dist > 34.0f && (alignA < 0.52f || alignB < 0.52f)) { filtradosGeometria++; continue; }
+			if (CableAtraviesaEdificio(aBase, bBase)) { filtradosEdificio++; continue; }
+
+			Vector2 perpXZ = new Vector2(-uXZ.Y, uXZ.X);
 			Vector3 sideDir = new Vector3(perpXZ.X, 0.0f, perpXZ.Y);
-			float sagNormal = Mathf.Clamp(dist * 0.015f, 0.30f, 0.65f);
+			float sagNormal = Mathf.Clamp(dist * 0.015f, 0.28f, 0.62f);
+
+			// Orientar el orden de los 3 hilos sobre cada cruceta para que los 3 cables corran paralelos sin cruzarse
+			Vector3 crossA = Basis.FromEuler(new Vector3(0.0f, pA.Yaw, 0.0f)) * Vector3.Back;
+			Vector3 crossB = Basis.FromEuler(new Vector3(0.0f, pB.Yaw, 0.0f)) * Vector3.Back;
+			float signA = crossA.Dot(sideDir) >= 0.0f ? 1.0f : -1.0f;
+			float signB = crossB.Dot(sideDir) >= 0.0f ? 1.0f : -1.0f;
 
 			int tramoIdx = _tramosCable.Count;
 			var tramo = new TramoCableEstado
@@ -4382,58 +4636,26 @@ void fragment() {
 				PosteA = ia,
 				PosteB = ib,
 				SideDir = sideDir,
+				SignCrucetaA = signA,
+				SignCrucetaB = signB,
 				Dist = dist,
-				SagNormal = sagNormal,
-				VertBase = tramoIdx * vertsPorTramo
+				SagNormal = sagNormal
 			};
 			_tramosCable.Add(tramo);
 
-			_postes[ia].TramosConectados ??= new List<int>(3);
-			_postes[ia].TramosConectados.Add(tramoIdx);
-			_postes[ib].TramosConectados ??= new List<int>(3);
-			_postes[ib].TramosConectados.Add(tramoIdx);
+			pA.TramosConectados ??= new List<int>(3);
+			pA.TramosConectados.Add(tramoIdx);
+			pB.TramosConectados ??= new List<int>(3);
+			pB.TramosConectados.Add(tramoIdx);
+
+			Vector3 mid = (aBase + bBase) * 0.5f;
+			Vector2I ck = new Vector2I(Mathf.FloorToInt(mid.X / ChunkPostesSize), Mathf.FloorToInt(mid.Z / ChunkPostesSize));
+			if (!tramosPorChunk.TryGetValue(ck, out var lst)) { lst = new List<TramoCableEstado>(12); tramosPorChunk[ck] = lst; }
+			lst.Add(tramo);
 		}
 
 		TotalCablesElectricos = _tramosCable.Count;
 		if (_tramosCable.Count == 0) return;
-
-		// 2. Reservar buffers de vértices e índices de tamaño fijo (1 solo ArrayMesh)
-		_cableVerts = new Vector3[_tramosCable.Count * vertsPorTramo];
-		_cableIndices = new int[_tramosCable.Count * indicesPorTramo];
-
-		int idxCursor = 0;
-		for (int ti = 0; ti < _tramosCable.Count; ti++)
-		{
-			var tramo = _tramosCable[ti];
-			RecalcularTramoCable(tramo);
-
-			for (int linea = 0; linea < CableLineas; linea++)
-			{
-				int baseH = tramo.VertBase + linea * vertsPorLinea;
-				int baseV = baseH + vertsPorCinta;
-
-				for (int cinta = 0; cinta < 2; cinta++)
-				{
-					int vBase = cinta == 0 ? baseH : baseV;
-					for (int s = 0; s < CableSegs; s++)
-					{
-						int v0 = vBase + s * 2;
-						int v1 = v0 + 1;
-						int v2 = v0 + 2;
-						int v3 = v0 + 3;
-						_cableIndices[idxCursor++] = v0;
-						_cableIndices[idxCursor++] = v2;
-						_cableIndices[idxCursor++] = v3;
-						_cableIndices[idxCursor++] = v0;
-						_cableIndices[idxCursor++] = v3;
-						_cableIndices[idxCursor++] = v1;
-					}
-				}
-			}
-		}
-
-		_meshCables = new ArrayMesh();
-		RefrescarMallaCables();
 
 		var matCable = new StandardMaterial3D
 		{
@@ -4442,14 +4664,79 @@ void fragment() {
 			CullMode = BaseMaterial3D.CullModeEnum.Disabled
 		};
 
-		_nodoCables = new MeshInstance3D
+		bool esInt = _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual;
+		// Siempre estrictamente menor que visPostes (margen >= 173m) -> imposible ver un cable sin sus 2 postes!
+		float visCables = _esMovil ? 112.0f : (esInt ? 135.0f : 230.0f);
+
+		foreach (var kv in tramosPorChunk)
 		{
-			Name = "TendidoElectrico_1DrawCall",
-			Mesh = _meshCables,
-			MaterialOverride = matCable,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-		};
-		AddChild(_nodoCables);
+			var lista = kv.Value;
+			if (lista.Count == 0) continue;
+
+			float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+			for (int i = 0; i < lista.Count; i++)
+			{
+				Vector3 mid = (_postes[lista[i].PosteA].Pos + _postes[lista[i].PosteB].Pos) * 0.5f;
+				sx += mid.X; sy += mid.Y + 6.4f; sz += mid.Z;
+			}
+			Vector3 chunkOrigin = new Vector3(sx / lista.Count, sy / lista.Count, sz / lista.Count);
+
+			var ch = new CablesChunk
+			{
+				ChunkOrigin = chunkOrigin,
+				Mesh = new ArrayMesh(),
+				Verts = new Vector3[lista.Count * vertsPorTramo],
+				Indices = new int[lista.Count * indicesPorTramo],
+				Sucio = true
+			};
+
+			int idxCursor = 0;
+			for (int ti = 0; ti < lista.Count; ti++)
+			{
+				var tramo = lista[ti];
+				tramo.Chunk = ch;
+				tramo.VertBase = ti * vertsPorTramo;
+				RecalcularTramoCable(tramo);
+
+				for (int linea = 0; linea < CableLineas; linea++)
+				{
+					int baseH = tramo.VertBase + linea * vertsPorLinea;
+					int baseV = baseH + vertsPorCinta;
+					for (int cinta = 0; cinta < 2; cinta++)
+					{
+						int vBase = cinta == 0 ? baseH : baseV;
+						for (int s = 0; s < CableSegs; s++)
+						{
+							int v0 = vBase + s * 2;
+							int v1 = v0 + 1;
+							int v2 = v0 + 2;
+							int v3 = v0 + 3;
+							ch.Indices[idxCursor++] = v0;
+							ch.Indices[idxCursor++] = v2;
+							ch.Indices[idxCursor++] = v3;
+							ch.Indices[idxCursor++] = v0;
+							ch.Indices[idxCursor++] = v3;
+							ch.Indices[idxCursor++] = v1;
+						}
+					}
+				}
+			}
+
+			ch.Nodo = new MeshInstance3D
+			{
+				Name = $"TendidoElectrico_{kv.Key.X}_{kv.Key.Y}",
+				Position = chunkOrigin,
+				Mesh = ch.Mesh,
+				MaterialOverride = matCable,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = visCables
+			};
+			AddChild(ch.Nodo);
+			_chunksCables.Add(ch);
+		}
+
+		RefrescarMallasCablesSucias();
+		TelemetriaLive.Info("POSTES", $"Tendido eléctrico: {_tramosCable.Count} tramos en {_chunksCables.Count} chunks (filtrados: edificios={filtradosEdificio}, geom={filtradosGeometria}).");
 	}
 
 	/// <summary>

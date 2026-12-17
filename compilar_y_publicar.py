@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import zipfile
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -15,6 +16,7 @@ BOOT_CS = os.path.join(PROJECT_DIR, "BootUpdater.cs")
 EXPORT_CFG = os.path.join(PROJECT_DIR, "export_presets.cfg")
 
 BUILD_DIR = os.path.join(PROJECT_DIR, "build")
+LIVE_LOG_FILE = os.path.join(BUILD_DIR, "compilacion_live.log")
 WIN_DIR = os.path.join(BUILD_DIR, "windows")
 AND_DIR = os.path.join(BUILD_DIR, "android")
 WEB_DIR = os.path.join(BUILD_DIR, "web")
@@ -79,11 +81,76 @@ def sync_version_in_sources(meta: dict):
         f.write(cfg)
 
 
+_live_log_fp = None
+
+
+class _LiveTee:
+    """Duplica stdout/stderr en tiempo real al archivo compilacion_live.log (unbuffered)."""
+    def __init__(self, orig_stream, log_fp):
+        self._orig = orig_stream
+        self._log = log_fp
+
+    def write(self, data):
+        if not data:
+            return 0
+        try:
+            self._orig.write(data)
+            self._orig.flush()
+        except Exception:
+            pass
+        try:
+            self._log.write(data)
+            self._log.flush()
+        except Exception:
+            pass
+        return len(data)
+
+    def flush(self):
+        try:
+            self._orig.flush()
+        except Exception:
+            pass
+        try:
+            self._log.flush()
+        except Exception:
+            pass
+
+    def isatty(self):
+        return False
+
+
+def init_live_log():
+    global _live_log_fp
+    os.makedirs(BUILD_DIR, exist_ok=True)
+    _live_log_fp = open(LIVE_LOG_FILE, "w", encoding="utf-8", errors="replace", buffering=1)
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _live_log_fp.write(f"=====================================================================\n")
+    _live_log_fp.write(f"[LIVE] SECTOR 5 COMPILADOR — INICIO {now}\n")
+    _live_log_fp.write(f"=====================================================================\n")
+    _live_log_fp.flush()
+    sys.stdout = _LiveTee(sys.stdout, _live_log_fp)
+    sys.stderr = _LiveTee(sys.stderr, _live_log_fp)
+
+
 def run_cmd(cmd, cwd=PROJECT_DIR):
-    print(">>", " ".join(cmd), flush=True)
-    res = subprocess.run(cmd, cwd=cwd)
-    if res.returncode != 0:
-        raise RuntimeError(f"Comando falló con código {res.returncode}: {' '.join(cmd)}")
+    ts = datetime.datetime.now().strftime("%H:%M:%S")
+    print(f"[{ts}] >> {' '.join(cmd)}", flush=True)
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+    rc = proc.wait()
+    if rc != 0:
+        raise RuntimeError(f"Comando falló con código {rc}: {' '.join(cmd)}")
 
 
 def sha256_file(path: str) -> str:
@@ -397,6 +464,7 @@ def main():
     os.makedirs(WIN_DIR, exist_ok=True)
     os.makedirs(AND_DIR, exist_ok=True)
     os.makedirs(WEB_DIR, exist_ok=True)
+    init_live_log()
 
     meta = load_meta()
     if args.bump_bin:
@@ -495,13 +563,28 @@ def main():
         print("\n[ADB] Instalando y lanzando APK en dispositivo conectado...")
         dev_out = subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
         serials = [ln.split()[0] for ln in dev_out.splitlines()[1:] if "\tdevice" in ln]
+        if not serials:
+            # Auto-reconectar vía mDNS si el teléfono rotó puerto inalámbrico (evita 'device offline')
+            subprocess.run(["adb", "reconnect", "offline"], capture_output=True, text=True)
+            mdns = subprocess.run(["adb", "mdns", "services"], capture_output=True, text=True).stdout
+            for ln in mdns.splitlines():
+                if "_adb-tls-connect._tcp" in ln:
+                    ep = ln.split()[-1].strip()
+                    if ":" in ep:
+                        subprocess.run(["adb", "connect", ep], capture_output=True, text=True)
+            dev_out = subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
+            serials = [ln.split()[0] for ln in dev_out.splitlines()[1:] if "\tdevice" in ln]
         adb_pfx = ["adb", "-s", serials[0]] if serials else ["adb"]
         if serials:
             print(f"  [ADB] Dispositivo objetivo: {serials[0]}")
-        res = subprocess.run([*adb_pfx, "install", "-r", "-d", APK_FILE])
-        if res.returncode == 0:
-            subprocess.run([*adb_pfx, "shell", "am", "force-stop", "com.maracay.sector5destructible"])
-            subprocess.run([*adb_pfx, "shell", "monkey", "-p", "com.maracay.sector5destructible", "-c", "android.intent.category.LAUNCHER", "1"])
+        res_code = 0
+        try:
+            run_cmd([*adb_pfx, "install", "-r", "-d", APK_FILE])
+        except RuntimeError:
+            res_code = 1
+        if res_code == 0:
+            run_cmd([*adb_pfx, "shell", "am", "force-stop", "com.maracay.sector5destructible"])
+            run_cmd([*adb_pfx, "shell", "monkey", "-p", "com.maracay.sector5destructible", "-c", "android.intent.category.LAUNCHER", "1"])
 
     if args.deploy:
         print(f"\n[4/4] Publicando al VPS ({VPS_HOST}:{VPS_REMOTE_DIR})...")

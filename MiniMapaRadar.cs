@@ -61,6 +61,7 @@ public partial class MiniMapaRadar : Control
 
 	private double _redrawAccum = 0.0;
 	private int _minimapTickDiv = 0;
+	private ulong _ultimoToggleMs = 0;
 
 	private sealed class RippleInfo
 	{
@@ -117,6 +118,9 @@ public partial class MiniMapaRadar : Control
 
 	public void AlternarMapaGrande(Vector2? posToque = null)
 	{
+		ulong nowMs = Time.GetTicksMsec();
+		if (nowMs - _ultimoToggleMs < 180) return;
+		_ultimoToggleMs = nowMs;
 		if (posToque.HasValue)
 		{
 			SpawnRipple(posToque.Value);
@@ -149,7 +153,7 @@ public partial class MiniMapaRadar : Control
 	{
 		// En PC (incluyendo GPUs integradas) activamos contraste dinámico compartiendo un único ShaderMaterial;
 		// en móvil se omite por ancho de banda (ColOutlineSentinel ya da contraste).
-		var shMapaDinamico = _esMovil ? null : ResourceLoader.Load<Shader>("res://shaders/mapa_contraste_dinamico.gdshader");
+		var shMapaDinamico = (_esMovil || _esGpuIntegrada) ? null : ResourceLoader.Load<Shader>("res://shaders/mapa_contraste_dinamico.gdshader");
 		var matMapaDinamico = shMapaDinamico != null ? new ShaderMaterial { Shader = shMapaDinamico } : null;
 
 		// 1. Minimapa arriba a la derecha (Button plano sin fondo ni marco, tocable/clickeable)
@@ -325,7 +329,7 @@ public partial class MiniMapaRadar : Control
 
 	public override void _Input(InputEvent @event)
 	{
-		if (_minimapPanel == null || !_minimapPanel.IsVisibleInTree()) return;
+		if (_esMovil || _minimapPanel == null || !_minimapPanel.IsVisibleInTree()) return;
 		if (@event is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
 		{
 			if (_minimapPanel.GetGlobalRect().HasPoint(mb.Position) || PuntoEnBotonBinoculares(mb.Position))

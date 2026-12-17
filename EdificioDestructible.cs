@@ -1100,16 +1100,25 @@ public partial class EdificioDestructible : Node3D
 		}
 
 		float dt = (float)delta;
+		bool esMovilCol = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		int maxDespFrame = esMovilCol ? 4 : int.MaxValue;
+		int despEsteFrame = 0;
 		for (int i = _colaColapso.Count - 1; i >= 0; i--)
 		{
 			var item = _colaColapso[i];
 			item.TiempoRestante -= dt;
 			if (item.TiempoRestante <= 0.0f)
 			{
+				if (despEsteFrame >= maxDespFrame)
+				{
+					_colaColapso[i] = item;
+					continue;
+				}
 				_colaColapso.RemoveAt(i);
 				if (item.Pieza != null && IsInstanceValid(item.Pieza) && !item.Pieza.Destruida)
 				{
 					item.Pieza.DesprenderPorColapso(_gestor, item.Empuje);
+					despEsteFrame++;
 				}
 			}
 			else

@@ -273,6 +273,31 @@ public partial class ModoGeneralSatelite : Node3D
 		_gestor?.Audio?.ReproducirSateliteZoom(subir: false);
 	}
 
+	/// <summary>
+	/// Cierra la vista satelital de forma instantánea cuando el jugador muere (p. ej. bombardeo propio cercano)
+	/// para que el panel de caída y botón START / [ESPACIO] aparezcan de inmediato sin quedar trabado.
+	/// </summary>
+	public void DesactivarInmediatoPorMuerte()
+	{
+		if (_estado == EstadoSat.Inactivo) return;
+		_estado = EstadoSat.Inactivo;
+		_tTransicion = 0.0f;
+		_dedosSat.Clear();
+		_prevPinchSat = -1.0f;
+		if (_capaUi != null) _capaUi.Visible = false;
+		if (_camSatelite != null) _camSatelite.Current = false;
+		if (_camAnterior != null && IsInstanceValid(_camAnterior))
+		{
+			_camAnterior.Current = true;
+		}
+		else
+		{
+			var camJug = _jugador?.GetNodeOrNull<Camera3D>("Camera3D");
+			if (camJug != null && IsInstanceValid(camJug)) camJug.Current = true;
+		}
+		if (!_esMovil) Input.MouseMode = Input.MouseModeEnum.Visible;
+	}
+
 	private Transform3D CalcularTransformOrbital()
 	{
 		// Vista cenital ligeramente inclinada (-72° pitch) para leer altura real de edificios y azoteas
@@ -491,7 +516,8 @@ public partial class ModoGeneralSatelite : Node3D
 				_camSatelite.Current = false;
 				if (_camAnterior != null && IsInstanceValid(_camAnterior))
 					_camAnterior.Current = true;
-				if (!_esMovil) Input.MouseMode = Input.MouseModeEnum.Captured;
+				if (!_esMovil && (_jugador == null || !_jugador.EstaMuerto))
+					Input.MouseMode = Input.MouseModeEnum.Captured;
 				return;
 			}
 		}
@@ -705,6 +731,9 @@ public partial class ModoGeneralSatelite : Node3D
 			}
 		}
 
+		// Puntos cardinales en bordes (cámara orbital orientada estrictamente al Norte -Z) + rosa de los vientos táctica
+		DibujarBrujulaSatelite(font, vp, rHdr.End.Y, esc);
+
 		// Retícula orbital sobre el punto apuntado del suelo
 		if (_estado == EstadoSat.Activo && _tienePuntoApuntado && !_camSatelite.IsPositionBehind(_puntoApuntado))
 		{
@@ -719,6 +748,75 @@ public partial class ModoGeneralSatelite : Node3D
 			_hudSat.DrawLine(sp + new Vector2(gap, 0), sp + new Vector2(r + arm, 0), colAim, gRet);
 			_hudSat.DrawLine(sp + new Vector2(0, -r - arm), sp + new Vector2(0, -gap), colAim, gRet);
 			_hudSat.DrawLine(sp + new Vector2(0, gap), sp + new Vector2(0, r + arm), colAim, gRet);
+		}
+	}
+
+	private void DibujarBrujulaSatelite(Font font, Vector2 vp, float hdrBottomY, float esc)
+	{
+		int fsEdge = _esMovil ? 22 : Math.Max(11, Mathf.RoundToInt(17.0f * esc));
+		float pad = (_esMovil ? 10.0f : 7.0f) * esc;
+		Color bgEdge = new Color(0.02f, 0.09f, 0.18f, 0.78f);
+		Color brdCyan = new Color(0.32f, 0.88f, 1.0f, 0.80f);
+		Color colNorte = new Color(1.0f, 0.86f, 0.28f);
+		Color colCard = new Color(0.84f, 0.97f, 1.0f);
+
+		void DibujarBadgeEdge(string txt, Vector2 center, bool esNorte)
+		{
+			Vector2 sz = font.GetStringSize(txt, HorizontalAlignment.Left, -1, fsEdge);
+			float w = Mathf.Max(sz.X + pad * 2.0f, sz.Y + pad * 1.4f);
+			float h = sz.Y + pad * 1.1f;
+			Rect2 r = new Rect2(center.X - w * 0.5f, center.Y - h * 0.5f, w, h);
+			_hudSat.DrawRect(r, bgEdge, true);
+			_hudSat.DrawRect(r, esNorte ? colNorte : brdCyan, false, Mathf.Max(1.2f, 1.6f * esc));
+			Vector2 pTxt = new Vector2(center.X - sz.X * 0.5f, center.Y + sz.Y * 0.34f);
+			_hudSat.DrawString(font, pTxt + new Vector2(1.0f, 1.0f), txt, HorizontalAlignment.Left, -1, fsEdge, new Color(0, 0, 0, 0.85f));
+			_hudSat.DrawString(font, pTxt, txt, HorizontalAlignment.Left, -1, fsEdge, esNorte ? colNorte : colCard);
+		}
+
+		float yBotBarra = _esMovil ? (vp.Y - 132.0f) : (vp.Y - Mathf.Round(96.0f * esc));
+		DibujarBadgeEdge("N", new Vector2(vp.X * 0.5f, hdrBottomY + (_esMovil ? 26.0f : 20.0f * esc)), true);
+		DibujarBadgeEdge("S", new Vector2(vp.X * 0.5f, yBotBarra), false);
+		DibujarBadgeEdge("O", new Vector2(_esMovil ? 32.0f : 26.0f * esc, vp.Y * 0.5f), false);
+		DibujarBadgeEdge("E", new Vector2(vp.X - (_esMovil ? 32.0f : 26.0f * esc), vp.Y * 0.5f), false);
+
+		// Rosa de los vientos compacta en esquina superior derecha (N/NE/E/SE/S/SO/O/NO)
+		float rRosa = (_esMovil ? 42.0f : 34.0f) * esc;
+		Vector2 cRosa = new Vector2(vp.X - rRosa - (_esMovil ? 24.0f : 20.0f * esc), rRosa + (_esMovil ? 26.0f : 20.0f * esc));
+		_hudSat.DrawCircle(cRosa, rRosa + 4.0f * esc, new Color(0.02f, 0.08f, 0.16f, 0.74f));
+		_hudSat.DrawArc(cRosa, rRosa + 4.0f * esc, 0.0f, Mathf.Tau, 32, brdCyan, Mathf.Max(1.2f, 1.5f * esc));
+		_hudSat.DrawLine(cRosa + new Vector2(-rRosa * 0.55f, 0), cRosa + new Vector2(rRosa * 0.55f, 0), new Color(0.32f, 0.88f, 1.0f, 0.55f), 1.2f);
+		_hudSat.DrawLine(cRosa + new Vector2(0, -rRosa * 0.55f), cRosa + new Vector2(0, rRosa * 0.55f), new Color(0.32f, 0.88f, 1.0f, 0.55f), 1.2f);
+
+		// Flecha dorada apuntando al Norte
+		_hudSat.DrawColoredPolygon(new[]
+		{
+			cRosa + new Vector2(0, -rRosa * 0.62f),
+			cRosa + new Vector2(-5.5f * esc, 2.0f * esc),
+			cRosa + new Vector2(5.5f * esc, 2.0f * esc)
+		}, colNorte);
+		_hudSat.DrawColoredPolygon(new[]
+		{
+			cRosa + new Vector2(0, rRosa * 0.44f),
+			cRosa + new Vector2(-4.5f * esc, 2.0f * esc),
+			cRosa + new Vector2(4.5f * esc, 2.0f * esc)
+		}, new Color(0.40f, 0.72f, 0.90f, 0.82f));
+
+		int fsR = _esMovil ? 13 : Math.Max(8, Mathf.RoundToInt(11.0f * esc));
+		int fsSubR = _esMovil ? 10 : Math.Max(7, Mathf.RoundToInt(8.5f * esc));
+		(string lbl, float deg, bool ppal)[] dirs =
+		{
+			("N", 0f, true), ("NE", 45f, false), ("E", 90f, true), ("SE", 135f, false),
+			("S", 180f, true), ("SO", 225f, false), ("O", 270f, true), ("NO", 315f, false)
+		};
+		foreach (var d in dirs)
+		{
+			float rad = Mathf.DegToRad(d.deg);
+			float dist = d.ppal ? rRosa * 0.80f : rRosa * 0.84f;
+			Vector2 p = cRosa + new Vector2(Mathf.Sin(rad) * dist, -Mathf.Cos(rad) * dist);
+			int fSz = d.ppal ? fsR : fsSubR;
+			Vector2 sz = font.GetStringSize(d.lbl, HorizontalAlignment.Left, -1, fSz);
+			Color col = d.deg == 0f ? colNorte : (d.ppal ? colCard : new Color(0.55f, 0.88f, 0.98f, 0.80f));
+			_hudSat.DrawString(font, new Vector2(p.X - sz.X * 0.5f, p.Y + sz.Y * 0.32f), d.lbl, HorizontalAlignment.Left, -1, fSz, col);
 		}
 	}
 

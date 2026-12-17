@@ -70,6 +70,10 @@ public static class AvatarCatalog
 	public const string RutaLocoRunMed = "res://assets/animations/loco_run_med.res";
 	public const string RutaLocoRunFast = "res://assets/animations/loco_run_fast.res";
 	public const string RutaLocoJump = "res://assets/animations/loco_jump.res";
+	public const string RutaLocoClimb1m = "res://assets/animations/loco_climb_1m.res";
+	public const string RutaLocoFallLoop = "res://assets/animations/loco_fall_loop.res";
+	public const string RutaLocoLandSoft = "res://assets/animations/loco_land_soft.res";
+	public const string RutaLocoLandHeavy = "res://assets/animations/loco_land_heavy.res";
 	public const string RutaProneCrawl = "res://assets/animations/prone_crawl.res";
 	public const string RutaProneIdle = "res://assets/animations/prone_idle.res";
 	public const string RutaSitEnter = "res://assets/animations/sit_enter.res";
@@ -89,6 +93,15 @@ public static class AvatarCatalog
 	public const string RutaKfHitChest = "res://assets/animations/kf_hit_chest.res";
 	public const string RutaKfHitHead = "res://assets/animations/kf_hit_head.res";
 	public const string RutaKfKnockback = "res://assets/animations/kf_knockback.res";
+	public const string RutaKfKatanaIdle = "res://assets/animations/kf_katana_idle.res";
+	public const string RutaKfKatanaA = "res://assets/animations/kf_katana_a.res";
+	public const string RutaKfKatanaB = "res://assets/animations/kf_katana_b.res";
+	public const string RutaKfKatanaC = "res://assets/animations/kf_katana_c.res";
+	public const string RutaKfKatanaHeavy = "res://assets/animations/kf_katana_heavy.res";
+	public const string RutaKfKatanaDash = "res://assets/animations/kf_katana_dash.res";
+	public const string RutaKfKatanaBlock = "res://assets/animations/kf_katana_block.res";
+	public const string RutaKfKatanaDraw = "res://assets/animations/kf_katana_draw.res";
+	public const string RutaKfKatanaSheath = "res://assets/animations/kf_katana_sheath.res";
 	public const string RutaRifleM16 = "res://assets/models/weapons/m16a2_clean.glb";
 	public const string RutaDesertEagle = "res://assets/models/weapons/desert_eagle_clean.glb";
 	public const string RutaSmg = "res://assets/models/weapons/smg_clean.glb";
@@ -101,6 +114,8 @@ public static class AvatarCatalog
 	public const string RutaRevolver = "res://assets/models/weapons/revolver_clean.glb";
 	public const string RutaCuchillo = "res://assets/models/weapons/knife_clean.glb";
 	public const string RutaPalanca = "res://assets/models/weapons/crowbar_clean.glb";
+	public const string RutaKatana = "res://assets/models/weapons/katana_clean.glb";
+	public const string RutaKatanaVaina = "res://assets/models/weapons/katana_sheath_clean.glb";
 
 	private const string RutaPerfil = "user://player_profile.json";
 
@@ -238,6 +253,11 @@ public static class AvatarCatalog
 			("loco_run_med", RutaLocoRunMed, Animation.LoopModeEnum.Linear),
 			("loco_run_fast", RutaLocoRunFast, Animation.LoopModeEnum.Linear),
 			("loco_jump", RutaLocoJump, Animation.LoopModeEnum.None),
+			("loco_climb_1m", RutaLocoClimb1m, Animation.LoopModeEnum.None),
+			("loco_fall_loop", RutaLocoFallLoop, Animation.LoopModeEnum.Linear),
+			("loco_land_soft", RutaLocoLandSoft, Animation.LoopModeEnum.None),
+			("loco_land_heavy", RutaLocoLandHeavy, Animation.LoopModeEnum.None),
+			("loco_lay_to_idle", "res://assets/animations/loco_lay_to_idle.res", Animation.LoopModeEnum.None),
 			("prone_crawl", RutaProneCrawl, Animation.LoopModeEnum.Linear),
 			("prone_idle", RutaProneIdle, Animation.LoopModeEnum.Linear),
 		};
@@ -294,6 +314,78 @@ public static class AvatarCatalog
 			("kf_hit_chest", RutaKfHitChest, Animation.LoopModeEnum.None),
 			("kf_hit_head", RutaKfHitHead, Animation.LoopModeEnum.None),
 			("kf_knockback", RutaKfKnockback, Animation.LoopModeEnum.None),
+			("kf_katana_idle", RutaKfKatanaIdle, Animation.LoopModeEnum.Linear),
+			("kf_katana_a", RutaKfKatanaA, Animation.LoopModeEnum.None),
+			("kf_katana_b", RutaKfKatanaB, Animation.LoopModeEnum.None),
+			("kf_katana_c", RutaKfKatanaC, Animation.LoopModeEnum.None),
+			("kf_katana_heavy", RutaKfKatanaHeavy, Animation.LoopModeEnum.None),
+			("kf_katana_dash", RutaKfKatanaDash, Animation.LoopModeEnum.None),
+			("kf_katana_block", RutaKfKatanaBlock, Animation.LoopModeEnum.Linear),
+			("kf_katana_draw", RutaKfKatanaDraw, Animation.LoopModeEnum.None),
+			("kf_katana_sheath", RutaKfKatanaSheath, Animation.LoopModeEnum.None),
+			// Combate cuerpo a cuerpo y caídas adicionales (UAL2)
+			("kf_ninja_jump_start", "res://assets/animations/kf_ninja_jump_start.res", Animation.LoopModeEnum.None),
+			("kf_ninja_jump_loop", "res://assets/animations/kf_ninja_jump_loop.res", Animation.LoopModeEnum.Linear),
+			("kf_slide_start", "res://assets/animations/kf_slide_start.res", Animation.LoopModeEnum.None),
+			("kf_slide_exit", "res://assets/animations/kf_slide_exit.res", Animation.LoopModeEnum.None),
+			("kf_hook_rec", "res://assets/animations/kf_hook_rec.res", Animation.LoopModeEnum.None),
+			// Katana: desenfunde/enfunde alternativos y ataques/combos completos (Pro Sword + UAL1/UAL2)
+			("kf_katana_draw_2", "res://assets/animations/kf_katana_draw_2.res", Animation.LoopModeEnum.None),
+			("kf_katana_sheath_2", "res://assets/animations/kf_katana_sheath_2.res", Animation.LoopModeEnum.None),
+			("kat_ual_attack", "res://assets/animations/kat_ual_attack.res", Animation.LoopModeEnum.None),
+			("kat_ual_reg_combo", "res://assets/animations/kat_ual_reg_combo.res", Animation.LoopModeEnum.None),
+			("kat_reg_a_rec", "res://assets/animations/kat_reg_a_rec.res", Animation.LoopModeEnum.None),
+			("kat_reg_b_rec", "res://assets/animations/kat_reg_b_rec.res", Animation.LoopModeEnum.None),
+			("kat_slash_1", "res://assets/animations/kat_slash_1.res", Animation.LoopModeEnum.None),
+			("kat_slash_2", "res://assets/animations/kat_slash_2.res", Animation.LoopModeEnum.None),
+			("kat_slash_3", "res://assets/animations/kat_slash_3.res", Animation.LoopModeEnum.None),
+			("kat_slash_4", "res://assets/animations/kat_slash_4.res", Animation.LoopModeEnum.None),
+			("kat_slash_5", "res://assets/animations/kat_slash_5.res", Animation.LoopModeEnum.None),
+			("kat_attack_1", "res://assets/animations/kat_attack_1.res", Animation.LoopModeEnum.None),
+			("kat_attack_2", "res://assets/animations/kat_attack_2.res", Animation.LoopModeEnum.None),
+			("kat_attack_3", "res://assets/animations/kat_attack_3.res", Animation.LoopModeEnum.None),
+			("kat_attack_4", "res://assets/animations/kat_attack_4.res", Animation.LoopModeEnum.None),
+			// Especiales con espada
+			("kat_kick", "res://assets/animations/kat_kick.res", Animation.LoopModeEnum.None),
+			("kat_power_up", "res://assets/animations/kat_power_up.res", Animation.LoopModeEnum.None),
+			("kat_casting_1", "res://assets/animations/kat_casting_1.res", Animation.LoopModeEnum.None),
+			("kat_casting_2", "res://assets/animations/kat_casting_2.res", Animation.LoopModeEnum.None),
+			// Locomoción completa con espada (walk/run/strafe/jump/turn/idle)
+			("kat_walk_fwd", "res://assets/animations/kat_walk_fwd.res", Animation.LoopModeEnum.Linear),
+			("kat_walk_back", "res://assets/animations/kat_walk_back.res", Animation.LoopModeEnum.Linear),
+			("kat_run_fwd", "res://assets/animations/kat_run_fwd.res", Animation.LoopModeEnum.Linear),
+			("kat_run_back", "res://assets/animations/kat_run_back.res", Animation.LoopModeEnum.Linear),
+			("kat_strafe_l", "res://assets/animations/kat_strafe_l.res", Animation.LoopModeEnum.Linear),
+			("kat_strafe_r", "res://assets/animations/kat_strafe_r.res", Animation.LoopModeEnum.Linear),
+			("kat_strafe_run_l", "res://assets/animations/kat_strafe_run_l.res", Animation.LoopModeEnum.Linear),
+			("kat_strafe_run_r", "res://assets/animations/kat_strafe_run_r.res", Animation.LoopModeEnum.Linear),
+			("kat_jump_run", "res://assets/animations/kat_jump_run.res", Animation.LoopModeEnum.None),
+			("kat_jump_idle", "res://assets/animations/kat_jump_idle.res", Animation.LoopModeEnum.None),
+			("kat_turn_l", "res://assets/animations/kat_turn_l.res", Animation.LoopModeEnum.None),
+			("kat_turn_r", "res://assets/animations/kat_turn_r.res", Animation.LoopModeEnum.None),
+			("kat_turn_180_l", "res://assets/animations/kat_turn_180_l.res", Animation.LoopModeEnum.None),
+			("kat_turn_180_r", "res://assets/animations/kat_turn_180_r.res", Animation.LoopModeEnum.None),
+			("kat_idle_1", "res://assets/animations/kat_idle_1.res", Animation.LoopModeEnum.Linear),
+			("kat_idle_2", "res://assets/animations/kat_idle_2.res", Animation.LoopModeEnum.Linear),
+			("kat_idle_3", "res://assets/animations/kat_idle_3.res", Animation.LoopModeEnum.Linear),
+			("kat_idle_4", "res://assets/animations/kat_idle_4.res", Animation.LoopModeEnum.Linear),
+			// Bloqueo, agachado, impactos y muertes con espada
+			("kat_block_in", "res://assets/animations/kat_block_in.res", Animation.LoopModeEnum.None),
+			("kat_block_idle", "res://assets/animations/kat_block_idle.res", Animation.LoopModeEnum.Linear),
+			("kat_block_out", "res://assets/animations/kat_block_out.res", Animation.LoopModeEnum.None),
+			("kat_crouch_enter", "res://assets/animations/kat_crouch_enter.res", Animation.LoopModeEnum.None),
+			("kat_crouch_exit", "res://assets/animations/kat_crouch_exit.res", Animation.LoopModeEnum.None),
+			("kat_crouch_idle", "res://assets/animations/kat_crouch_idle.res", Animation.LoopModeEnum.Linear),
+			("kat_crouch_move_1", "res://assets/animations/kat_crouch_move_1.res", Animation.LoopModeEnum.Linear),
+			("kat_crouch_move_2", "res://assets/animations/kat_crouch_move_2.res", Animation.LoopModeEnum.Linear),
+			("kat_crouch_block_in", "res://assets/animations/kat_crouch_block_in.res", Animation.LoopModeEnum.None),
+			("kat_crouch_block_idle", "res://assets/animations/kat_crouch_block_idle.res", Animation.LoopModeEnum.Linear),
+			("kat_crouch_block_hit", "res://assets/animations/kat_crouch_block_hit.res", Animation.LoopModeEnum.None),
+			("kat_impact_1", "res://assets/animations/kat_impact_1.res", Animation.LoopModeEnum.None),
+			("kat_impact_2", "res://assets/animations/kat_impact_2.res", Animation.LoopModeEnum.None),
+			("kat_impact_3", "res://assets/animations/kat_impact_3.res", Animation.LoopModeEnum.None),
+			("kat_death_1", "res://assets/animations/kat_death_1.res", Animation.LoopModeEnum.None),
+			("kat_death_2", "res://assets/animations/kat_death_2.res", Animation.LoopModeEnum.None),
 		};
 		foreach (var (nombre, ruta, loop) in clips)
 		{

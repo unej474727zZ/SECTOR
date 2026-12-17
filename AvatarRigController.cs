@@ -12,7 +12,7 @@ using System.Collections.Generic;
 /// </summary>
 public partial class AvatarRigController : Node3D
 {
-	public const int TotalArmas = 19;
+	public const int TotalArmas = 20;
 
 	private sealed class WeaponRigDef
 	{
@@ -197,6 +197,15 @@ public partial class AvatarRigController : Node3D
 			GripR = new Vector3(0.008f, 0.0f, 0.005f), FingerDirR = new Vector3(-0.08f, 0.0f, -0.996f), PalmDirR = Vector3.Left,
 			PoleR = new Vector3(0.80f, -0.50f, 0.34f), CurlDer = 84.0f, UsaIkIzq = false
 		},
+		// [19] Katana Táctica Sci-Fi (katana_clean.glb: filo verde neón -Z, hoja +Y 88cm, empuñadura centrada en 0,0,0)
+		new()
+		{
+			Pos = new Vector3(0.22f, -0.20f, -0.36f), Offset1P = new Vector3(-0.04f, 0.08f, -0.02f),
+			RotDeg = new Vector3(-18.0f, 14.0f, 12.0f), Escala = 1.0f, TorsoBladeDeg = 16.0f,
+			DedoIndiceGatillo = false, HandSigueRotacionArma = true,
+			GripR = new Vector3(0.006f, 0.0f, 0.005f), FingerDirR = new Vector3(-0.08f, 0.0f, -0.996f), PalmDirR = Vector3.Left,
+			PoleR = new Vector3(0.80f, -0.50f, 0.34f), CurlDer = 86.0f, UsaIkIzq = false
+		},
 	};
 
 	public int AvatarId { get; private set; } = -1;
@@ -212,6 +221,7 @@ public partial class AvatarRigController : Node3D
 	private AnimationPlayer _animPlayer;
 	private AnimationTree _animTree;
 	private BoneAttachment3D _manoDerecha;
+	private BoneAttachment3D _caderaSocket;
 
 	// Pivote ergonómico de armas anclado dinámicamente a la altura/avance real de hombros del avatar y alineado con el aim pitch
 	private Node3D _aimPivot;
@@ -240,11 +250,18 @@ public partial class AvatarRigController : Node3D
 	private float _revolverShotAnim = 0.0f;
 	private float _revolverReloadTimer = 0.0f;
 
-	// Props en BoneAttachment3D RightHand exclusivos para animaciones de plantar C-4 y lanzar granada
+	// Props en BoneAttachment3D RightHand exclusivos para animaciones de plantar C-4, lanzar granada y Katana en FIGHT
 	private Node3D _propC4Mano;
 	private Node3D _propM67Mano;
 	private Node3D _propRkg3Mano;
 	private Node3D _propHumoMano;
+	private Node3D _propKatanaMano;
+	private Node3D _propKatanaVaina;
+	private Node3D _propKatanaEnVaina;
+	private MeshInstance3D _katanaSlashVfx;
+	private StandardMaterial3D _katanaSlashMat;
+	private float _katanaSlashVfxTimer = 0.0f;
+	private float _katanaSlashVfxDur = 0.22f;
 
 	// Modo Moto (piloto sentado sobre el sillín con IK de manos en los puños y pies en los estribos)
 	private bool _enMoto = false;
@@ -284,10 +301,36 @@ public partial class AvatarRigController : Node3D
 	private float _timerSitEnter = 0.0f;
 	private float _timerSitExit = 0.0f;
 	public bool ModoKungFu { get; private set; } = false;
+	public bool ModoKatanaFight { get; private set; } = false;
 	public bool BloqueandoKungFu { get; set; } = false;
 	public bool EnAccionKungFu => _timerKfAccion > 0.0f;
+	public bool EnClimb1m => _timerClimb1m > 0.0f;
 	private float _timerKfAccion = 0.0f;
+	private float _durKfAccion = 0.0f;
 	private string _kfAccionActual = "";
+	private string _kfEstadoTransActual = "";
+	private bool _kfAccionInterrumpible = false;
+	private string _kfColaAnim = "";
+	private float _kfColaDur = 0.0f;
+	private float _kfColaScale = 1.0f;
+	private bool _kfColaInterrumpible = false;
+	private AnimationNodeAnimation _nodeKfDynA;
+	private AnimationNodeAnimation _nodeKfDynB;
+	private AnimationNodeAnimation _nodeKatIdleDyn;
+	private AnimationNodeAnimation _nodeJumpDyn;
+	private AnimationNodeAnimation _nodeDeathDyn;
+	private AnimationNodeAnimation _nodeKatCrouchMoveDyn;
+	private string _clipJumpNormal = "loco_jump";
+	private bool _kfDynUseB = false;
+	private float _katIdleCycleTimer = 4.5f;
+	private int _katIdleVariant = 0;
+	private bool _eraBloqueandoKatana = false;
+	private bool _eraMuertoRig = false;
+	private float _timerClimb1m = 0.0f;
+	private bool _enCaidaLibre = false;
+	private float _timerLand = 0.0f;
+	private float _timerLandBloqueo = 0.0f;
+	private bool _landEsFuerte = false;
 	private bool _muerto = false;
 	private bool _modoPreview = false;
 	private bool _corriendoAnim = false;
@@ -532,6 +575,7 @@ public partial class AvatarRigController : Node3D
 		_animPlayer = null;
 		_animTree = null;
 		_manoDerecha = null;
+		_caderaSocket = null;
 		_aimPivot = null;
 		_propDualDeagleIzq = null;
 		_propDualSmgIzq = null;
@@ -548,6 +592,20 @@ public partial class AvatarRigController : Node3D
 		_propM67Mano = null;
 		_propRkg3Mano = null;
 		_propHumoMano = null;
+		_propKatanaMano = null;
+		_propKatanaVaina = null;
+		_propKatanaEnVaina = null;
+		_katanaSlashVfx = null;
+		_katanaSlashMat = null;
+		_nodeKfDynA = null;
+		_nodeKfDynB = null;
+		_nodeKatIdleDyn = null;
+		_nodeJumpDyn = null;
+		_nodeDeathDyn = null;
+		_nodeKatCrouchMoveDyn = null;
+		_kfAccionActual = "";
+		_kfEstadoTransActual = "";
+		_kfColaAnim = "";
 		_estadoAnimActual = "";
 		_efectosArmas.Limpiar();
 		Array.Clear(_propsArma, 0, _propsArma.Length);
@@ -597,6 +655,23 @@ public partial class AvatarRigController : Node3D
 		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_strafe_left" }, new Vector2(-0.85f, 0.0f), -1, "strafe_l");
 		bsMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_strafe_right" }, new Vector2(0.85f, 0.0f), -1, "strafe_r");
 
+		// 1B. BlendSpace2D completo para movimiento empuñando la Katana (walk/run/strafe 8 direcciones reales)
+		var bsKatanaMove = new AnimationNodeBlendSpace2D
+		{
+			BlendMode = AnimationNodeBlendSpace2D.BlendModeEnum.Interpolated,
+			SyncMode = AnimationNodeBlendSpace2D.SyncModeEnum.Independent,
+			MinSpace = new Vector2(-1.1f, -1.1f),
+			MaxSpace = new Vector2(1.1f, 1.1f)
+		};
+		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_walk_fwd", ClipLoc("loco_walk", "walk")) }, new Vector2(0.0f, 0.42f), -1, "kw_fwd");
+		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_run_fwd", ClipLoc("loco_run_fast", "rifle_run")) }, new Vector2(0.0f, 1.0f), -1, "kr_fwd");
+		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_walk_back", "rifle_walk_back") }, new Vector2(0.0f, -0.45f), -1, "kw_back");
+		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_run_back", "rifle_run_back") }, new Vector2(0.0f, -1.0f), -1, "kr_back");
+		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_strafe_l", "rifle_strafe_left") }, new Vector2(-0.45f, 0.0f), -1, "ks_l");
+		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_strafe_run_l", "rifle_strafe_left") }, new Vector2(-1.0f, 0.0f), -1, "ksr_l");
+		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_strafe_r", "rifle_strafe_right") }, new Vector2(0.45f, 0.0f), -1, "ks_r");
+		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_strafe_run_r", "rifle_strafe_right") }, new Vector2(1.0f, 0.0f), -1, "ksr_r");
+
 		var stateTrans = new AnimationNodeTransition { XfadeTime = 0.06 };
 		stateTrans.AddInput("idle_stand");
 		stateTrans.AddInput("move");
@@ -624,12 +699,38 @@ public partial class AvatarRigController : Node3D
 		stateTrans.AddInput("prone_idle");
 		stateTrans.AddInput("prone_crawl");
 		stateTrans.AddInput("idle_armed");
+		stateTrans.AddInput("kf_katana_idle");   // 26
+		stateTrans.AddInput("kf_katana_a");      // 27
+		stateTrans.AddInput("kf_katana_b");      // 28
+		stateTrans.AddInput("kf_katana_c");      // 29
+		stateTrans.AddInput("kf_katana_heavy");  // 30
+		stateTrans.AddInput("kf_katana_dash");   // 31
+		stateTrans.AddInput("kf_katana_block");  // 32
+		stateTrans.AddInput("kf_katana_draw");   // 33
+		stateTrans.AddInput("kf_katana_sheath"); // 34
+		stateTrans.AddInput("climb_1m");         // 35
+		stateTrans.AddInput("fall_loop");        // 36
+		stateTrans.AddInput("land_soft");        // 37
+		stateTrans.AddInput("land_heavy");       // 38
+		stateTrans.AddInput("katana_move");      // 39
+		stateTrans.AddInput("kf_dyn_a");         // 40
+		stateTrans.AddInput("kf_dyn_b");         // 41
+		stateTrans.AddInput("kat_crouch_idle");  // 42
+		stateTrans.AddInput("kat_crouch_move");  // 43
+		stateTrans.AddInput("kat_crouch_block"); // 44
+		stateTrans.AddInput("kat_block_idle_l"); // 45
+		stateTrans.AddInput("ninja_fall_loop");  // 46
 		stateTrans.SetInputReset(2, true); // Reiniciar siempre el salto desde el despegue
+		stateTrans.SetInputReset(5, true); // Reiniciar muerte desde el inicio
 		stateTrans.SetInputReset(6, true);
 		stateTrans.SetInputReset(9, true);
 		for (int kfReset = 11; kfReset <= 22; kfReset++)
 		{
 			if (kfReset != 16 && kfReset != 18) stateTrans.SetInputReset(kfReset, true);
+		}
+		foreach (int rIdx in new[] { 27, 28, 29, 30, 31, 33, 34, 35, 37, 38, 40, 41 })
+		{
+			stateTrans.SetInputReset(rIdx, true);
 		}
 
 		var animIdleStand = new AnimationNodeAnimation { Animation = ClipLoc("loco_idle", "idle") };
@@ -639,11 +740,12 @@ public partial class AvatarRigController : Node3D
 			: (lib != null && lib.HasAnimation("jump_oss")
 				? "jump_oss"
 				: (lib != null && lib.HasAnimation("rifle_jump_clean") ? "rifle_jump_clean" : "rifle_jump"));
-		var animJump = new AnimationNodeAnimation { Animation = clipJump };
+		_clipJumpNormal = clipJump;
+		_nodeJumpDyn = new AnimationNodeAnimation { Animation = clipJump };
 		var animDriving = new AnimationNodeAnimation { Animation = "driving" };
 		var animPlantGround = new AnimationNodeAnimation { Animation = "plant_c4_ground" };
 		var animPlantGroundScale = new AnimationNodeTimeScale();
-		var animDeath = new AnimationNodeAnimation { Animation = "death" };
+		_nodeDeathDyn = new AnimationNodeAnimation { Animation = "death" };
 		string clipSitEnter = lib != null && lib.HasAnimation("sit_enter") ? "sit_enter" : "driving";
 		string clipSitIdle = lib != null && lib.HasAnimation("sit_idle") ? "sit_idle" : "driving";
 		string clipSitTalking = lib != null && lib.HasAnimation("sit_talking") ? "sit_talking" : clipSitIdle;
@@ -687,11 +789,11 @@ public partial class AvatarRigController : Node3D
 		rootTree.AddNode("idle_stand", animIdleStand);
 		rootTree.AddNode("move", bsMove);
 		rootTree.AddNode("move_scale", moveScale);
-		rootTree.AddNode("jump", animJump);
+		rootTree.AddNode("jump", _nodeJumpDyn);
 		rootTree.AddNode("driving", animDriving);
 		rootTree.AddNode("plant_ground_anim", animPlantGround);
 		rootTree.AddNode("plant_ground", animPlantGroundScale);
-		rootTree.AddNode("death", animDeath);
+		rootTree.AddNode("death", _nodeDeathDyn);
 		rootTree.AddNode("sit_enter", animSitEnter);
 		rootTree.AddNode("sit_idle", animSitIdle);
 		rootTree.AddNode("sit_talking", animSitTalking);
@@ -714,6 +816,41 @@ public partial class AvatarRigController : Node3D
 		rootTree.AddNode("prone_crawl_anim", new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl", "crouch_walk") });
 		rootTree.AddNode("prone_crawl", new AnimationNodeTimeScale());
 		rootTree.AddNode("idle_armed", new AnimationNodeAnimation { Animation = "idle" });
+		_nodeKatIdleDyn = new AnimationNodeAnimation { Animation = ClipKf("kf_katana_idle", ClipKf("kf_idle", "idle")) };
+		rootTree.AddNode("kf_katana_idle", _nodeKatIdleDyn);
+		rootTree.AddNode("kf_katana_a", new AnimationNodeAnimation { Animation = ClipKf("kf_katana_a", "melee_attack") });
+		rootTree.AddNode("kf_katana_b", new AnimationNodeAnimation { Animation = ClipKf("kf_katana_b", "melee_attack") });
+		rootTree.AddNode("kf_katana_c_anim", new AnimationNodeAnimation { Animation = ClipKf("kf_katana_c", "melee_attack") });
+		rootTree.AddNode("kf_katana_c", new AnimationNodeTimeScale());
+		rootTree.AddNode("kf_katana_heavy_anim", new AnimationNodeAnimation { Animation = ClipKf("kf_katana_heavy", "melee_attack") });
+		rootTree.AddNode("kf_katana_heavy", new AnimationNodeTimeScale());
+		rootTree.AddNode("kf_katana_dash_anim", new AnimationNodeAnimation { Animation = ClipKf("kf_katana_dash", "melee_attack") });
+		rootTree.AddNode("kf_katana_dash", new AnimationNodeTimeScale());
+		rootTree.AddNode("kf_katana_block", new AnimationNodeAnimation { Animation = ClipKf("kf_katana_block", ClipKf("kf_block", "idle")) });
+		rootTree.AddNode("kf_katana_draw", new AnimationNodeAnimation { Animation = ClipKf("kf_katana_draw", "idle") });
+		rootTree.AddNode("kf_katana_sheath_anim", new AnimationNodeAnimation { Animation = ClipKf("kf_katana_sheath", "idle") });
+		rootTree.AddNode("kf_katana_sheath", new AnimationNodeTimeScale());
+		rootTree.AddNode("climb_1m", new AnimationNodeAnimation { Animation = ClipLoc("loco_climb_1m", clipJump) });
+		rootTree.AddNode("fall_loop", new AnimationNodeAnimation { Animation = ClipLoc("loco_fall_loop", clipJump) });
+		rootTree.AddNode("land_soft_anim", new AnimationNodeAnimation { Animation = ClipLoc("loco_land_soft", "idle") });
+		rootTree.AddNode("land_soft", new AnimationNodeTimeScale());
+		rootTree.AddNode("land_heavy_anim", new AnimationNodeAnimation { Animation = ClipLoc("loco_land_heavy", "idle") });
+		rootTree.AddNode("land_heavy", new AnimationNodeTimeScale());
+		rootTree.AddNode("katana_move_bs", bsKatanaMove);
+		rootTree.AddNode("katana_move_scale", new AnimationNodeTimeScale());
+		_nodeKfDynA = new AnimationNodeAnimation { Animation = ClipKf("kat_slash_1", "melee_attack") };
+		_nodeKfDynB = new AnimationNodeAnimation { Animation = ClipKf("kat_slash_2", "melee_attack") };
+		rootTree.AddNode("kf_dyn_a_anim", _nodeKfDynA);
+		rootTree.AddNode("kf_dyn_a_scale", new AnimationNodeTimeScale());
+		rootTree.AddNode("kf_dyn_b_anim", _nodeKfDynB);
+		rootTree.AddNode("kf_dyn_b_scale", new AnimationNodeTimeScale());
+		rootTree.AddNode("kat_crouch_idle", new AnimationNodeAnimation { Animation = ClipKf("kat_crouch_idle", "crouch_idle") });
+		_nodeKatCrouchMoveDyn = new AnimationNodeAnimation { Animation = ClipKf("kat_crouch_move_1", "crouch_walk") };
+		rootTree.AddNode("kat_crouch_move_anim", _nodeKatCrouchMoveDyn);
+		rootTree.AddNode("kat_crouch_move_scale", new AnimationNodeTimeScale());
+		rootTree.AddNode("kat_crouch_block", new AnimationNodeAnimation { Animation = ClipKf("kat_crouch_block_idle", ClipKf("kf_katana_block", "idle")) });
+		rootTree.AddNode("kat_block_idle_l", new AnimationNodeAnimation { Animation = ClipKf("kat_block_idle", ClipKf("kf_katana_block", "idle")) });
+		rootTree.AddNode("ninja_fall_loop", new AnimationNodeAnimation { Animation = ClipKf("kf_ninja_jump_loop", ClipLoc("loco_fall_loop", clipJump)) });
 		rootTree.AddNode("state", stateTrans);
 
 		rootTree.AddNode("pose_idle", new AnimationNodeAnimation { Animation = ClipLoc("loco_idle", "idle") });
@@ -762,6 +899,37 @@ public partial class AvatarRigController : Node3D
 		rootTree.ConnectNode("state", 23, "prone_idle");
 		rootTree.ConnectNode("state", 24, "prone_crawl");
 		rootTree.ConnectNode("state", 25, "idle_armed");
+		rootTree.ConnectNode("kf_katana_c", 0, "kf_katana_c_anim");
+		rootTree.ConnectNode("kf_katana_heavy", 0, "kf_katana_heavy_anim");
+		rootTree.ConnectNode("kf_katana_dash", 0, "kf_katana_dash_anim");
+		rootTree.ConnectNode("kf_katana_sheath", 0, "kf_katana_sheath_anim");
+		rootTree.ConnectNode("land_soft", 0, "land_soft_anim");
+		rootTree.ConnectNode("land_heavy", 0, "land_heavy_anim");
+		rootTree.ConnectNode("state", 26, "kf_katana_idle");
+		rootTree.ConnectNode("state", 27, "kf_katana_a");
+		rootTree.ConnectNode("state", 28, "kf_katana_b");
+		rootTree.ConnectNode("state", 29, "kf_katana_c");
+		rootTree.ConnectNode("state", 30, "kf_katana_heavy");
+		rootTree.ConnectNode("state", 31, "kf_katana_dash");
+		rootTree.ConnectNode("state", 32, "kf_katana_block");
+		rootTree.ConnectNode("state", 33, "kf_katana_draw");
+		rootTree.ConnectNode("state", 34, "kf_katana_sheath");
+		rootTree.ConnectNode("state", 35, "climb_1m");
+		rootTree.ConnectNode("state", 36, "fall_loop");
+		rootTree.ConnectNode("state", 37, "land_soft");
+		rootTree.ConnectNode("state", 38, "land_heavy");
+		rootTree.ConnectNode("katana_move_scale", 0, "katana_move_bs");
+		rootTree.ConnectNode("kf_dyn_a_scale", 0, "kf_dyn_a_anim");
+		rootTree.ConnectNode("kf_dyn_b_scale", 0, "kf_dyn_b_anim");
+		rootTree.ConnectNode("kat_crouch_move_scale", 0, "kat_crouch_move_anim");
+		rootTree.ConnectNode("state", 39, "katana_move_scale");
+		rootTree.ConnectNode("state", 40, "kf_dyn_a_scale");
+		rootTree.ConnectNode("state", 41, "kf_dyn_b_scale");
+		rootTree.ConnectNode("state", 42, "kat_crouch_idle");
+		rootTree.ConnectNode("state", 43, "kat_crouch_move_scale");
+		rootTree.ConnectNode("state", 44, "kat_crouch_block");
+		rootTree.ConnectNode("state", 45, "kat_block_idle_l");
+		rootTree.ConnectNode("state", 46, "ninja_fall_loop");
 
 		rootTree.ConnectNode("upper_pose", 0, "pose_idle");
 		rootTree.ConnectNode("upper_pose", 1, "pose_tablet");
@@ -795,6 +963,16 @@ public partial class AvatarRigController : Node3D
 		CambiarEstadoAnim(ModoCasual ? "idle_stand" : "idle_armed");
 		_animTree.Set("parameters/move_scale/scale", 1.0f);
 		_animTree.Set("parameters/prone_crawl/scale", 1.0f);
+		_animTree.Set("parameters/kf_katana_c/scale", 1.45f);
+		_animTree.Set("parameters/kf_katana_heavy/scale", 1.55f);
+		_animTree.Set("parameters/kf_katana_dash/scale", 1.38f);
+		_animTree.Set("parameters/kf_katana_sheath/scale", 1.48f);
+		_animTree.Set("parameters/land_soft/scale", 1.35f);
+		_animTree.Set("parameters/land_heavy/scale", 1.25f);
+		_animTree.Set("parameters/katana_move_scale/scale", 1.0f);
+		_animTree.Set("parameters/kf_dyn_a_scale/scale", 1.0f);
+		_animTree.Set("parameters/kf_dyn_b_scale/scale", 1.0f);
+		_animTree.Set("parameters/kat_crouch_move_scale/scale", 1.0f);
 		ActualizarUpperPose();
 		_animTree.Set("parameters/plant_ground/scale", 2.1f);
 		_animTree.Set("parameters/action_scale/scale", 1.0f);
@@ -805,9 +983,11 @@ public partial class AvatarRigController : Node3D
 	{
 		if (_skeleton == null) return;
 
-		// BoneAttachment únicamente para animaciones donde la mano anima el prop (plantar C-4 / lanzar granada)
+		// BoneAttachment únicamente para animaciones donde la mano anima el prop (plantar C-4, lanzar granada y Katana FIGHT)
 		_manoDerecha = new BoneAttachment3D { Name = "SocketManoDerecha", BoneName = "RightHand" };
 		_skeleton.AddChild(_manoDerecha);
+		_caderaSocket = new BoneAttachment3D { Name = "SocketCaderaVaina", BoneName = "Hips" };
+		_skeleton.AddChild(_caderaSocket);
 
 		// Pivote ergonómico de armas anclado a la altura de hombros y rotado según aim pitch (Weapon-First como o_s_s_vr)
 		_aimPivot = new Node3D
@@ -988,6 +1168,10 @@ public partial class AvatarRigController : Node3D
 		// [18] Palanca Industrial Crowbar (crowbar_clean.glb)
 		MontarGlbEnAimPivot(18, AvatarCatalog.RutaPalanca, "WeaponSlot_18_Palanca");
 
+		// [19] Katana Táctica Sci-Fi (katana_clean.glb) en AimPivot + sockets dedicados FIGHT (RightHand + Hips Vaina)
+		MontarGlbEnAimPivot(19, AvatarCatalog.RutaKatana, "WeaponSlot_19_Katana");
+		MontarKatanaYVainaFight();
+
 		// Efectos 3D físicos: cintas animadas Twin DShK (Opción A) + calor realista de cañón + humo sutil por fuego sostenido
 		_efectosArmas.InicializarPools(this);
 		_efectosArmas.ConfigurarTwinDshkCintas(_propsArma[7]);
@@ -1164,6 +1348,13 @@ public partial class AvatarRigController : Node3D
 		if (armaTipo == 254)
 		{
 			EstablecerModoKungFu(true);
+			EstablecerModoKatanaFight(false);
+			return;
+		}
+		if (armaTipo == 253)
+		{
+			EstablecerModoKungFu(true);
+			EstablecerModoKatanaFight(true);
 			return;
 		}
 		EstablecerModoKungFu(false);
@@ -1178,6 +1369,7 @@ public partial class AvatarRigController : Node3D
 		if (activo)
 		{
 			ModoKungFu = false;
+			ModoKatanaFight = false;
 			BloqueandoKungFu = false;
 		}
 		if (ModoCasual == activo)
@@ -1200,33 +1392,189 @@ public partial class AvatarRigController : Node3D
 	{
 		if (ModoKungFu == activo) return;
 		ModoKungFu = activo;
-		if (!activo) BloqueandoKungFu = false;
+		if (!activo)
+		{
+			BloqueandoKungFu = false;
+			ModoKatanaFight = false;
+		}
 		ActualizarVisibilidadArmas();
 		ActualizarUpperPose();
+	}
+
+	public void EstablecerModoKatanaFight(bool activo)
+	{
+		if (ModoKatanaFight == activo) return;
+		ModoKatanaFight = activo;
+		ActualizarVisibilidadArmas();
+	}
+
+	public void IniciarClimbUp1m(float duracion = 0.64f)
+	{
+		if (_animTree == null || _muerto || _enVehiculo) return;
+		_timerClimb1m = Mathf.Max(0.25f, duracion);
+		_timerLand = 0.0f;
+		_timerLandBloqueo = 0.0f;
+		_enCaidaLibre = false;
+		_estadoAnimActual = "";
+		CambiarEstadoAnim("climb_1m");
+		_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+		ActualizarVisibilidadArmas();
+	}
+
+	public void EstablecerCaidaLibre(bool cayendoLibre)
+	{
+		_enCaidaLibre = cayendoLibre;
+	}
+
+	public void NotificarAterrizaje(bool fuerte)
+	{
+		if (_animTree == null || _muerto || _enVehiculo || EnProne) return;
+		_enCaidaLibre = false;
+		_landEsFuerte = fuerte;
+		_timerLand = fuerte ? 0.68f : 0.40f;
+		_timerLandBloqueo = fuerte ? 0.28f : 0.0f;
+		_estadoAnimActual = "";
+		CambiarEstadoAnim(fuerte ? "land_heavy" : "land_soft");
+		_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+	}
+
+	public void ActivarEstelaKatana(float duracion = 0.24f)
+	{
+		_katanaSlashVfxDur = Mathf.Max(0.08f, duracion);
+		_katanaSlashVfxTimer = _katanaSlashVfxDur;
+		if (_katanaSlashVfx != null && GodotObject.IsInstanceValid(_katanaSlashVfx))
+		{
+			_katanaSlashVfx.Visible = true;
+		}
 	}
 
 	public void EstablecerProne(bool prone)
 	{
 		if (EnProne == prone) return;
 		EnProne = prone;
+		if (ModoKungFu && ModoKatanaFight && !_muerto && !_enVehiculo)
+		{
+			ReproducirAccionKungFu(prone ? "kat_crouch_enter" : "kat_crouch_exit", 0.34f, speedScale: 1.45f, interrumpible: true);
+		}
 		ActualizarVisibilidadArmas();
 	}
 
-	public void ReproducirAccionKungFu(string animNombre, float duracion)
+	private static readonly HashSet<string> PuertosFijosKf = new(StringComparer.Ordinal)
+	{
+		"kf_idle", "kf_jab", "kf_cross", "kf_hook", "kf_boxing", "kf_kick",
+		"kf_block", "kf_roll", "kf_slide", "kf_taunt", "kf_hit_chest", "kf_hit_head", "kf_knockback",
+		"kf_katana_idle", "kf_katana_a", "kf_katana_b", "kf_katana_c", "kf_katana_heavy",
+		"kf_katana_dash", "kf_katana_block", "kf_katana_draw", "kf_katana_sheath",
+		"climb_1m", "fall_loop", "land_soft", "land_heavy"
+	};
+
+	public void ReproducirAccionKungFu(string animNombre, float duracion, float speedScale = 1.0f, bool interrumpible = false)
 	{
 		if (_animTree == null || _muerto) return;
 		_kfAccionActual = animNombre;
-		_timerKfAccion = Mathf.Max(0.15f, duracion);
+		_durKfAccion = Mathf.Max(0.14f, duracion);
+		_timerKfAccion = _durKfAccion;
+		_kfAccionInterrumpible = interrumpible;
+		_kfColaAnim = "";
+
+		string puertoDestino = animNombre;
+		var lib = AvatarCatalog.ObtenerAnimLibraryCompartida();
+		if (!PuertosFijosKf.Contains(animNombre))
+		{
+			if (lib != null && lib.HasAnimation(animNombre) && _nodeKfDynA != null && _nodeKfDynB != null)
+			{
+				_kfDynUseB = !_kfDynUseB;
+				if (_kfDynUseB)
+				{
+					_nodeKfDynB.Animation = animNombre;
+					_animTree.Set("parameters/kf_dyn_b_scale/scale", Mathf.Clamp(speedScale, 0.45f, 2.5f));
+					puertoDestino = "kf_dyn_b";
+				}
+				else
+				{
+					_nodeKfDynA.Animation = animNombre;
+					_animTree.Set("parameters/kf_dyn_a_scale/scale", Mathf.Clamp(speedScale, 0.45f, 2.5f));
+					puertoDestino = "kf_dyn_a";
+				}
+			}
+			else
+			{
+				puertoDestino = "kf_katana_a";
+			}
+		}
+
+		_kfEstadoTransActual = puertoDestino;
 		_estadoAnimActual = "";
-		CambiarEstadoAnim(animNombre);
+		CambiarEstadoAnim(puertoDestino);
 		_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+
+		bool esCorteKatana = animNombre.StartsWith("kf_katana_a") || animNombre.StartsWith("kf_katana_b") ||
+			animNombre.StartsWith("kf_katana_c") || animNombre == "kf_katana_heavy" || animNombre == "kf_katana_dash" ||
+			animNombre.StartsWith("kat_slash_") || animNombre.StartsWith("kat_attack_") ||
+			animNombre == "kat_ual_attack" || animNombre == "kat_ual_reg_combo" || animNombre.StartsWith("kat_casting_");
+		if (esCorteKatana)
+		{
+			ActivarEstelaKatana(Mathf.Min(0.42f, duracion * 0.65f));
+		}
 		ActualizarVisibilidadArmas();
+	}
+
+	public void EncadenarAccionKungFu(string animSiguiente, float duracion, float speedScale = 1.0f, bool interrumpible = true)
+	{
+		_kfColaAnim = animSiguiente;
+		_kfColaDur = Mathf.Max(0.15f, duracion);
+		_kfColaScale = speedScale;
+		_kfColaInterrumpible = interrumpible;
+	}
+
+	public void NotificarGiroEnSitioKatana(float deltaYawRad)
+	{
+		if (!ModoKungFu || !ModoKatanaFight || _muerto || _enVehiculo || EnProne || _timerClimb1m > 0.0f) return;
+		if (_timerKfAccion > 0.0f && !_kfAccionInterrumpible) return;
+		float deg = Mathf.RadToDeg(deltaYawRad);
+		if (Mathf.Abs(deg) < 42.0f) return;
+		bool es180 = Mathf.Abs(deg) >= 132.0f;
+		string clip = es180
+			? (deg > 0.0f ? "kat_turn_180_l" : "kat_turn_180_r")
+			: (deg > 0.0f ? "kat_turn_l" : "kat_turn_r");
+		ReproducirAccionKungFu(clip, es180 ? 0.50f : 0.44f, speedScale: 1.65f, interrumpible: true);
+	}
+
+	public void ReproducirLevantarseDelSuelo()
+	{
+		if (_animTree == null || _muerto || _enVehiculo) return;
+		ReproducirAccionKungFu("loco_lay_to_idle", 0.96f, speedScale: 1.52f, interrumpible: true);
+	}
+
+	public void ReproducirImpactoKatana(bool agachadoBloqueo = false)
+	{
+		if (_animTree == null || _muerto || _enVehiculo) return;
+		if (agachadoBloqueo)
+		{
+			ReproducirAccionKungFu("kat_crouch_block_hit", 0.42f, speedScale: 1.45f, interrumpible: true);
+			return;
+		}
+		int v = (int)(GD.Randi() % 3) + 1;
+		ReproducirAccionKungFu($"kat_impact_{v}", 0.44f, speedScale: 1.45f, interrumpible: true);
+	}
+
+	private bool KatanaDebeEstarEnMano()
+	{
+		if (_enMoto || _enVehiculo || _enAsiento || _ocultarArmaPorDistancia || _ocultarArmaPorAds) return false;
+		if (_muerto) return ModoKatanaFight; // Mantiene la katana en mano durante kat_death_1 / kat_death_2
+		if (_timerKfAccion > 0.0f && _durKfAccion > 0.01f)
+		{
+			float prog = 1.0f - Mathf.Clamp(_timerKfAccion / _durKfAccion, 0.0f, 1.0f);
+			if (_kfAccionActual == "kf_katana_draw" || _kfAccionActual == "kf_katana_draw_2") return prog >= 0.34f;
+			if (_kfAccionActual == "kf_katana_sheath" || _kfAccionActual == "kf_katana_sheath_2") return prog < 0.56f;
+		}
+		return ModoKungFu && ModoKatanaFight && _timerClimb1m <= 0.0f;
 	}
 
 	private void ActualizarVisibilidadArmas()
 	{
 		bool enAccionMano = EnAccionAnimadaMano();
-		bool sinArmaVisual = ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu;
+		bool sinArmaVisual = ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu || _timerClimb1m > 0.0f;
 		bool mostrarAimPivot = !sinArmaVisual && !_enMoto && !_enVehiculo && !_enAsiento && !_muerto && !_ocultarArmaPorDistancia && !_ocultarArmaPorAds && !enAccionMano;
 		if (_aimPivot != null) _aimPivot.Visible = mostrarAimPivot;
 
@@ -1245,6 +1593,91 @@ public partial class AvatarRigController : Node3D
 		if (_propM67Mano != null) _propM67Mano.Visible = mostrarEnMano && _armaActual == 12;
 		if (_propRkg3Mano != null) _propRkg3Mano.Visible = mostrarEnMano && _armaActual == 13;
 		if (_propHumoMano != null) _propHumoMano.Visible = mostrarEnMano && _armaActual == 15;
+
+		// Katana Sci-Fi + Vaina en modo FIGHT (en mano cuando desenfundada, en cadera izquierda siempre que FIGHT esté activo)
+		bool enDrawSheath = _kfAccionActual == "kf_katana_sheath" || _kfAccionActual == "kf_katana_sheath_2" ||
+			_kfAccionActual == "kf_katana_draw" || _kfAccionActual == "kf_katana_draw_2";
+		bool mostrarVaina = (ModoKungFu || enDrawSheath)
+			&& !_enMoto && !_enVehiculo && !_enAsiento && !_ocultarArmaPorDistancia && !EnPrimeraPersona;
+		bool enManoKatana = KatanaDebeEstarEnMano();
+		if (_propKatanaMano != null) _propKatanaMano.Visible = enManoKatana;
+		if (_propKatanaVaina != null) _propKatanaVaina.Visible = mostrarVaina;
+		if (_propKatanaEnVaina != null) _propKatanaEnVaina.Visible = mostrarVaina && !enManoKatana;
+		if (_katanaSlashVfx != null && !enManoKatana) _katanaSlashVfx.Visible = false;
+	}
+
+	private void MontarKatanaYVainaFight()
+	{
+		var psKatana = AvatarCatalog.ObtenerEscenaArma(AvatarCatalog.RutaKatana);
+		if (psKatana != null && _manoDerecha != null)
+		{
+			_propKatanaMano = psKatana.Instantiate<Node3D>();
+			_propKatanaMano.Name = "ManoProp_KatanaFight";
+			// Base ortonormal verificada sobre SkeletonProfileHumanoid RightHand en Sword_Idle / Sword_Regular_A / Sword_Block:
+			// +Y_kat (hoja) sale por el pulgar (+X_RH) inclinada 15° hacia los dedos (+Y_RH);
+			// -Z_kat (filo verde neón) apunta hacia los nudillos (+Y_RH) al frente del puño cerrado.
+			Vector3 yKat = new Vector3(0.966f, 0.259f, 0.0f).Normalized();
+			Vector3 zKat = new Vector3(0.259f, -0.966f, 0.0f).Normalized();
+			Vector3 xKat = yKat.Cross(zKat).Normalized();
+			_propKatanaMano.Basis = new Basis(xKat, yKat, zKat).Orthonormalized();
+			_propKatanaMano.Position = new Vector3(0.006f, 0.082f, 0.026f);
+			_propKatanaMano.Visible = false;
+			_manoDerecha.AddChild(_propKatanaMano);
+			ConfigurarSombrasRecursivo(_propKatanaMano, GeometryInstance3D.ShadowCastingSetting.Off);
+
+			// Estela de filo verde neón a lo largo de la hoja para tajos de katana
+			_katanaSlashMat = new StandardMaterial3D
+			{
+				AlbedoColor = new Color(0.22f, 1.0f, 0.56f, 0.72f),
+				EmissionEnabled = true,
+				Emission = new Color(0.20f, 1.0f, 0.55f),
+				EmissionEnergyMultiplier = 2.6f,
+				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+				BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+				CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+				NoDepthTest = false
+			};
+			_katanaSlashVfx = new MeshInstance3D
+			{
+				Name = "KatanaSlashArcVfx",
+				Mesh = new BoxMesh { Size = new Vector3(0.012f, 0.80f, 0.22f) },
+				Position = new Vector3(0.0f, 0.48f, -0.10f),
+				MaterialOverride = _katanaSlashMat,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				Visible = false
+			};
+			_propKatanaMano.AddChild(_katanaSlashVfx);
+		}
+
+		var psVaina = AvatarCatalog.ObtenerEscenaArma(AvatarCatalog.RutaKatanaVaina);
+		if (psVaina != null && _caderaSocket != null)
+		{
+			_propKatanaVaina = psVaina.Instantiate<Node3D>();
+			_propKatanaVaina.Name = "CaderaProp_KatanaVaina";
+			// Cadera izquierda (+X en esqueleto Mixamo): boca adelante-arriba lista para desenfunde cruzado,
+			// cuerpo de la vaina hacia atrás-abajo (-Z, -Y) y levemente afuera (+X) para no atravesar el muslo.
+			Vector3 yVaina = new Vector3(0.14f, -0.60f, -0.788f).Normalized();
+			Vector3 filoUp = new Vector3(0.0f, 0.78f, -0.62f).Normalized();
+			Vector3 xVaina = yVaina.Cross(-filoUp).Normalized();
+			Vector3 zVaina = xVaina.Cross(yVaina).Normalized();
+			_propKatanaVaina.Basis = new Basis(xVaina, yVaina, zVaina).Orthonormalized();
+			_propKatanaVaina.Position = new Vector3(0.165f, -0.01f, 0.055f);
+			_propKatanaVaina.Visible = false;
+			_caderaSocket.AddChild(_propKatanaVaina);
+			ConfigurarSombrasRecursivo(_propKatanaVaina, GeometryInstance3D.ShadowCastingSetting.Off);
+
+			if (psKatana != null)
+			{
+				_propKatanaEnVaina = psKatana.Instantiate<Node3D>();
+				_propKatanaEnVaina.Name = "KatanaEnfundada";
+				// Diferencia geométrica exacta (P_grip - P_mouth) * scale = -0.1055m: la hoja encaja al milímetro dentro de la vaina!
+				_propKatanaEnVaina.Position = new Vector3(0.0f, -0.1055f, 0.0f);
+				_propKatanaEnVaina.Visible = false;
+				_propKatanaVaina.AddChild(_propKatanaEnVaina);
+				ConfigurarSombrasRecursivo(_propKatanaEnVaina, GeometryInstance3D.ShadowCastingSetting.Off);
+			}
+		}
 	}
 
 	public void EstablecerModoMoto(bool activo, Node3D gripIzq, Node3D gripDer, Node3D footpegIzq = null, Node3D footpegDer = null)
@@ -1349,9 +1782,24 @@ public partial class AvatarRigController : Node3D
 		_animTree.Set("parameters/state/transition_request", nuevo);
 	}
 
-	public void IniciarSaltoInmediato()
+	public void IniciarSaltoInmediato(bool corriendo = false)
 	{
 		if (_animTree == null || _muerto || _enVehiculo) return;
+		var lib = AvatarCatalog.ObtenerAnimLibraryCompartida();
+		if (_nodeJumpDyn != null)
+		{
+			string clipJ = _clipJumpNormal;
+			if (ModoKungFu && ModoKatanaFight && lib != null)
+			{
+				string cand = corriendo ? "kat_jump_run" : "kat_jump_idle";
+				if (lib.HasAnimation(cand)) clipJ = cand;
+			}
+			else if (ModoKungFu && lib != null && lib.HasAnimation("kf_ninja_jump_start"))
+			{
+				clipJ = "kf_ninja_jump_start";
+			}
+			_nodeJumpDyn.Animation = clipJ;
+		}
 		_estadoAnimActual = "";
 		CambiarEstadoAnim("jump");
 	}
@@ -1359,6 +1807,8 @@ public partial class AvatarRigController : Node3D
 	public void ActualizarMovimiento(Vector2 velLocal, bool enSuelo, bool enVehiculo, bool enModoSatelite, float aimPitchRad, bool muerto, float moveTimeScale = 1.0f)
 	{
 		_enVehiculo = enVehiculo || _enMoto;
+		bool recienMuerto = muerto && !_eraMuertoRig;
+		_eraMuertoRig = muerto;
 		_muerto = muerto;
 		float maxPitch = EnPrimeraPersona ? Mathf.DegToRad(72.0f) : Mathf.DegToRad(64.0f);
 		_aimPitchRad = Mathf.Clamp(aimPitchRad, -maxPitch, maxPitch);
@@ -1366,6 +1816,18 @@ public partial class AvatarRigController : Node3D
 
 		if (muerto)
 		{
+			if (recienMuerto && _nodeDeathDyn != null)
+			{
+				var libD = AvatarCatalog.ObtenerAnimLibraryCompartida();
+				string clipDeath = "death";
+				if (ModoKatanaFight && libD != null)
+				{
+					string candD = (GD.Randi() % 2 == 0) ? "kat_death_1" : "kat_death_2";
+					if (libD.HasAnimation(candD)) clipDeath = candD;
+				}
+				_nodeDeathDyn.Animation = clipDeath;
+				_estadoAnimActual = "";
+			}
 			CambiarEstadoAnim("death");
 			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
 			ActualizarVisibilidadArmas();
@@ -1401,15 +1863,72 @@ public partial class AvatarRigController : Node3D
 			ActualizarVisibilidadArmas();
 			return;
 		}
-		if (_timerKfAccion > 0.0f && !string.IsNullOrEmpty(_kfAccionActual))
+		if (_timerClimb1m > 0.0f)
 		{
-			CambiarEstadoAnim(_kfAccionActual);
+			CambiarEstadoAnim("climb_1m");
 			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
 			return;
 		}
+		// Interrumpir instantáneamente acciones suaves (giros, salida de bloqueo, recuperaciones, levantarse tras 45%) si el jugador se mueve
+		if (_timerKfAccion > 0.0f && _kfAccionInterrumpible && velLocal.LengthSquared() > 0.08f)
+		{
+			bool permitirCorte = _kfAccionActual != "loco_lay_to_idle" || (_timerKfAccion < _durKfAccion * 0.55f);
+			if (permitirCorte)
+			{
+				_timerKfAccion = 0.0f;
+				_kfAccionActual = "";
+				_kfEstadoTransActual = "";
+				_kfColaAnim = "";
+			}
+		}
+		if (_timerKfAccion > 0.0f && !string.IsNullOrEmpty(_kfEstadoTransActual))
+		{
+			CambiarEstadoAnim(_kfEstadoTransActual);
+			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+			return;
+		}
+
+		// Transición entrada/salida de bloqueo dinámico con katana
+		bool bloqKatanaAhora = ModoKungFu && ModoKatanaFight && BloqueandoKungFu && enSuelo;
+		if (bloqKatanaAhora && !_eraBloqueandoKatana)
+		{
+			_eraBloqueandoKatana = true;
+			ReproducirAccionKungFu(EnProne ? "kat_crouch_block_in" : "kat_block_in", 0.22f, speedScale: 2.1f, interrumpible: true);
+			return;
+		}
+		if (!bloqKatanaAhora && _eraBloqueandoKatana)
+		{
+			_eraBloqueandoKatana = false;
+			if (ModoKungFu && ModoKatanaFight && enSuelo && !EnProne && velLocal.LengthSquared() < 0.04f)
+			{
+				ReproducirAccionKungFu("kat_block_out", 0.26f, speedScale: 2.0f, interrumpible: true);
+				return;
+			}
+		}
+
 		if (ModoKungFu && BloqueandoKungFu && enSuelo)
 		{
-			CambiarEstadoAnim("kf_block");
+			string stBloq = ModoKatanaFight
+				? (EnProne ? "kat_crouch_block" : "kat_block_idle_l")
+				: "kf_block";
+			CambiarEstadoAnim(stBloq);
+			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+			return;
+		}
+
+		// Guardia agachada samurai cuando activas Prone/Agacharse con la Katana desenvainada
+		if (EnProne && enSuelo && ModoKungFu && ModoKatanaFight)
+		{
+			_corriendoAnim = false;
+			bool movCrouch = velLocal.LengthSquared() > 0.004f;
+			if (movCrouch && _nodeKatCrouchMoveDyn != null)
+			{
+				var libC = AvatarCatalog.ObtenerAnimLibraryCompartida();
+				string cClip = velLocal.Y < -0.10f ? "kat_crouch_move_1" : "kat_crouch_move_2";
+				if (libC != null && libC.HasAnimation(cClip)) _nodeKatCrouchMoveDyn.Animation = cClip;
+			}
+			CambiarEstadoAnim(movCrouch ? "kat_crouch_move" : "kat_crouch_idle");
+			_animTree.Set("parameters/kat_crouch_move_scale/scale", Mathf.Clamp(moveTimeScale, 0.75f, 1.35f));
 			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
 			return;
 		}
@@ -1432,23 +1951,49 @@ public partial class AvatarRigController : Node3D
 
 		if (!enSuelo)
 		{
-			CambiarEstadoAnim("jump");
+			if (_enCaidaLibre)
+			{
+				CambiarEstadoAnim(ModoKungFu ? "ninja_fall_loop" : "fall_loop");
+			}
+			else
+			{
+				CambiarEstadoAnim("jump");
+			}
+		}
+		else if (_timerLand > 0.0f && (velLocal.LengthSquared() < 0.06f || _timerLandBloqueo > 0.0f))
+		{
+			_corriendoAnim = false;
+			CambiarEstadoAnim(_landEsFuerte ? "land_heavy" : "land_soft");
+			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+			return;
 		}
 		else if (velLocal.LengthSquared() > 0.0025f)
 		{
 			_corriendoAnim = velLocal.Length() > 0.65f;
-			CambiarEstadoAnim("move");
-			_animTree.Set("parameters/move_scale/scale", Mathf.Clamp(moveTimeScale, 0.55f, 1.55f));
-			_animTree.Set("parameters/move/blend_position", new Vector2(
-				Mathf.Clamp(velLocal.X, -1.0f, 1.0f),
-				Mathf.Clamp(velLocal.Y, -1.0f, 1.0f)
-			));
+			if (ModoKungFu && ModoKatanaFight)
+			{
+				CambiarEstadoAnim("katana_move");
+				_animTree.Set("parameters/katana_move_scale/scale", Mathf.Clamp(moveTimeScale, 0.65f, 1.48f));
+				_animTree.Set("parameters/katana_move_bs/blend_position", new Vector2(
+					Mathf.Clamp(velLocal.X, -1.0f, 1.0f),
+					Mathf.Clamp(velLocal.Y, -1.0f, 1.0f)
+				));
+			}
+			else
+			{
+				CambiarEstadoAnim("move");
+				_animTree.Set("parameters/move_scale/scale", Mathf.Clamp(moveTimeScale, 0.55f, 1.55f));
+				_animTree.Set("parameters/move/blend_position", new Vector2(
+					Mathf.Clamp(velLocal.X, -1.0f, 1.0f),
+					Mathf.Clamp(velLocal.Y, -1.0f, 1.0f)
+				));
+			}
 		}
 		else
 		{
 			_corriendoAnim = false;
 			string stQuieto = (ModoKungFu && !ModoCasual)
-				? "kf_idle"
+				? (ModoKatanaFight ? "kf_katana_idle" : "kf_idle")
 				: (ModoCasual ? "idle_stand" : "idle_armed");
 			CambiarEstadoAnim(stQuieto);
 		}
@@ -1812,10 +2357,70 @@ public partial class AvatarRigController : Node3D
 		if (_timerDetonar > 0.0f) _timerDetonar = Mathf.Max(0.0f, _timerDetonar - dt);
 		if (_timerSitEnter > 0.0f) _timerSitEnter = Mathf.Max(0.0f, _timerSitEnter - dt);
 		if (_timerSitExit > 0.0f) _timerSitExit = Mathf.Max(0.0f, _timerSitExit - dt);
+		if (_timerClimb1m > 0.0f)
+		{
+			_timerClimb1m = Mathf.Max(0.0f, _timerClimb1m - dt);
+			if (_timerClimb1m <= 0.0f) cambioVis = true;
+		}
+		if (_timerLand > 0.0f) _timerLand = Mathf.Max(0.0f, _timerLand - dt);
+		if (_timerLandBloqueo > 0.0f) _timerLandBloqueo = Mathf.Max(0.0f, _timerLandBloqueo - dt);
 		if (_timerKfAccion > 0.0f)
 		{
+			bool prevEnMano = KatanaDebeEstarEnMano();
 			_timerKfAccion = Mathf.Max(0.0f, _timerKfAccion - dt);
-			if (_timerKfAccion <= 0.0f) { _kfAccionActual = ""; cambioVis = true; }
+			if (_timerKfAccion <= 0.0f)
+			{
+				if (!string.IsNullOrEmpty(_kfColaAnim))
+				{
+					string sig = _kfColaAnim;
+					float sigDur = _kfColaDur;
+					float sigScale = _kfColaScale;
+					bool sigInt = _kfColaInterrumpible;
+					_kfColaAnim = "";
+					ReproducirAccionKungFu(sig, sigDur, sigScale, sigInt);
+				}
+				else
+				{
+					_kfAccionActual = "";
+					_kfEstadoTransActual = "";
+					_kfAccionInterrumpible = false;
+					cambioVis = true;
+				}
+			}
+			else if (KatanaDebeEstarEnMano() != prevEnMano) cambioVis = true;
+		}
+		// Rotación orgánica de las 5 guardias quietas con katana (kf_katana_idle + kat_idle_1..4)
+		if (ModoKungFu && ModoKatanaFight && _estadoAnimActual == "kf_katana_idle" && _nodeKatIdleDyn != null)
+		{
+			_katIdleCycleTimer -= dt;
+			if (_katIdleCycleTimer <= 0.0f)
+			{
+				string[] idlesKat = { "kf_katana_idle", "kat_idle_1", "kat_idle_2", "kat_idle_3", "kat_idle_4" };
+				_katIdleVariant = (_katIdleVariant + 1) % idlesKat.Length;
+				var libI = AvatarCatalog.ObtenerAnimLibraryCompartida();
+				string cand = idlesKat[_katIdleVariant];
+				if (libI != null && libI.HasAnimation(cand))
+				{
+					_nodeKatIdleDyn.Animation = cand;
+				}
+				_katIdleCycleTimer = _katIdleVariant == 0 ? 4.2f : 6.2f;
+			}
+		}
+		if (_katanaSlashVfxTimer > 0.0f)
+		{
+			_katanaSlashVfxTimer = Mathf.Max(0.0f, _katanaSlashVfxTimer - dt);
+			if (_katanaSlashVfx != null && GodotObject.IsInstanceValid(_katanaSlashVfx))
+			{
+				bool visSlash = _katanaSlashVfxTimer > 0.0f && KatanaDebeEstarEnMano();
+				_katanaSlashVfx.Visible = visSlash;
+				if (visSlash && _katanaSlashMat != null)
+				{
+					float u = Mathf.Clamp(_katanaSlashVfxTimer / Mathf.Max(0.01f, _katanaSlashVfxDur), 0.0f, 1.0f);
+					float alpha = Mathf.Sin(u * Mathf.Pi) * 0.78f;
+					_katanaSlashMat.AlbedoColor = new Color(0.24f, 1.0f, 0.58f, alpha);
+					_katanaSlashVfx.Scale = new Vector3(1.0f, 1.0f, Mathf.Lerp(0.45f, 1.55f, Mathf.Sin(u * Mathf.Pi)));
+				}
+			}
 		}
 		if (cambioVis) ActualizarVisibilidadArmas();
 
@@ -2073,8 +2678,16 @@ public partial class AvatarRigController : Node3D
 			return;
 		}
 
-		// En Modo Casual o Kung Fu el avatar combate/camina desarmado (sin giro táctico ni IK de arma)
-		if (ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu) return;
+		// En Modo Casual, ClimbUp 1m o Kung Fu el avatar combate/trepa sin IK de rifle (en Katana cerramos firme el puño derecho sobre la empuñadura)
+		if (_timerClimb1m > 0.0f) return;
+		if (ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu)
+		{
+			if (KatanaDebeEstarEnMano())
+			{
+				AplicarCierreDedos(_dedosDer, _pulgarDer, 86.0f, true, false);
+			}
+			return;
+		}
 
 		// 4. Giro táctico de torso (bladed stance) para rifles/lanzadores + torsión dinámica en tajos/golpes melee (omitir en Prone)
 		var def = ArmaRigs[_armaActual];

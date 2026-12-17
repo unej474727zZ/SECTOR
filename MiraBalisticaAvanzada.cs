@@ -117,7 +117,7 @@ public partial class MiraBalisticaAvanzada : Control
 		if (_contenedorTexto != null && GodotObject.IsInstanceValid(_contenedorTexto)) return;
 
 		// En PC (incluyendo GPUs integradas) usamos contraste dinámico compartido; en móvil se omite por ancho de banda.
-		var shContraste = !_esMovil ? ResourceLoader.Load<Shader>("res://shaders/texto_contraste_dinamico.gdshader") : null;
+		var shContraste = (!_esMovil && !GestorGraficosMaracay.EsGpuIntegradaActual) ? ResourceLoader.Load<Shader>("res://shaders/texto_contraste_dinamico.gdshader") : null;
 		var matContraste = shContraste != null ? new ShaderMaterial { Shader = shContraste } : null;
 
 		_contenedorTexto = new VBoxContainer
@@ -331,7 +331,7 @@ public partial class MiraBalisticaAvanzada : Control
 		Color colBlanco = (_obstruido || _esBlancoCritico || _esBlancoExplosivo) ? col : new Color(0.94f, 0.98f, 0.95f, 1.0f);
 
 		// En móvil (sin hint_screen_texture para mantener FPS altos): adaptar tinta/borde dinámicamente según día claro vs noche
-		if (_esMovil)
+		if (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual)
 		{
 			bool esDiaClaro = !(_mundo?.Clima?.LucesAutomaticasActivas ?? false);
 			Color bordeMovil = esDiaClaro ? new Color(0.98f, 0.99f, 1.0f, 0.96f) : new Color(0.01f, 0.01f, 0.02f, 0.96f);

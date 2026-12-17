@@ -149,46 +149,49 @@ public partial class SenalizacionMaracay : Node3D
 					Vector3 yAxis = zAxis.Cross(xAxis).Normalized();
 					Basis basisPlano = new Basis(xAxis, yAxis, zAxis);
 
-					// 1. Texto limpio y proporcionado pintado sobre el asfalto (se acopla por raycast a la pendiente exacta en el 1er frame)
+					// 1. Texto limpio y proporcionado pintado sobre el asfalto (en móvil se omite para ahorrar ~487 nodos Label3D y raycasts; se mantiene en HUD + postes de esquina)
 					Vector3 posTexto = new Vector3(mid3.X, mid3.Y + 0.06f, mid3.Z);
 					bool esMovilRot = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
-					var lbl = new Label3D
+					if (!esMovilRot)
 					{
-						Text = nombre.ToUpperInvariant(),
-						FontSize = esAvenida ? 44 : 38,
-						PixelSize = esAvenida ? 0.019f : 0.016f,
-						OutlineSize = 6,
-						Modulate = esAvenida ? new Color(1.0f, 0.90f, 0.24f, 0.66f) : new Color(1.0f, 1.0f, 1.0f, 0.62f),
-						OutlineModulate = new Color(0.04f, 0.05f, 0.07f, 0.40f),
-						Billboard = BaseMaterial3D.BillboardModeEnum.Disabled,
-						AlphaCut = Label3D.AlphaCutMode.Discard,
-						DoubleSided = true,
-						Shaded = false,
-						CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-						RenderPriority = 12,
-						VisibilityRangeEnd = esMovilRot ? 24.0f : 34.0f,
-						Transform = new Transform3D(basisPlano, posTexto)
-					};
-					contAsfalto.AddChild(lbl);
+						var lbl = new Label3D
+						{
+							Text = nombre.ToUpperInvariant(),
+							FontSize = esAvenida ? 44 : 38,
+							PixelSize = esAvenida ? 0.019f : 0.016f,
+							OutlineSize = 6,
+							Modulate = esAvenida ? new Color(1.0f, 0.90f, 0.24f, 0.66f) : new Color(1.0f, 1.0f, 1.0f, 0.62f),
+							OutlineModulate = new Color(0.04f, 0.05f, 0.07f, 0.40f),
+							Billboard = BaseMaterial3D.BillboardModeEnum.Disabled,
+							AlphaCut = Label3D.AlphaCutMode.Discard,
+							DoubleSided = true,
+							Shaded = false,
+							CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+							RenderPriority = 12,
+							VisibilityRangeEnd = 34.0f,
+							Transform = new Transform3D(basisPlano, posTexto)
+						};
+						contAsfalto.AddChild(lbl);
 
-					var puntoRot = new RotuloCallePunto
-					{
-						Nombre = nombre,
-						Posicion = posTexto,
-						EsAvenida = esAvenida
-					};
-					_puntosRotulos.Add(puntoRot);
-					_rotulosPorAjustar.Add(new RotuloPendienteSnap
-					{
-						Label = lbl,
-						Punto = puntoRot,
-						PosXZ = mid,
-						DirXZ = dir
-					});
+						var puntoRot = new RotuloCallePunto
+						{
+							Nombre = nombre,
+							Posicion = posTexto,
+							EsAvenida = esAvenida
+						};
+						_puntosRotulos.Add(puntoRot);
+						_rotulosPorAjustar.Add(new RotuloPendienteSnap
+						{
+							Label = lbl,
+							Punto = puntoRot,
+							PosXZ = mid,
+							DirXZ = dir
+						});
+						TotalRotulosAsfalto++;
+					}
 
 					listaMismo.Add(mid);
 					todasLasPosiciones.Add(mid);
-					TotalRotulosAsfalto++;
 
 					// 2. Letrero discreto de esquina sin marco opaco cada ~58m
 					bool posteCerca = false;

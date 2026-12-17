@@ -1108,6 +1108,7 @@ public partial class ParqueSantosMichelena : Node3D
 				Name = "Reja_Zocalo_MM",
 				Multimesh = _mmRejaZocalo,
 				MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.67f, 0.63f), Roughness = 0.88f },
+				CastShadow = _esMovil ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
 				VisibilityRangeEnd = visReja
 			});
 			_nodoBase.AddChild(new MultiMeshInstance3D
@@ -1115,6 +1116,7 @@ public partial class ParqueSantosMichelena : Node3D
 				Name = "Reja_Metalica_MM",
 				Multimesh = _mmRejaMetal,
 				MaterialOverride = _matRejaEscombro,
+				CastShadow = _esMovil ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
 				VisibilityRangeEnd = visReja
 			});
 		}

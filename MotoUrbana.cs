@@ -396,7 +396,7 @@ public partial class MotoUrbana : CharacterBody3D
 			RotationDegrees = new Vector3(-7.0f, 0.0f, 0.0f),
 			LightColor = new Color(1.0f, 0.96f, 0.84f),
 			LightEnergy = 5.4f,
-			SpotRange = _esMovil ? 26.0f : 46.0f,
+			SpotRange = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 26.0f : 46.0f,
 			SpotAngle = 38.0f,
 			SpotAttenuation = 1.35f,
 			ShadowEnabled = false,
@@ -1336,6 +1336,21 @@ void fragment() {
 		_cooldownChoqueArbol = Mathf.Max(0.0f, _cooldownChoqueArbol - dt);
 		_cooldownImpactoChoque = Mathf.Max(0.0f, _cooldownImpactoChoque - dt);
 		_cooldownBache = Mathf.Max(0.0f, _cooldownBache - dt);
+		if (_cooldownAtropelloJugador > 0.0f) _cooldownAtropelloJugador -= dt;
+
+		// Salida ultra-rápida para motos estacionadas intactas, quietas y sin fuego (ahorra CPU Jolt y térmica cada tick)
+		if (!Ocupada && !Destruida && !EnFuego && !TumbadaEnSuelo && !Aplastada &&
+			SaludPorcentaje >= 0.62f && TemperaturaChasis < 40.0f &&
+			Mathf.Abs(_velocidadLineal) < 0.05f && _velCaidaHoriz.LengthSquared() < 0.01f &&
+			Velocity.LengthSquared() < 0.004f && IsOnFloor())
+		{
+			if ((++_tickLucesMoto & 7) == 0)
+			{
+				ActualizarLuces(frenando: false);
+				ActualizarTermicaIncendio(dt * 8.0f);
+			}
+			return;
+		}
 
 		if (Ocupada || ((++_tickLucesMoto & 3) == 0))
 		{
@@ -1343,7 +1358,6 @@ void fragment() {
 		}
 
 		// Fuego activo en motor/tanque -> consume vida gradualmente hasta explotar
-		if (_cooldownAtropelloJugador > 0.0f) _cooldownAtropelloJugador -= dt;
 		ActualizarTermicaIncendio(dt);
 		if (Destruida) return;
 

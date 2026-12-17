@@ -77,8 +77,8 @@ public partial class InterioresManager : Node3D
 		if (_esMovil)
 		{
 			_maxActivos = 1;
-			_radioHidratar = 13.5f;
-			_radioDescargar = 22.0f;
+			_radioHidratar = 7.0f;
+			_radioDescargar = 16.0f;
 		}
 		else if (_esGpuIntegrada)
 		{
@@ -562,9 +562,10 @@ public partial class InterioresManager : Node3D
 		// Si circula en vehículo o se desplaza rápido a pie por la avenida, pausar nuevas hidrataciones automáticas para mantener 0 tirones
 		float velAprox = focoPos.DistanceTo(_ultimaPosEval) / intervaloCheck;
 		_ultimaPosEval = focoPos;
+		// En móvil: jamás hidratar interiores automáticamente mientras vas en vehículo o corriendo por la acera (evita tirones de 170-530ms)
 		bool enCualquierVehiculo = _jugador.EnVehiculo || _jugador.EnMoto || _jugador.EnTanque;
 		bool altaVelocidad = _esMovil
-			? ((enCualquierVehiculo && velAprox > 3.0f) || velAprox > 2.4f)
+			? (enCualquierVehiculo || velAprox > 1.5f)
 			: (_esGpuIntegrada ? ((enCualquierVehiculo && velAprox > 5.0f) || velAprox > 3.5f) : (enCualquierVehiculo && velAprox > 14.0f));
 
 		// 1. Descargar (evict) el interior más lejano si supera _radioDescargar y no ha sido promovido a destructible
@@ -590,7 +591,7 @@ public partial class InterioresManager : Node3D
 		if (altaVelocidad) return;
 
 		ulong ahoraMs = Time.GetTicksMsec();
-		ulong cooldownMs = _esMovil ? 1200UL : (_esGpuIntegrada ? 900UL : 0UL);
+		ulong cooldownMs = _esMovil ? 2400UL : (_esGpuIntegrada ? 900UL : 0UL);
 		if (cooldownMs > 0 && (ahoraMs - _ultimaHidratacionAutoMs) < cooldownMs) return;
 
 		// 2. Si había una hidratación diferida tras desalojo móvil, completarla limpiamente (0 ping-pong)

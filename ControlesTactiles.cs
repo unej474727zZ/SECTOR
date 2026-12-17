@@ -375,6 +375,15 @@ public partial class ControlesTactiles : Control
 			Rect = new Rect2(xFuego, yC4 - gap * 0.5f, wFuego, 46.0f * _escala),
 			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
 		});
+		_botones.Add(new RectBoton
+		{
+			Id = "KF_KATANA",
+			Texto = "KATANA",
+			ColorFondo = new Color(0.08f, 0.58f, 0.36f, 0.30f),
+			ColorBorde = new Color(0.28f, 1.0f, 0.62f, 0.94f),
+			Rect = new Rect2(xKfCol, yC4 - hSec - gap, wSec, hSec),
+			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
+		});
 
 		// ▲ SUBIR y ▼ BAJAR (EXCLUSIVOS al volar el DRON FPV)
 		_botones.Add(new RectBoton
@@ -644,7 +653,7 @@ public partial class ControlesTactiles : Control
 		if (btn.Id == "DRON_UP" || btn.Id == "DRON_DN") return !enVeh && _jugador.EnModoDron;
 		if (btn.Id == "USAR") return _jugador.NecesitaUsar;
 		if (btn.Id == "DETONAR") return enVeh || (!_jugador.EnModoDron && !_jugador.EnModoKungFu && (_jugador.CargandoObjeto || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados));
-		if (btn.Id == "KF_PATADA" || btn.Id == "KF_BLOQ" || btn.Id == "KF_ROLL" || btn.Id == "KF_TAUNT")
+		if (btn.Id == "KF_PATADA" || btn.Id == "KF_BLOQ" || btn.Id == "KF_ROLL" || btn.Id == "KF_TAUNT" || btn.Id == "KF_KATANA")
 			return _jugador.EnModoKungFu;
 		if (btn.Id == "SUBIR_M" || btn.Id == "BAJAR_M")
 			return false;
@@ -889,11 +898,13 @@ public partial class ControlesTactiles : Control
 			return;
 		}
 
-		// 2. Minimapa (esquina superior derecha) -> alternar mapa grande
+		// 2. Minimapa (esquina superior derecha) -> alternar mapa grande (funciona a pie y dentro de cualquier vehículo)
 		if (_jugador.PuntoEnMinimapa(touch.Position))
 		{
+			_ultimoTapMs = 0;
 			_dedosUiBloqueados.Add(touch.Index);
 			_jugador.AlternarMapaMovil(touch.Position);
+			GetViewport()?.SetInputAsHandled();
 			return;
 		}
 
@@ -1257,6 +1268,7 @@ public partial class ControlesTactiles : Control
 		if (id == "KF_PATADA") { _jugador.EjecutarPatadaKungFu(); QueueRedraw(); return; }
 		if (id == "KF_ROLL") { _jugador.EjecutarEsquiveKungFu(); QueueRedraw(); return; }
 		if (id == "KF_TAUNT") { _jugador.EjecutarTauntKungFu(); QueueRedraw(); return; }
+		if (id == "KF_KATANA") { _jugador.AlternarKatanaFight(); QueueRedraw(); return; }
 
 		if (id == "FUEGO")
 		{
@@ -1537,7 +1549,11 @@ public partial class ControlesTactiles : Control
 				"LOGS" => _feedbackLogsTimer > 0.0f ? "COPIADO!" : btn.Texto,
 				"GFX" => _jugador != null ? _jugador.EtiquetaCalidadGrafica : "GFX",
 				"VISTA" => (_jugador != null && _jugador.EnTerceraPersona) ? "3ªP ⇄ 1ªP" : "1ªP ⇄ 3ªP",
-				"FIGHT" => (_jugador != null && _jugador.EnModoKungFu) ? "FIGHT ON" : "FIGHT",
+				"FIGHT" => (_jugador != null && _jugador.EnModoKungFu) ? (_jugador.EnModoKatanaFight ? "KATANA ON" : "FIGHT ON") : "FIGHT",
+				"KF_KATANA" => (_jugador != null && _jugador.EnModoKatanaFight) ? "⚔ PUÑOS" : "⚔ KATANA",
+				"KF_PATADA" => (_jugador != null && _jugador.EnModoKatanaFight) ? "KICK/DASH" : "PATADA",
+				"KF_BLOQ" => (_jugador != null && _jugador.EnModoKatanaFight) ? "PARRY" : "BLOQ",
+				"KF_TAUNT" => (_jugador != null && _jugador.EnModoKatanaFight) ? "⚡ PODER" : "TAUNT",
 				"SONAR" => (_jugador != null && !_jugador.SonarListo) ? $"{_jugador.CooldownSonar:F0}s" : "SONAR",
 				"NVG" => (_jugador != null && _jugador.VisionNocturnaActiva) ? "NVG ON" : "NVG",
 				"RADIO" => RadioTranceManager.Instancia != null && RadioTranceManager.Instancia.EstaSonando
@@ -1562,6 +1578,7 @@ public partial class ControlesTactiles : Control
 			bool turboActivo = (btn.Id == "TURBO" && !esProneBtn && ((enVeh || enDron) ? _turboToggle : (ModoMarchaMovil == 1 || ModoMarchaMovil == 2))) ||
 							   (btn.Id == "ZOOM" && _jugador != null && _jugador.ZoomOpticoActivo) ||
 							   (btn.Id == "FIGHT" && _jugador != null && _jugador.EnModoKungFu) ||
+							   (btn.Id == "KF_KATANA" && _jugador != null && _jugador.EnModoKatanaFight) ||
 							   (btn.Id == "VISTA") ||
 							   (btn.Id == "MIC" && _btnMicPresionado) ||
 							   (btn.Id == "CHAT" && ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0) ||
@@ -1625,23 +1642,28 @@ public partial class ControlesTactiles : Control
 
 		bool cargandoObj = !enTanque && !enMoto && _jugador != null && _jugador.CargandoObjeto;
 		bool enKungFu = !enTanque && !enMoto && !cargandoObj && _jugador != null && _jugador.EnModoKungFu;
+		bool enKatana = enKungFu && _jugador.EnModoKatanaFight;
 		bool enCasual = !enTanque && !enMoto && !cargandoObj && !enKungFu && _jugador != null && _jugador.EnModoCasual;
 		string titulo = cargandoObj
 			? "LANZAR"
-			: (enKungFu
-				? "PUÑO"
-				: (enCasual
-					? "CASUAL"
-					: (_autoFireActivo
-						? "FUEGO: FIJADO"
-						: (enTanque ? "125mm AUTO" : (enMoto ? "TIRO AUTO" : "FUEGO")))));
+			: (enKatana
+				? "CORTE"
+				: (enKungFu
+					? "PUÑO"
+					: (enCasual
+						? "CASUAL"
+						: (_autoFireActivo
+							? "FUEGO: FIJADO"
+							: (enTanque ? "125mm AUTO" : (enMoto ? "TIRO AUTO" : "FUEGO"))))));
 		string sub = cargandoObj
 			? $"{_jugador.MasaObjetoCargadoKg:F1} KG"
-			: (enKungFu
-				? "COMBO KUNG FU"
-				: (enCasual
-					? "SIN ARMA"
-					: (_autoFireActivo ? "TOCA PARA PARAR" : "DISPARO AUTO")));
+			: (enKatana
+				? "COMBO KATANA"
+				: (enKungFu
+					? "COMBO KUNG FU"
+					: (enCasual
+						? "SIN ARMA"
+						: (_autoFireActivo ? "TOCA PARA PARAR" : "DISPARO AUTO"))));
 
 		Vector2 ts = font.GetStringSize(titulo, HorizontalAlignment.Left, -1, btn.FontSize);
 		Vector2 p = btn.Rect.Position + new Vector2((btn.Rect.Size.X - ts.X) * 0.5f, btn.Rect.Size.Y * 0.45f + ts.Y * 0.28f);

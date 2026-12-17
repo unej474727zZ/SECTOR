@@ -139,6 +139,95 @@ public partial class BinocularesUi : CanvasLayer
 		_lienzo?.QueueRedraw();
 	}
 
+	private static readonly string[] PuntosCardinales = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+
+	private static string ObtenerPuntoCardinal(float azDeg)
+	{
+		float norm = ((azDeg % 360.0f) + 360.0f) % 360.0f;
+		int idx = ((int)Mathf.Floor((norm + 22.5f) / 45.0f)) & 7;
+		return PuntosCardinales[idx];
+	}
+
+	private void DibujarCintaBrujula(Font font, Vector2 vp, float camAz, float uiSc, float yCentro, float rLente)
+	{
+		float wTape = Mathf.Clamp(Mathf.Min(vp.X * 0.44f, rLente * 1.85f), 220.0f * uiSc, vp.X * 0.62f);
+		float hTape = 30.0f * uiSc;
+		float x0 = (vp.X - wTape) * 0.5f;
+		float x1 = x0 + wTape;
+		float midX = vp.X * 0.5f;
+		float yTop = yCentro - hTape * 0.5f;
+		float yBot = yCentro + hTape * 0.5f;
+
+		_lienzo.DrawRect(new Rect2(x0, yTop, wTape, hTape), new Color(0.01f, 0.035f, 0.08f, 0.76f), true);
+		Color borde = new Color(0.32f, 0.90f, 1.0f, 0.55f);
+		_lienzo.DrawLine(new Vector2(x0, yTop), new Vector2(x1, yTop), borde, Mathf.Max(1.0f, 1.3f * uiSc));
+		_lienzo.DrawLine(new Vector2(x0, yBot), new Vector2(x1, yBot), borde, Mathf.Max(1.0f, 1.3f * uiSc));
+
+		// Rango angular visible en la cinta: ±65° alrededor del azimut actual
+		const float rangoDeg = 65.0f;
+		float pxPorDeg = (wTape * 0.5f) / rangoDeg;
+		int degMin = Mathf.FloorToInt((camAz - rangoDeg) / 5.0f) * 5;
+		int degMax = Mathf.CeilToInt((camAz + rangoDeg) / 5.0f) * 5;
+		int fsCard = Mathf.Max(11, Mathf.RoundToInt(17.0f * uiSc));
+		int fsSub = Mathf.Max(9, Mathf.RoundToInt(13.5f * uiSc));
+		int fsNum = Mathf.Max(8, Mathf.RoundToInt(11.0f * uiSc));
+
+		for (int d = degMin; d <= degMax; d += 5)
+		{
+			float diff = d - camAz;
+			float x = midX + diff * pxPorDeg;
+			if (x < x0 + 6.0f || x > x1 - 6.0f) continue;
+
+			float normFade = 1.0f - Mathf.Clamp(Mathf.Abs(diff) / rangoDeg, 0.0f, 1.0f);
+			float alpha = Mathf.Clamp(normFade * 2.2f, 0.15f, 1.0f);
+			int degMod = ((d % 360) + 360) % 360;
+
+			bool esCardPrincipal = (degMod % 90) == 0;
+			bool esCardInter = (degMod % 45) == 0 && !esCardPrincipal;
+			bool esQuince = (degMod % 15) == 0;
+
+			float tickH = esCardPrincipal ? 7.0f * uiSc : (esQuince ? 5.0f * uiSc : 3.0f * uiSc);
+			Color colTick = esCardPrincipal
+				? (degMod == 0 ? new Color(1.0f, 0.86f, 0.28f, alpha) : new Color(0.55f, 0.96f, 1.0f, alpha))
+				: new Color(0.45f, 0.82f, 0.95f, alpha * 0.72f);
+			_lienzo.DrawLine(new Vector2(x, yBot - tickH), new Vector2(x, yBot), colTick, Mathf.Max(1.0f, 1.2f * uiSc));
+
+			string lbl = degMod switch
+			{
+				0 => "N",
+				45 => "NE",
+				90 => "E",
+				135 => "SE",
+				180 => "S",
+				225 => "SO",
+				270 => "O",
+				315 => "NO",
+				_ => (degMod % 30 == 0) ? degMod.ToString() : null
+			};
+			if (lbl != null)
+			{
+				int fsL = esCardPrincipal ? fsCard : (esCardInter ? fsSub : fsNum);
+				Color colL = degMod == 0
+					? new Color(1.0f, 0.86f, 0.28f, alpha)
+					: (esCardPrincipal ? new Color(0.95f, 0.99f, 1.0f, alpha) : (esCardInter ? new Color(0.55f, 0.94f, 1.0f, alpha * 0.92f) : new Color(0.68f, 0.84f, 0.94f, alpha * 0.72f)));
+				Vector2 szL = font.GetStringSize(lbl, HorizontalAlignment.Left, -1, fsL);
+				Vector2 posL = new Vector2(x - szL.X * 0.5f, yBot - tickH - 3.0f * uiSc);
+				_lienzo.DrawString(font, posL + new Vector2(1.0f, 1.0f), lbl, HorizontalAlignment.Left, -1, fsL, new Color(0, 0, 0, 0.82f * alpha));
+				_lienzo.DrawString(font, posL, lbl, HorizontalAlignment.Left, -1, fsL, colL);
+			}
+		}
+
+		// Indicador central fijo (triángulo dorado superior)
+		float triW = 5.5f * uiSc;
+		float triH = 6.5f * uiSc;
+		_lienzo.DrawColoredPolygon(new[]
+		{
+			new Vector2(midX, yTop + triH),
+			new Vector2(midX - triW, yTop - 1.0f),
+			new Vector2(midX + triW, yTop - 1.0f)
+		}, new Color(1.0f, 0.86f, 0.28f, 0.96f));
+	}
+
 	private void DibujarOptica()
 	{
 		if (!Activo || _lienzo == null) return;
@@ -198,13 +287,15 @@ public partial class BinocularesUi : CanvasLayer
 		if (font != null)
 		{
 			float padSc = _esMovil ? 1.0f : Mathf.Clamp(uiSc, 0.45f, 1.2f);
-			string hdr = $"BINOCULARES ÓPTICOS  ·  ZOOM {aumento:F0}x  ·  AZ {camAz:F0}°  ·  ELEV {camEl:F0}°";
+			string card = ObtenerPuntoCardinal(camAz);
+			string hdr = $"BINOCULARES ÓPTICOS  ·  ZOOM {aumento:F0}x  ·  AZ {camAz:F0}° {card}  ·  ELEV {camEl:F0}°";
 			int fs = AjustarFuente(hdr, Mathf.RoundToInt(22.0f * uiSc), vp.X * 0.62f);
 			Vector2 szH = font.GetStringSize(hdr, HorizontalAlignment.Left, -1, fs);
 			float yHdr = 34.0f * uiSc;
 			_lienzo.DrawRect(new Rect2((vp.X - szH.X) * 0.5f - 14.0f * padSc, yHdr - fs - 4.0f * padSc, szH.X + 28.0f * padSc, fs + 12.0f * padSc), new Color(0.01f, 0.03f, 0.07f, 0.82f), true);
 			_lienzo.DrawString(font, new Vector2((vp.X - szH.X) * 0.5f, yHdr), hdr, HorizontalAlignment.Left, -1, fs, new Color(0.42f, 0.96f, 1.0f));
 
+			float yBajoEncabezado = yHdr + 10.0f * padSc;
 			// Guía clara de planetas y Luna visibles en tiempo real sobre Maracay ahora mismo
 			if (_cielo != null && !string.IsNullOrEmpty(_cielo.ResumenVisiblesAhora))
 			{
@@ -214,7 +305,11 @@ public partial class BinocularesUi : CanvasLayer
 				float yVis = yHdr + (fsV + 14.0f * padSc);
 				_lienzo.DrawRect(new Rect2((vp.X - szV.X) * 0.5f - 12.0f * padSc, yVis - fsV - 3.0f * padSc, szV.X + 24.0f * padSc, fsV + 10.0f * padSc), new Color(0.01f, 0.03f, 0.07f, 0.78f), true);
 				_lienzo.DrawString(font, new Vector2((vp.X - szV.X) * 0.5f, yVis), vis, HorizontalAlignment.Left, -1, fsV, new Color(0.92f, 0.97f, 1.0f, 0.96f));
+				yBajoEncabezado = yVis + 10.0f * padSc;
 			}
+
+			// Cinta de brújula táctica con puntos cardinales (N, NE, E, SE, S, SO, O, NO)
+			DibujarCintaBrujula(font, vp, camAz, uiSc, yBajoEncabezado + 18.0f * uiSc, rLente);
 		}
 
 		// Identificación automática de planetas, Luna, estrellas Hipparcos y nebulosas Messier en la mira

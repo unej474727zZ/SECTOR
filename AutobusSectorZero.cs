@@ -146,6 +146,9 @@ public partial class AutobusSectorZero : Node3D
 	private Godot.Collections.Array<Rid> _exclBus;
 
 	private readonly List<PasajeroSentado> _pasajerosABordo = new();
+	private float _acumHibernacionBus = 0.0f;
+	private bool _busHibernandoMovil = false;
+
 	private int MaxPasajeros => _esMovil ? 2 : 4;
 
 	private static readonly Vector3[] AsientosLocales =
@@ -558,6 +561,49 @@ public partial class AutobusSectorZero : Node3D
 		Vector3 pos = Bus.GlobalPosition;
 		Vector2 posXZ = new Vector2(pos.X, pos.Z);
 
+		// En móvil: hibernar física del autobús cuando está lejos del jugador (>110m) y avanzarlo sobre el spline sin Jolt ni chunk rebuilds remotos!
+		if (_esMovil && _mundo != null && _rutaSuave.Count >= 4 && !_yendoAGuardar)
+		{
+			var jugBus = _mundo.GetNodeOrNull<Node3D>("Jugador");
+			if (jugBus != null && IsInstanceValid(jugBus))
+			{
+				float distJugSq = jugBus.GlobalPosition.DistanceSquaredTo(pos);
+				if (distJugSq > (_busHibernandoMovil ? 100.0f * 100.0f : 115.0f * 115.0f))
+				{
+					if (!_busHibernandoMovil)
+					{
+						_busHibernandoMovil = true;
+						Bus.LinearVelocity = Vector3.Zero;
+						Bus.AngularVelocity = Vector3.Zero;
+						Bus.FreezeMode = RigidBody3D.FreezeModeEnum.Kinematic;
+						Bus.Freeze = true;
+					}
+					_acumHibernacionBus += dt;
+					if (_acumHibernacionBus >= 0.45f)
+					{
+						_acumHibernacionBus = 0.0f;
+						_idxSuave = (_idxSuave + 1) % _rutaSuave.Count;
+						Vector2 ptH = _rutaSuave[_idxSuave].Pos;
+						Vector2 ptNextH = _rutaSuave[(_idxSuave + 1) % _rutaSuave.Count].Pos;
+						Vector2 dirH = (ptNextH - ptH);
+						float yawH = dirH.LengthSquared() > 0.001f ? Mathf.Atan2(-dirH.X, -dirH.Y) : Bus.GlobalRotation.Y;
+						float syH = _mundo.ObtenerAlturaSuelo(ptH.X, ptH.Y);
+						Bus.GlobalPosition = new Vector3(ptH.X, syH + 0.14f, ptH.Y);
+						Bus.GlobalRotation = new Vector3(0.0f, yawH, 0.0f);
+					}
+					return;
+				}
+				else if (_busHibernandoMovil)
+				{
+					_busHibernandoMovil = false;
+					Bus.Freeze = false;
+					Bus.DespertarFisica();
+					_timerAtasco = 0.0f;
+					_ultimaPosChequeo = Bus.GlobalPosition;
+				}
+			}
+		}
+
 		if (_enParada)
 		{
 			_timerParada -= dt;
@@ -704,12 +750,26 @@ public partial class AutobusSectorZero : Node3D
 				_gestor?.Audio?.ReproducirBocinaCarro(Bus.GlobalPosition, esBus: true);
 				_cooldownBocinaBus = (float)GD.RandRange(4.2, 6.2);
 			}
-			// Si un auto estacionado o choque lo bloquea > 2.6s (y NO es el jugador parado en la calle), rodearlo suavemente sin trabarse jamás!
-			if (!esJugadorObst && _timerBloqueoObstaculo >= 2.6f)
+			// Si un auto estacionado o choque lo bloquea > 2.2s (y NO es el jugador a pie), rodearlo suavemente SIN subirse jamás a la acera!
+			if (!esJugadorObst && _timerBloqueoObstaculo >= 2.2f)
 			{
 				_timerBloqueoObstaculo = 0.0f;
-				_timerBypassObstaculo = 3.2f;
-				_evasionLateralBus = ladoObstBus >= 0.0f ? -2.25f : 2.25f;
+				_timerBypassObstaculo = 3.0f;
+				float candEv = ladoObstBus >= 0.0f ? -1.15f : 1.15f;
+				// Verificar que el desplazamiento lateral permanezca sobre asfalto libre (jamás subir al brocal/mediana)
+				Vector3 frChk = -Bus.GlobalTransform.Basis.Z;
+				Vector2 frChk2 = new Vector2(frChk.X, frChk.Z);
+				if (frChk2.LengthSquared() > 0.001f) frChk2 = frChk2.Normalized();
+				Vector2 derChk2 = new Vector2(-frChk2.Y, frChk2.X);
+				Vector2 ptCand = posXZ + frChk2 * 5.0f + derChk2 * candEv;
+				float yawChk = Mathf.Atan2(-frChk2.X, -frChk2.Y);
+				if (_mundo != null && !_mundo.ObbDentroDeCalzadaLibre(ptCand, yawChk, Bus.Spec.Dim.X * 0.45f, Bus.Spec.Dim.Z * 0.42f, 0.05f, false))
+				{
+					float altEv = -candEv;
+					Vector2 ptAlt = posXZ + frChk2 * 5.0f + derChk2 * altEv;
+					candEv = _mundo.ObbDentroDeCalzadaLibre(ptAlt, yawChk, Bus.Spec.Dim.X * 0.45f, Bus.Spec.Dim.Z * 0.42f, 0.05f, false) ? altEv : 0.0f;
+				}
+				_evasionLateralBus = candEv;
 			}
 			else
 			{
@@ -737,12 +797,13 @@ public partial class AutobusSectorZero : Node3D
 			velPerfilMs = Mathf.Min(velPerfilMs, Mathf.Lerp(1.6f, 7.6f, factorSeg));
 		}
 
-		// Anti-atasco inteligente: si quedó trabado > 5.5s sin ningún obstáculo frontal, avanza al siguiente tramo limpio del asfalto
+		// Anti-atasco inteligente: si quedó trabado o inclinado contra acera > 4.5s (y no es bloqueado por el jugador), reincorporar limpio sobre el eje de asfalto
 		_timerAtasco += dt;
-		if (_timerAtasco >= 5.5f)
+		if (_timerAtasco >= 4.5f)
 		{
 			_timerAtasco = 0.0f;
-			if (pos.DistanceSquaredTo(_ultimaPosChequeo) < 1.8f && distObst > 12.0f)
+			bool inclinadoOTrabado = pos.DistanceSquaredTo(_ultimaPosChequeo) < 2.2f || Bus.GlobalTransform.Basis.Y.Y < 0.88f;
+			if (inclinadoOTrabado && (!esJugadorObst || distObst > 10.0f))
 			{
 				_idxSuave = (_idxSuave + 2) % _rutaSuave.Count;
 				Vector2 pt = _rutaSuave[_idxSuave].Pos;
@@ -750,10 +811,21 @@ public partial class AutobusSectorZero : Node3D
 				Vector2 dirSeg = (ptNext - pt).Normalized();
 				float newYaw = Mathf.Atan2(-dirSeg.X, -dirSeg.Y);
 				float syRoad = _mundo.ObtenerAlturaSuelo(pt.X, pt.Y);
+				var spBus = GetWorld3D()?.DirectSpaceState;
+				if (spBus != null)
+				{
+					var qB = PhysicsRayQueryParameters3D.Create(new Vector3(pt.X, syRoad + 4.0f, pt.Y), new Vector3(pt.X, syRoad - 3.0f, pt.Y));
+					qB.CollisionMask = 1;
+					qB.Exclude = _exclBus ?? (_exclBus = new Godot.Collections.Array<Rid> { Bus.GetRid() });
+					var hB = spBus.IntersectRay(qB);
+					if (hB.Count > 0) syRoad = hB["position"].AsVector3().Y;
+				}
 				Bus.LinearVelocity = Vector3.Zero;
 				Bus.AngularVelocity = Vector3.Zero;
 				Bus.GlobalRotation = new Vector3(0.0f, newYaw, 0.0f);
-				Bus.GlobalPosition = new Vector3(pt.X, syRoad + 0.36f, pt.Y);
+				Bus.GlobalPosition = new Vector3(pt.X, syRoad + 0.14f, pt.Y);
+				_timerBypassObstaculo = 0.0f;
+				_evasionLateralBus = 0.0f;
 				TelemetriaLive.Info("AUTOBUS", $"Reincorporación suave a calzada ({pt.X:F1},{pt.Y:F1}) -> {ObtenerProximaParadaNombre()}");
 			}
 			_ultimaPosChequeo = pos;

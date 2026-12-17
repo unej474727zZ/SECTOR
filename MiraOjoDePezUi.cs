@@ -35,10 +35,20 @@ public partial class MiraOjoDePezUi : CanvasLayer
 	private ConfigMiraOptica _configActual;
 	private float _multiplicadorZoom = 1.0f;
 	private float _distanciaBlancoM = -1.0f;
+	private float _azimutDeg = 0.0f;
 	private Vector2 _desfaseOjoSuave = Vector2.Zero;
 	private float _nvgNivel = 0.0f;
 	private Vector2 _ultimoTamVp = Vector2.Zero;
 	private float _diametroLentePx = 360.0f;
+
+	private static readonly string[] PuntosCardinales = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+
+	private static string ObtenerPuntoCardinal(float azDeg)
+	{
+		float norm = ((azDeg % 360.0f) + 360.0f) % 360.0f;
+		int idx = ((int)Mathf.Floor((norm + 22.5f) / 45.0f)) & 7;
+		return PuntosCardinales[idx];
+	}
 
 	public void Inicializar(bool esMovil)
 	{
@@ -47,7 +57,7 @@ public partial class MiraOjoDePezUi : CanvasLayer
 		// Layer 8: por encima del mundo 3D y NVG (Layer 5), pero por debajo del HUD principal y controles táctiles (Layer 10)
 		Layer = 8;
 
-		int resLente = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 240 : 512;
+		int resLente = _esMovil ? 208 : (GestorGraficosMaracay.EsGpuIntegradaActual ? 240 : 512);
 		_subViewport = new SubViewport
 		{
 			Name = "ViewportMiraOpticaPiP",
@@ -55,8 +65,9 @@ public partial class MiraOjoDePezUi : CanvasLayer
 			OwnWorld3D = false,
 			TransparentBg = false,
 			Msaa3D = Viewport.Msaa.Disabled,
+			PositionalShadowAtlasSize = 0,
 			UseOcclusionCulling = true,
-			MeshLodThreshold = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 3.2f : 1.0f,
+			MeshLodThreshold = _esMovil ? 3.6f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 3.2f : 1.0f),
 			RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
 		};
 		AddChild(_subViewport);
@@ -67,7 +78,7 @@ public partial class MiraOjoDePezUi : CanvasLayer
 			Current = true,
 			Fov = 30.0f,
 			Near = 0.22f,
-			Far = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 360.0f : 1450.0f
+			Far = _esMovil ? 280.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 360.0f : 1450.0f)
 		};
 		_subViewport.AddChild(_camaraOptica);
 
@@ -182,9 +193,14 @@ public partial class MiraOjoDePezUi : CanvasLayer
 		_camaraOptica.CullMask = camaraPrincipal.CullMask;
 		_camaraOptica.Environment = camaraPrincipal.Environment;
 		_camaraOptica.Attributes = camaraPrincipal.Attributes;
-		_camaraOptica.Far = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual)
-			? 360.0f
-			: Mathf.Max(camaraPrincipal.Far, 1450.0f);
+		_camaraOptica.Far = _esMovil
+			? 280.0f
+			: (GestorGraficosMaracay.EsGpuIntegradaActual ? 360.0f : Mathf.Max(camaraPrincipal.Far, 1450.0f));
+
+		Vector3 fwdCam = -camaraPrincipal.GlobalTransform.Basis.Z;
+		float az = Mathf.RadToDeg(Mathf.Atan2(fwdCam.X, -fwdCam.Z));
+		if (az < 0.0f) az += 360.0f;
+		_azimutDeg = az;
 
 		// Escala y centrado circular perfecto del lente en pantalla (dejando el fondo periférico libre en 1x)
 		Vector2 vp = GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280.0f, 720.0f);
@@ -286,28 +302,90 @@ public partial class MiraOjoDePezUi : CanvasLayer
 		// Aro interior fino del vidrio
 		_reticulaControl.DrawArc(c, rVidrio, 0.0f, Mathf.Tau, 64, colAro, 2.0f, true);
 
-		// Telemetría óptica compacta en el arco inferior dentro del cristal (zoom real + distancia láser)
+		// Telemetría óptica compacta + brújula cardinal dentro del cristal (zoom, distancia láser y puntos cardinales)
 		Font font = ThemeDB.FallbackFont;
 		if (font != null)
 		{
 			string nomOpt = _configActual?.NombreOptica ?? "OPTICS";
 			string distTxt = _distanciaBlancoM > 0.5f ? $"{_distanciaBlancoM:F0} m" : "--- m";
-			string info = $"{_multiplicadorZoom:F1}x  ·  {distTxt}";
-			int fs = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.082f), _esMovil ? 12 : 8, 18);
+			string card = ObtenerPuntoCardinal(_azimutDeg);
+			string info = $"{_multiplicadorZoom:F1}x  ·  {distTxt}  ·  {_azimutDeg:F0}° {card}";
+			int fs = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.078f), _esMovil ? 11 : 8, 17);
 			Vector2 sz = font.GetStringSize(info, HorizontalAlignment.Left, -1, fs);
-			Vector2 posTxt = new Vector2(c.X - sz.X * 0.5f, c.Y + rVidrio * 0.82f);
+			Vector2 posTxt = new Vector2(c.X - sz.X * 0.5f, c.Y + rVidrio * 0.83f);
 
 			Color colInfo = _nvgNivel > 0.25f
 				? new Color(0.45f, 1.0f, 0.55f, 0.95f * a)
-				: new Color(0.95f, 0.98f, 1.0f, 0.92f * a);
+				: new Color(0.95f, 0.98f, 1.0f, 0.94f * a);
 			_reticulaControl.DrawString(font, posTxt + new Vector2(1.0f, 1.0f), info, HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.88f * a));
 			_reticulaControl.DrawString(font, posTxt, info, HorizontalAlignment.Left, -1, fs, colInfo);
 
-			int fsTop = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.064f), _esMovil ? 10 : 7, 14);
+			int fsTop = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.060f), _esMovil ? 10 : 7, 14);
 			Vector2 szTop = font.GetStringSize(nomOpt, HorizontalAlignment.Left, -1, fsTop);
-			Vector2 posTop = new Vector2(c.X - szTop.X * 0.5f, c.Y - rVidrio * 0.78f);
+			Vector2 posTop = new Vector2(c.X - szTop.X * 0.5f, c.Y - rVidrio * 0.80f);
 			_reticulaControl.DrawString(font, posTop + new Vector2(1.0f, 1.0f), nomOpt, HorizontalAlignment.Left, -1, fsTop, new Color(0, 0, 0, 0.80f * a));
 			_reticulaControl.DrawString(font, posTop, nomOpt, HorizontalAlignment.Left, -1, fsTop, new Color(0.76f, 0.92f, 1.0f, 0.78f * a));
+
+			// Cinta de brújula óptica compacta en el arco superior del lente (N, NE, E, SE, S, SO, O, NO)
+			float yComp = c.Y - rVidrio * 0.62f;
+			float halfW = rVidrio * 0.56f;
+			float xMinC = c.X - halfW;
+			float xMaxC = c.X + halfW;
+			const float rangoDeg = 55.0f;
+			float pxPerDeg = halfW / rangoDeg;
+
+			Color colBaseC = _nvgNivel > 0.25f
+				? new Color(0.38f, 1.0f, 0.52f, 0.65f * a)
+				: new Color(0.72f, 0.92f, 1.0f, 0.62f * a);
+			_reticulaControl.DrawLine(new Vector2(xMinC, yComp), new Vector2(xMaxC, yComp), colBaseC, 1.2f, true);
+
+			int degMin = Mathf.FloorToInt((_azimutDeg - rangoDeg) / 15.0f) * 15;
+			int degMax = Mathf.CeilToInt((_azimutDeg + rangoDeg) / 15.0f) * 15;
+			int fsCard = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.072f), _esMovil ? 11 : 8, 15);
+			int fsInter = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.058f), _esMovil ? 9 : 7, 12);
+
+			for (int d = degMin; d <= degMax; d += 15)
+			{
+				float diff = d - _azimutDeg;
+				float x = c.X + diff * pxPerDeg;
+				if (x < xMinC + 4.0f || x > xMaxC - 4.0f) continue;
+
+				float fade = Mathf.Clamp((1.0f - Mathf.Abs(diff) / rangoDeg) * 2.0f, 0.12f, 1.0f) * a;
+				int dm = ((d % 360) + 360) % 360;
+				bool esPpal = (dm % 90) == 0;
+				bool esInter = (dm % 45) == 0 && !esPpal;
+				float tickH = esPpal ? 6.0f : (esInter ? 4.5f : 3.0f);
+				Color colT = dm == 0
+					? new Color(1.0f, 0.86f, 0.28f, fade)
+					: (_nvgNivel > 0.25f ? new Color(0.42f, 1.0f, 0.54f, fade) : new Color(0.86f, 0.96f, 1.0f, fade));
+				_reticulaControl.DrawLine(new Vector2(x, yComp - tickH), new Vector2(x, yComp), colT, esPpal ? 1.6f : 1.1f, true);
+
+				string lbl = dm switch
+				{
+					0 => "N", 45 => "NE", 90 => "E", 135 => "SE",
+					180 => "S", 225 => "SO", 270 => "O", 315 => "NO",
+					_ => null
+				};
+				if (lbl != null)
+				{
+					int fsL = esPpal ? fsCard : fsInter;
+					Vector2 szL = font.GetStringSize(lbl, HorizontalAlignment.Left, -1, fsL);
+					Vector2 posL = new Vector2(x - szL.X * 0.5f, yComp - tickH - 2.0f);
+					_reticulaControl.DrawString(font, posL + new Vector2(1.0f, 1.0f), lbl, HorizontalAlignment.Left, -1, fsL, new Color(0, 0, 0, 0.88f * fade));
+					_reticulaControl.DrawString(font, posL, lbl, HorizontalAlignment.Left, -1, fsL, colT);
+				}
+			}
+
+			// Marca triangular central sobre la cinta cardinal
+			Color colMarca = _nvgNivel > 0.25f
+				? new Color(0.45f, 1.0f, 0.55f, 0.95f * a)
+				: new Color(1.0f, 0.86f, 0.28f, 0.95f * a);
+			_reticulaControl.DrawColoredPolygon(new[]
+			{
+				new Vector2(c.X, yComp + 1.0f),
+				new Vector2(c.X - 4.0f, yComp + 6.5f),
+				new Vector2(c.X + 4.0f, yComp + 6.5f)
+			}, colMarca);
 		}
 	}
 }

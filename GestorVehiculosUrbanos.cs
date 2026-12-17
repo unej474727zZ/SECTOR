@@ -37,6 +37,12 @@ public partial class GestorVehiculosUrbanos : Node3D
 		public float TimerEvasion;
 		public float TimerFueraCalzada;
 		public float EvasionSteer;
+		public bool EnRebase;
+		public float LatRebaseObjetivo;
+		public float TimerRebase;
+		public float TimerReversaEvasion;
+		public float SteerReversaEvasion;
+		public VehiculoUrbano ObstaculoRebase;
 		public Vector3 UltPos;
 		public bool PausaRay;
 		public bool BloqueadoPorJugador;
@@ -84,12 +90,13 @@ public partial class GestorVehiculosUrbanos : Node3D
 	private Random _rngSesion;
 	private int _semillaSesion;
 
-	private int MaxParqueadosActivos => _esMovil ? 5 : (_esGpuIntegrada ? 10 : 28);
-	private int MaxTraficoNpc => _esMovil ? 3 : (_esGpuIntegrada ? 4 : 10);
+	private int MaxParqueadosActivos => _esMovil ? 3 : (_esGpuIntegrada ? 10 : 28);
+	private int MaxTraficoNpc => _esMovil ? 2 : (_esGpuIntegrada ? 4 : 10);
 	private int MaxCocherasSimultaneas => _esMovil ? 1 : (_esGpuIntegrada ? 2 : 5);
-	private float RadioStreamingParqueo => _esMovil ? 58.0f : (_esGpuIntegrada ? 84.0f : 145.0f);
+	private float RadioStreamingParqueo => _esMovil ? 48.0f : (_esGpuIntegrada ? 84.0f : 145.0f);
 
 	private float _acumStreaming = 0.4f;
+	private float _acumSpawnTrafico = 0.0f;
 	private float _acumTrafico = 0.0f;
 	private float _acumAudioCalle = 0.0f;
 	private float _timerMadDriver = 3.5f;
@@ -651,6 +658,10 @@ public partial class GestorVehiculosUrbanos : Node3D
 					ag.Origen = ag.EjeA + rightRev * offRev;
 					ag.Destino = ag.EjeB + rightRev * offRev;
 				}
+				ag.EnRebase = false;
+				ag.ObstaculoRebase = null;
+				ag.TimerRebase = 0.0f;
+				ag.TimerReversaEvasion = 0.0f;
 				toDest = ag.Destino - p2;
 				dist = toDest.Length();
 			}
@@ -666,9 +677,43 @@ public partial class GestorVehiculosUrbanos : Node3D
 			float distObst = 999.0f;
 			bool porJug = false;
 			bool porBus = false;
+			bool obstaculoEsPeaton = false;
+			VehiculoUrbano vehObstaculo = null;
+			Vector2 posObstaculo2D = p2 + new Vector2(frH.X, frH.Z) * 6.0f;
 			float ladoObstaculo = 0.0f;
 			const float rangoSensor = 22.0f;
 			ulong miId = v.GetInstanceId();
+
+			// Proyección lateral respecto al eje de la calzada actual (necesaria para rebase inteligente y guardarraíl anti-acera)
+			Vector2 ejeVec = ag.EjeB - ag.EjeA;
+			float ejeLen = ejeVec.Length();
+			Vector2 ejeDir = ejeLen > 0.1f ? (ejeVec / ejeLen) : new Vector2(frH.X, frH.Z);
+			Vector2 ejeRight = new Vector2(-ejeDir.Y, ejeDir.X);
+			float latActual = (p2 - ag.EjeA).Dot(ejeRight);
+			float projEjeActual = (p2 - ag.EjeA).Dot(ejeDir);
+			float maxLatSeguro = Mathf.Max(0.95f, ag.HalfWidthAsfalto - v.Spec.Dim.X * 0.5f - 0.16f);
+			bool fueraDeCarril = Mathf.Abs(latActual) > maxLatSeguro;
+
+			// Actualizar estado de rebase activo: volver suavemente al carril derecho una vez superado el obstáculo
+			if (ag.EnRebase)
+			{
+				ag.TimerRebase -= dt;
+				bool yaSuperado = ag.ObstaculoRebase == null || !IsInstanceValid(ag.ObstaculoRebase) || ag.ObstaculoRebase.IsQueuedForDeletion();
+				if (!yaSuperado)
+				{
+					Vector2 o2 = new Vector2(ag.ObstaculoRebase.GlobalPosition.X, ag.ObstaculoRebase.GlobalPosition.Z);
+					float projO = (o2 - ag.EjeA).Dot(ejeDir);
+					float margenPaso = (v.Spec.Dim.Z + ag.ObstaculoRebase.Spec.Dim.Z) * 0.5f + 3.0f;
+					if (projEjeActual > projO + margenPaso || ag.ObstaculoRebase.VelocidadKmh > 14.0f)
+						yaSuperado = true;
+				}
+				if (yaSuperado || ag.TimerRebase <= 0.0f)
+				{
+					ag.EnRebase = false;
+					ag.ObstaculoRebase = null;
+					ag.TimerRebase = 0.0f;
+				}
+			}
 
 			bool DebeCederAnteVehiculo(VehiculoUrbano otro, Vector3 dvPlano, out float lonLibre, out float latSigned)
 			{
@@ -681,6 +726,16 @@ public partial class GestorVehiculosUrbanos : Node3D
 				Vector3 otroFrH = new Vector3(otroF3.X, 0.0f, otroF3.Z);
 				if (otroFrH.LengthSquared() > 0.001f) otroFrH = otroFrH.Normalized();
 				float dirDot = frH.Dot(otroFrH);
+
+				// Durante un rebase activo, ignorar únicamente el vehículo detenido que estamos rodeando si ya estamos abriendo ángulo y no lo vamos a golpear de frente
+				if (ag.EnRebase && otro == ag.ObstaculoRebase)
+				{
+					Vector2 o2 = new Vector2(otro.GlobalPosition.X, otro.GlobalPosition.Z);
+					float latO = (o2 - ag.EjeA).Dot(ejeRight);
+					float sepLat = Mathf.Abs(latActual - latO);
+					if (sepLat > (v.Spec.Dim.X + otro.Spec.Dim.X) * 0.38f || lonLibre > 1.35f)
+						return false;
+				}
 
 				// 1. Ignorar vehículos que circulan en sentido contrario por el otro carril
 				if (dirDot < -0.30f && lat > 1.35f) return false;
@@ -741,6 +796,9 @@ public partial class GestorVehiculosUrbanos : Node3D
 					distObst = dReal;
 					porJug = otro.OcupadoPorJugador;
 					porBus = otro.EsAutobus;
+					vehObstaculo = otro;
+					posObstaculo2D = new Vector2(otro.GlobalPosition.X, otro.GlobalPosition.Z);
+					obstaculoEsPeaton = false;
 					ladoObstaculo = latS;
 				}
 			}
@@ -760,11 +818,20 @@ public partial class GestorVehiculosUrbanos : Node3D
 					Vector3 n = hit["normal"].AsVector3();
 					if (col.HasMeta("is_road_surface") || Mathf.Abs(n.Y) >= 0.50f) continue;
 
-					float dHit = oriR.DistanceTo(hit["position"].AsVector3());
+					Vector3 hitPos = hit["position"].AsVector3();
+					float dHit = oriR.DistanceTo(hitPos);
 					if (col is Jugador jugRay)
 					{
 						// Si el jugador está parado EN EL TECHO de este vehículo, JAMÁS frenar!
-						if (!ag.EsMadDriver && !v.JugadorEstaSobreTecho(jugRay) && dHit < distObst) { distObst = dHit; porJug = true; porBus = false; }
+						if (!ag.EsMadDriver && !v.JugadorEstaSobreTecho(jugRay) && dHit < distObst)
+						{
+							distObst = dHit;
+							porJug = true;
+							porBus = false;
+							obstaculoEsPeaton = true;
+							vehObstaculo = null;
+							posObstaculo2D = new Vector2(hitPos.X, hitPos.Z);
+						}
 					}
 					else if (col is VehiculoUrbano vuHit)
 					{
@@ -775,17 +842,41 @@ public partial class GestorVehiculosUrbanos : Node3D
 							distObst = dHit;
 							porJug = vuHit.OcupadoPorJugador;
 							porBus = vuHit.EsAutobus;
+							vehObstaculo = vuHit;
+							posObstaculo2D = new Vector2(vuHit.GlobalPosition.X, vuHit.GlobalPosition.Z);
+							obstaculoEsPeaton = false;
 							ladoObstaculo = latS;
 						}
 					}
-					else if (col is TanqueT72 || col is MotoUrbana || col is CivilPanico || col is EnemigoIA)
+					else if (col is CivilPanico || col is EnemigoIA)
 					{
-						if (!ag.EsMadDriver && dHit < distObst) { distObst = dHit; porJug = false; porBus = false; }
+						if (!ag.EsMadDriver && dHit < distObst)
+						{
+							distObst = dHit;
+							porJug = false;
+							porBus = false;
+							obstaculoEsPeaton = true;
+							vehObstaculo = null;
+							posObstaculo2D = new Vector2(hitPos.X, hitPos.Z);
+						}
+					}
+					else if (col is TanqueT72 || col is MotoUrbana)
+					{
+						if (!ag.EsMadDriver && dHit < distObst)
+						{
+							distObst = dHit;
+							porJug = false;
+							porBus = false;
+							obstaculoEsPeaton = false;
+							vehObstaculo = null;
+							posObstaculo2D = new Vector2(hitPos.X, hitPos.Z);
+						}
 					}
 					else if (r == 0 && dHit < 3.8f && dHit < distObst)
 					{
 						// Solo frenar por estáticos (postes/muros) si bloquean el centro frontal inmediato (< 3.8m)
 						distObst = dHit;
+						posObstaculo2D = new Vector2(hitPos.X, hitPos.Z);
 					}
 				}
 				// Rayo rasante bajo (0.36m) para detectar islas de surtidores o muros bajos frente al parachoques
@@ -808,14 +899,81 @@ public partial class GestorVehiculosUrbanos : Node3D
 				}
 			}
 
-			// Proyección lateral respecto al eje de la calzada actual (guardarraíl activo anti-acera)
-			Vector2 ejeVec = ag.EjeB - ag.EjeA;
-			float ejeLen = ejeVec.Length();
-			Vector2 ejeDir = ejeLen > 0.1f ? (ejeVec / ejeLen) : new Vector2(frH.X, frH.Z);
-			Vector2 ejeRight = new Vector2(-ejeDir.Y, ejeDir.X);
-			float latActual = (p2 - ag.EjeA).Dot(ejeRight);
-			float maxLatSeguro = Mathf.Max(0.95f, ag.HalfWidthAsfalto - v.Spec.Dim.X * 0.5f - 0.16f);
-			bool fueraDeCarril = Mathf.Abs(latActual) > maxLatSeguro;
+			// Evaluador de carril libre para rebase inteligente (evita filas interminables tocando corneta cuando hay espacio!)
+			bool BuscarCarrilRebaseLibre(out float latLibre)
+			{
+				latLibre = ag.LaneOffset;
+				if (ejeLen < 6.0f || ag.HalfWidthAsfalto < 2.8f) return false;
+				float latObst = (posObstaculo2D - ag.EjeA).Dot(ejeRight);
+				float hwObst = vehObstaculo != null ? (vehObstaculo.Spec.Dim.X * 0.5f) : 0.95f;
+				float pasoDeseado = v.Spec.Dim.X * 0.5f + hwObst + 0.65f;
+				float pasoMinimo = v.Spec.Dim.X * 0.5f + hwObst + 0.32f;
+
+				// Probar primero rebase por la izquierda (carril contrario), luego por la derecha si el obstáculo quedó en el centro/izquierda
+				Span<float> cands = stackalloc float[2];
+				cands[0] = Mathf.Clamp(latObst - pasoDeseado, -maxLatSeguro, maxLatSeguro);
+				cands[1] = Mathf.Clamp(latObst + pasoDeseado, -maxLatSeguro, maxLatSeguro);
+				float yawEje = Mathf.Atan2(-ejeDir.X, -ejeDir.Y);
+
+				for (int c = 0; c < 2; c++)
+				{
+					float cand = cands[c];
+					if (Mathf.Abs(cand - latObst) < pasoMinimo) continue;
+
+					// Verificar que el carril elegido cae sobre asfalto libre de muros/aceras
+					Vector2 puntoMedioPaso = ag.EjeA + ejeDir * Mathf.Clamp(projEjeActual + 6.5f, 0.0f, ejeLen) + ejeRight * cand;
+					if (_mundo != null && !_mundo.ObbDentroDeCalzadaLibre(puntoMedioPaso, yawEje, v.Spec.Dim.X * 0.46f, v.Spec.Dim.Z * 0.46f, 0.10f))
+						continue;
+
+					// Verificar que ningún otro vehículo o el jugador a pie ocupe ese corredor de rebase adelante
+					bool libre = true;
+					for (int k = 0; k < todosVeh.Count; k++)
+					{
+						var o = todosVeh[k];
+						if (o == null || o == v || o == vehObstaculo || !IsInstanceValid(o) || o.IsQueuedForDeletion()) continue;
+						Vector2 o2 = new Vector2(o.GlobalPosition.X, o.GlobalPosition.Z);
+						float lonO = (o2 - ag.EjeA).Dot(ejeDir) - projEjeActual;
+						if (lonO < -2.0f || lonO > 22.0f) continue;
+						float latO = (o2 - ag.EjeA).Dot(ejeRight);
+						if (Mathf.Abs(latO - cand) < (v.Spec.Dim.X + o.Spec.Dim.X) * 0.5f + 0.38f)
+						{
+							libre = false;
+							break;
+						}
+					}
+					if (!libre) continue;
+
+					if (_jugador is Jugador jPie && !jPie.EnVehiculo && !jPie.EstaMuerto)
+					{
+						Vector2 jp2 = new Vector2(jPie.GlobalPosition.X, jPie.GlobalPosition.Z);
+						float lonJ = (jp2 - ag.EjeA).Dot(ejeDir) - projEjeActual;
+						float latJ = (jp2 - ag.EjeA).Dot(ejeRight);
+						if (lonJ >= -1.0f && lonJ <= 16.0f && Mathf.Abs(latJ - cand) < v.Spec.Dim.X * 0.5f + 0.95f)
+							continue;
+					}
+
+					latLibre = cand;
+					return true;
+				}
+				return false;
+			}
+
+			// Anticipación inteligente: si viene acercándose a un vehículo parado (ej. carro estacionado en el carril o auto del jugador detenido)
+			// y el carril vecino está despejado, abrirse directamente a rebasar SIN frenar a cero ni tocar corneta!
+			if (!ag.EsMadDriver && !frenarPorDialogo && !obstaculoEsPeaton && !ag.EnRebase
+				&& vehObstaculo != null && vehObstaculo.VelocidadKmh < 4.5f
+				&& distObst > 3.2f && distObst < 15.5f)
+			{
+				if (BuscarCarrilRebaseLibre(out float latAnticipado))
+				{
+					ag.EnRebase = true;
+					ag.LatRebaseObjetivo = latAnticipado;
+					ag.TimerRebase = 6.5f;
+					ag.ObstaculoRebase = vehObstaculo;
+					ag.TimerBloqueo = 0.0f;
+					distObst = 999.0f; // rebasar suavemente sin clavarse atrás
+				}
+			}
 
 			if (!ag.EsMadDriver && Mathf.Abs(latActual) > ag.HalfWidthAsfalto + 0.95f && (_mundo == null || !_mundo.PuntoEnInterseccion(p2, 1.5f)) && v.VelocidadKmh < 3.5f)
 			{
@@ -833,8 +991,31 @@ public partial class GestorVehiculosUrbanos : Node3D
 			}
 
 			if (ag.TimerEvasion > 0.0f) ag.TimerEvasion -= dt;
-			float distParada = porBus ? 8.8f : (porJug ? 7.0f : 5.6f);
-			bool detenerYa = frenarPorDialogo || (!ag.EsMadDriver && distObst < distParada && !(ag.TimerEvasion > 0.0f && !porBus && !porJug && distObst > 1.8f));
+			if (ag.TimerReversaEvasion > 0.0f)
+			{
+				ag.TimerReversaEvasion -= dt;
+				// Reversa suave para abrir ángulo de giro alrededor del obstáculo (verificando que no haya nadie pegado detrás)
+				bool atrasLibre = true;
+				if (space != null)
+				{
+					Vector3 oriBack = v.GlobalPosition + Vector3.Up * 0.75f - frH * (v.Spec.Dim.Z * 0.52f);
+					var qBack = PhysicsRayQueryParameters3D.Create(oriBack, oriBack - frH * 2.2f);
+					qBack.CollisionMask = 1;
+					qBack.Exclude = ag.ExclSelf;
+					var hitBack = space.IntersectRay(qBack);
+					if (hitBack.Count > 0 && hitBack["collider"].Obj is Node cb && !cb.HasMeta("is_road_surface"))
+						atrasLibre = false;
+				}
+				if (atrasLibre)
+				{
+					v.EstablecerEntradaIa(-0.56f, ag.SteerReversaEvasion, freno: false);
+					continue;
+				}
+				ag.TimerReversaEvasion = 0.0f;
+			}
+
+			float distParada = porBus ? 8.2f : (porJug && obstaculoEsPeaton ? 6.8f : 5.4f);
+			bool detenerYa = frenarPorDialogo || (!ag.EsMadDriver && distObst < distParada && !(ag.TimerEvasion > 0.0f && !obstaculoEsPeaton && distObst > 1.6f));
 			ag.PausaRay = detenerYa;
 			ag.BloqueadoPorJugador = porJug && detenerYa;
 
@@ -914,32 +1095,57 @@ public partial class GestorVehiculosUrbanos : Node3D
 			if (ag.PausaRay)
 			{
 				ag.TimerBloqueo += dt;
-				if (ag.BloqueadoPorJugador && ag.TimerBloqueo >= 0.85f && ag.CooldownBocina <= 0.0f)
+				if (ag.BloqueadoPorJugador && ag.TimerBloqueo >= 0.65f && ag.CooldownBocina <= 0.0f)
 				{
 					_gestor?.Audio?.ReproducirBocinaCarro(v.GlobalPosition, esBus: false);
-					ag.CooldownBocina = (float)GD.RandRange(3.8, 5.8);
+					ag.CooldownBocina = (float)GD.RandRange(4.8, 7.2);
 				}
-				// Si lleva > 3.6s atascado por otro carro/borde (NO por el bus ni el jugador), esquivar SIN invadir jamás la acera!
-				if (!porBus && !porJug && ag.TimerBloqueo >= 3.6f)
+
+				// Rebase inteligente: tras 0.95s bloqueado por cualquier vehículo detenido (incluso carro del jugador o bus parado)
+				// busca un carril libre real y lo rodea limpiamente (con mini-reversa si estaba muy pegado al parachoques!)
+				bool obstaculoDetenido = vehObstaculo == null || vehObstaculo.VelocidadKmh < 5.5f;
+				if (!frenarPorDialogo && !obstaculoEsPeaton && obstaculoDetenido && ag.TimerBloqueo >= 0.95f)
 				{
-					ag.TimerBloqueo = 0.0f;
-					ag.TimerEvasion = 2.1f;
-					if (latActual > maxLatSeguro - 0.55f)
-						ag.EvasionSteer = -0.58f;
-					else if (latActual < -maxLatSeguro + 0.55f)
-						ag.EvasionSteer = 0.58f;
-					else
-						ag.EvasionSteer = ladoObstaculo >= 0.0f ? -0.58f : 0.52f;
+					if (BuscarCarrilRebaseLibre(out float latLibre))
+					{
+						ag.EnRebase = true;
+						ag.LatRebaseObjetivo = latLibre;
+						ag.TimerRebase = 6.5f;
+						ag.ObstaculoRebase = vehObstaculo;
+						ag.TimerBloqueo = 0.0f;
+						if (distObst < 2.85f)
+						{
+							ag.TimerReversaEvasion = 0.65f;
+							ag.SteerReversaEvasion = latLibre < latActual ? 0.68f : -0.68f;
+							v.EstablecerEntradaIa(-0.56f, ag.SteerReversaEvasion, freno: false);
+							continue;
+						}
+						// Salir de pausa en este mismo frame para arrancar el rebase de inmediato
+						ag.PausaRay = false;
+					}
+					else if (ag.TimerBloqueo >= 3.0f && !porBus)
+					{
+						// Respaldo suave si no hubo carril completo libre pero sí margen lateral sin subir a la acera
+						ag.TimerBloqueo = 0.0f;
+						ag.TimerEvasion = 2.0f;
+						if (latActual > maxLatSeguro - 0.55f)
+							ag.EvasionSteer = -0.58f;
+						else if (latActual < -maxLatSeguro + 0.55f)
+							ag.EvasionSteer = 0.58f;
+						else
+							ag.EvasionSteer = ladoObstaculo >= 0.0f ? -0.58f : 0.52f;
+					}
 				}
-				// Si lleva > 12s bloqueado lejos del jugador, reciclarlo limpiamente
-				else if (ag.TimerBloqueo >= 12.0f && v.GlobalPosition.DistanceSquaredTo(posJ) > 32.0f * 32.0f)
+
+				if (ag.PausaRay)
 				{
-					_trafico.RemoveAt(i);
-					v.QueueFree();
-					continue;
-				}
-				else
-				{
+					// Si lleva > 12s bloqueado lejos del jugador, reciclarlo limpiamente
+					if (ag.TimerBloqueo >= 12.0f && v.GlobalPosition.DistanceSquaredTo(posJ) > 32.0f * 32.0f)
+					{
+						_trafico.RemoveAt(i);
+						v.QueueFree();
+						continue;
+					}
 					v.EstablecerEntradaIa(0.0f, 0.0f, freno: true);
 					continue;
 				}
@@ -988,25 +1194,31 @@ public partial class GestorVehiculosUrbanos : Node3D
 				}
 			}
 
-			// Seguimiento disciplinado de carril con lookahead (cero zig-zag) y corrección activa anti-acera
+			// Seguimiento disciplinado de carril con lookahead (cero zig-zag), rebase guiado y corrección activa anti-acera
 			Vector2 segVec = ag.Destino - ag.Origen;
 			float segLen = segVec.Length();
 			Vector2 puntoGuia = ag.Destino;
-			if (segLen > 2.0f)
+			if (ag.EnRebase && ejeLen > 2.0f)
+			{
+				float projReb = Mathf.Clamp(projEjeActual, 0.0f, ejeLen);
+				float lookReb = Mathf.Min(ejeLen, projReb + 8.5f);
+				puntoGuia = ag.EjeA + ejeDir * lookReb + ejeRight * ag.LatRebaseObjetivo;
+			}
+			else if (segLen > 2.0f)
 			{
 				Vector2 segDir = segVec / segLen;
 				float proj = Mathf.Clamp((p2 - ag.Origen).Dot(segDir), 0.0f, segLen);
 				float look = Mathf.Min(segLen, proj + 10.5f);
 				puntoGuia = ag.Origen + segDir * look;
 			}
-			if (fueraDeCarril)
+			if (fueraDeCarril && !ag.EnRebase)
 			{
 				if ((latActual > 0.0f && ag.EvasionSteer > 0.0f) || (latActual < 0.0f && ag.EvasionSteer < 0.0f))
 				{
 					ag.TimerEvasion = 0.0f;
 					ag.EvasionSteer = 0.0f;
 				}
-				float projEje = Mathf.Clamp((p2 - ag.EjeA).Dot(ejeDir), 0.0f, ejeLen);
+				float projEje = Mathf.Clamp(projEjeActual, 0.0f, ejeLen);
 				float lookEje = Mathf.Min(ejeLen, projEje + 9.0f);
 				float laneSeguro = Mathf.Clamp(ag.LaneOffset, 0.75f, Mathf.Max(0.75f, maxLatSeguro - 0.22f));
 				float signObjetivo = latActual < -maxLatSeguro ? -laneSeguro : laneSeguro;
@@ -1025,9 +1237,9 @@ public partial class GestorVehiculosUrbanos : Node3D
 
 			float maxKmh = ag.EsMadDriver
 				? (dot < 0.72f ? 52.0f : 114.0f)
-				: (ag.TimerEvasion > 0.0f ? 16.0f : 32.0f);
-			if (!ag.EsMadDriver && fueraDeCarril) maxKmh = Mathf.Min(maxKmh, 14.0f);
-			if (!ag.EsMadDriver && distObst < rangoSensor && ag.TimerEvasion <= 0.0f)
+				: (ag.EnRebase ? 21.0f : (ag.TimerEvasion > 0.0f ? 16.0f : 32.0f));
+			if (!ag.EsMadDriver && fueraDeCarril && !ag.EnRebase) maxKmh = Mathf.Min(maxKmh, 14.0f);
+			if (!ag.EsMadDriver && distObst < rangoSensor && ag.TimerEvasion <= 0.0f && !ag.EnRebase)
 			{
 				float factorCautela = Mathf.Clamp((distObst - distParada) / (rangoSensor - distParada), 0.0f, 1.0f);
 				maxKmh = Mathf.Lerp(4.0f, maxKmh, factorCautela);
@@ -1037,8 +1249,14 @@ public partial class GestorVehiculosUrbanos : Node3D
 			v.EstablecerEntradaIa(throttle, steer, freno: frenarSuave, turbo: ag.EsMadDriver);
 		}
 		_rrTraficoRay++;
+	}
 
-		// CONDUCTOR LOCO DEDICADO Y PERSISTENTE: siempre circula a toda velocidad (88-114 km/h) recorriendo TODO el mapa actual sin importarle nada!
+	private void ActualizarSpawnsTraficoEnProcess(float dt)
+	{
+		if (_jugador == null || !IsInstanceValid(_jugador)) return;
+		Vector3 posJ = _jugador.GlobalPosition;
+
+		// Spawns de tráfico NPC y Conductor Loco fuera de _PhysicsProcess -> elimina picos de 75-87ms en Jolt móvil!
 		bool hayMadDriverActivo = false;
 		for (int m = 0; m < _trafico.Count; m++)
 		{
@@ -1052,17 +1270,18 @@ public partial class GestorVehiculosUrbanos : Node3D
 				if (SpawnearConductorLoco(posJ))
 				{
 					_timerMadDriver = (float)GD.RandRange(22.0, 32.0);
+					return;
 				}
-				else
-				{
-					_timerMadDriver = 3.5f;
-				}
+				_timerMadDriver = 3.5f;
 			}
 		}
 
-		if (_trafico.Count < MaxTraficoNpc + 1)
+		_acumSpawnTrafico += dt;
+		float intSpawn = _esMovil ? 2.4f : 0.8f;
+		if (_acumSpawnTrafico >= intSpawn && _trafico.Count < MaxTraficoNpc + 1)
 		{
-			SpawnearAgenteTrafico(preferirCercano: _trafico.Count < 4);
+			_acumSpawnTrafico = 0.0f;
+			SpawnearAgenteTrafico(preferirCercano: _trafico.Count < (_esMovil ? 2 : 4));
 		}
 	}
 
@@ -1522,20 +1741,22 @@ public partial class GestorVehiculosUrbanos : Node3D
 
 	public override void _Process(double delta)
 	{
-		_acumStreaming += (float)delta;
-		float intStream = _esMovil ? 1.65f : (_esGpuIntegrada ? 1.45f : 1.15f);
+		float dt = (float)delta;
+		_acumStreaming += dt;
+		float intStream = _esMovil ? 1.85f : (_esGpuIntegrada ? 1.45f : 1.15f);
 		if (_acumStreaming >= intStream)
 		{
 			_acumStreaming = 0.0f;
 			ActualizarStreamingParqueados();
 		}
+		ActualizarSpawnsTraficoEnProcess(dt);
 	}
 
 	public override void _PhysicsProcess(double delta)
 	{
 		float dt = (float)delta;
 		_acumTrafico += dt;
-		if (_acumTrafico >= (_esMovil ? 0.065f : (_esGpuIntegrada ? 0.060f : 0.03f)))
+		if (_acumTrafico >= (_esMovil ? 0.085f : (_esGpuIntegrada ? 0.060f : 0.03f)))
 		{
 			ActualizarTraficoNpc(_acumTrafico);
 			_acumTrafico = 0.0f;

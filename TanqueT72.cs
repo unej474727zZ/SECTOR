@@ -496,7 +496,7 @@ public partial class TanqueT72 : CharacterBody3D
 			RotationDegrees = new Vector3(-7.0f, 0.0f, 0.0f),
 			LightColor = new Color(1.0f, 0.95f, 0.82f),
 			LightEnergy = 5.6f,
-			SpotRange = _esMovil ? 32.0f : 55.0f,
+			SpotRange = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 32.0f : 55.0f,
 			SpotAngle = 44.0f,
 			SpotAttenuation = 1.25f,
 			ShadowEnabled = false,
@@ -874,6 +874,21 @@ void fragment() {
 		_cooldownSonidoChoque = Mathf.Max(0.0f, _cooldownSonidoChoque - dt);
 		_retrocesoCanon = Mathf.MoveToward(_retrocesoCanon, 0.0f, dt * 1.45f);
 
+		// Salida rápida para tanques amigos estacionados, sanos y quietos (ahorra raycasts/física Jolt cada tick)
+		if (!Ocupado && !EsHostil && !Destruido && !MotorDestruido &&
+			Salud >= SaludMax && _proyectiles.Count == 0 && _retrocesoCanon <= 0.001f &&
+			Velocity.LengthSquared() < 0.004f && IsOnFloor())
+		{
+			if ((++_tickLucesTanque & 7) == 0)
+			{
+				bool lucesOn = _mundo?.Clima?.LucesAutomaticasActivas ?? false;
+				if (_faroDelantero != null) _faroDelantero.Visible = false;
+				if (_luzTrasera != null) _luzTrasera.Visible = false;
+				if (_haloRojoSuelo != null) _haloRojoSuelo.Visible = lucesOn;
+			}
+			return;
+		}
+
 		// Luces delanteras/traseras automáticas según horario y clima real de Maracay (en móvil solo el vehículo activo proyecta SpotLight3D)
 		if (Ocupado || ((++_tickLucesTanque & 3) == 0))
 		{
@@ -980,7 +995,7 @@ void fragment() {
 			}
 		}
 
-		if (!Destruido && IsOnFloor())
+		if (!Destruido && IsOnFloor() && Velocity.LengthSquared() > 0.04f)
 		{
 			ActualizarHuellasOrugas();
 		}

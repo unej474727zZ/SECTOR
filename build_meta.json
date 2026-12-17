@@ -1,6 +1,6 @@
 {
-  "bin_version": 129,
-  "bin_version_name": "1.128",
-  "pck_version": 128,
-  "changelog": "v1.128: Fix total FPS PC Intel HD 4600 (960x500 real 28-30+ FPS) con escalado 1:1 en toda la UI (HUD, Mira Balistica, Marcadores, Minimapa, Moto VR, Satelite, Menus y retorno a Lobby; Android intacto)."
+  "bin_version": 135,
+  "bin_version_name": "1.134",
+  "pck_version": 134,
+  "changelog": "v1.134: Eliminado efecto salto de cuadros (20Hz/max 2 pasos) y cortes de 200-4158ms en Moto G15: AO O(N^2) omitido en ReconstruirChunk movil, desacople malla/colision, hibernacion del autobus >110m (0 reincorporaciones), tope de colapsos 4/frame + purga agresiva destructibles, hidratacion de interiores solo caminando lento <=7m, y -487 Label3D en asfalto movil."
 }

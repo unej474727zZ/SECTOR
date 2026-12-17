@@ -242,10 +242,18 @@ public partial class GestorMonopatinesNpc : Node3D
 		};
 	}
 
+	private int _tickMovilLod = 0;
+
 	public override void _PhysicsProcess(double delta)
 	{
 		if (_mundo == null || _grupos.Count == 0 || _rutasCalles.Count == 0) return;
 		float dt = (float)delta;
+		if (_esMovil)
+		{
+			_tickMovilLod++;
+			if ((_tickMovilLod & 1) == 1) return;
+			dt *= 2.0f;
+		}
 		_acumTiempo += dt;
 		if (_cooldownAlertaSusto > 0.0f) _cooldownAlertaSusto -= dt;
 

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 /// <summary>
 /// Vehículo urbano real y completamente físico (8 modelos de autos + Autobús Único SECTOR ZERO LA COROMOTO).
@@ -343,6 +344,17 @@ void fragment() {
 	private bool[] _cauchoPonchado = new bool[4];
 	private int _cauchosPonchadosCount = 0;
 	private Node3D _conductorVisual;
+	private float _visRangeVehBase = 0.0f;
+	private bool _enfoqueOpticoActivo = false;
+	private bool _vidrioPrevGuardado = false;
+	private Color _vidrioColorPrev;
+	private float _vidrioRoughPrev = 0.10f;
+	private float _vidrioMetalPrev = 0.12f;
+	private readonly List<(MeshInstance3D Mesh, Material MatBase, float VisBase, int Rol)> _partesConductor = new();
+	private MeshInstance3D _lentesNpcOptica;
+	private StandardMaterial3D _matCamisaOptica;
+	private StandardMaterial3D _matPielOptica;
+	private StandardMaterial3D _matPeloOptica;
 	private Node3D _cabina1P;
 	private bool _cabina1PConstruida = false;
 	private Node3D _volante1P;
@@ -361,6 +373,7 @@ void fragment() {
 	private CollisionShape3D _colChasis;
 	private StaticBody3D _puertaIzqBody;
 	private StaticBody3D _puertaDerBody;
+	private static readonly bool _esMovilVeh = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
 	private Godot.Collections.Array<Rid> _exclSelf;
 
 	// Cámara al conducir
@@ -461,8 +474,8 @@ void fragment() {
 		// - La panza central despeja brocales y mantiene apoyo realista si se revientan cauchos (sin hundirse en el asfalto).
 		// - Los extremos delantero/trasero y bordes inferiores suben en rampa (~45°) para subir y bajar aceras/brocales
 		//   SIN engancharse ni quedar atrapado contra el filo de ninguna acera!
-		float yLow = EsAutobus ? 0.24f : 0.14f;
-		float yBelt = EsAutobus ? 0.62f : 0.36f;
+		float yLow = EsAutobus ? 0.34f : 0.14f;
+		float yBelt = EsAutobus ? 0.68f : 0.36f;
 		float yTop = Mathf.Max(yBelt + 0.35f, Spec.Dim.Y - 0.04f);
 		float hx = Spec.Dim.X * 0.47f;
 		float hz = Spec.Dim.Z * 0.475f;
@@ -523,11 +536,11 @@ void fragment() {
 		TipoVehiculoUrbano.Pickup => new Vector3(-0.42f, 0.72f, -0.35f),
 		TipoVehiculoUrbano.SUV => new Vector3(-0.42f, 0.73f, -0.22f),
 		TipoVehiculoUrbano.Minivan => new Vector3(-0.40f, 0.72f, -0.55f),
-		TipoVehiculoUrbano.Offroad => new Vector3(-0.40f, 0.62f, 0.08f),
-		TipoVehiculoUrbano.Hatchback => new Vector3(-0.36f, 0.41f, -0.18f),
-		TipoVehiculoUrbano.Compact => new Vector3(-0.32f, 0.38f, -0.20f),
-		TipoVehiculoUrbano.Sport => new Vector3(-0.34f, 0.14f, -0.26f),
-		_ => new Vector3(-0.38f, 0.43f, -0.16f), // Sedan
+		TipoVehiculoUrbano.Offroad => new Vector3(-0.40f, 0.67f, -0.08f),
+		TipoVehiculoUrbano.Hatchback => new Vector3(-0.36f, 0.47f, -0.18f),
+		TipoVehiculoUrbano.Compact => new Vector3(-0.32f, 0.47f, -0.18f),
+		TipoVehiculoUrbano.Sport => new Vector3(-0.32f, 0.26f, -0.15f),
+		_ => new Vector3(-0.38f, 0.46f, -0.16f), // Sedan
 	};
 
 	private void ConstruirModelo(PackedScene escena, Color colorPintura)
@@ -550,6 +563,7 @@ void fragment() {
 			}
 
 			float visRangeVeh = EsAutobus ? 0.0f : (_esMovil ? 92.0f : (_esGpuIntegrada ? 132.0f : 230.0f));
+			_visRangeVehBase = visRangeVeh;
 			var sombraVeh = (_esMovil || _esGpuIntegrada)
 				? GeometryInstance3D.ShadowCastingSetting.Off
 				: GeometryInstance3D.ShadowCastingSetting.On;
@@ -756,63 +770,140 @@ void fragment() {
 		var matPiel = _sharedMatsPiel[(int)(GD.Randi() % (uint)_sharedMatsPiel.Length)];
 		var box = _sharedBox;
 		float visNpc = _esMovil ? 32.0f : (_esGpuIntegrada ? 44.0f : 72.0f);
+		_partesConductor.Clear();
 
-		_conductorVisual.AddChild(new MeshInstance3D
+		void AgregarParteNpc(Mesh mesh, Vector3 pos, Vector3 rot, Vector3 scale, Material mat, int rol)
+		{
+			var mi = new MeshInstance3D
+			{
+				Mesh = mesh,
+				Position = pos,
+				Rotation = rot,
+				Scale = scale,
+				MaterialOverride = mat,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = visNpc
+			};
+			_conductorVisual.AddChild(mi);
+			_partesConductor.Add((mi, mat, visNpc, rol));
+		}
+
+		// Rol: 0=Camisa, 1=Piel, 2=Pelo, 3=Volante
+		AgregarParteNpc(box, new Vector3(0.0f, 0.24f, 0.0f), Vector3.Zero, new Vector3(0.42f, 0.46f, 0.24f), matCamisa, 0);
+		AgregarParteNpc(box, new Vector3(-0.18f, 0.26f, -0.20f), new Vector3(0.18f, 0.20f, 0.0f), new Vector3(0.11f, 0.11f, 0.36f), matCamisa, 0);
+		AgregarParteNpc(box, new Vector3(0.18f, 0.26f, -0.20f), new Vector3(0.18f, -0.20f, 0.0f), new Vector3(0.11f, 0.11f, 0.36f), matCamisa, 0);
+		AgregarParteNpc(box, new Vector3(0.0f, 0.58f, -0.02f), Vector3.Zero, new Vector3(0.24f, 0.25f, 0.23f), matPiel, 1);
+		AgregarParteNpc(box, new Vector3(0.0f, 0.71f, -0.02f), Vector3.Zero, new Vector3(0.26f, 0.09f, 0.25f), _sharedMatPeloNpc, 2);
+		AgregarParteNpc(_sharedVolNpcMesh, new Vector3(0.0f, 0.26f, -0.36f), new Vector3(Mathf.DegToRad(72.0f), 0.0f, 0.0f), Vector3.One, _sharedMatVolNpc, 3);
+
+		// Detalle facial sutil (lentes oscuros mirando al frente) que solo se enciende al enfocar este carro en mira ojo de pez
+		_lentesNpcOptica = new MeshInstance3D
 		{
 			Mesh = box,
-			Position = new Vector3(0.0f, 0.24f, 0.0f),
-			Scale = new Vector3(0.42f, 0.46f, 0.24f),
-			MaterialOverride = matCamisa,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = visNpc
-		});
-		_conductorVisual.AddChild(new MeshInstance3D
-		{
-			Mesh = box,
-			Position = new Vector3(-0.18f, 0.26f, -0.20f),
-			Rotation = new Vector3(0.18f, 0.20f, 0.0f),
-			Scale = new Vector3(0.11f, 0.11f, 0.36f),
-			MaterialOverride = matCamisa,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = visNpc
-		});
-		_conductorVisual.AddChild(new MeshInstance3D
-		{
-			Mesh = box,
-			Position = new Vector3(0.18f, 0.26f, -0.20f),
-			Rotation = new Vector3(0.18f, -0.20f, 0.0f),
-			Scale = new Vector3(0.11f, 0.11f, 0.36f),
-			MaterialOverride = matCamisa,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = visNpc
-		});
-		_conductorVisual.AddChild(new MeshInstance3D
-		{
-			Mesh = box,
-			Position = new Vector3(0.0f, 0.58f, -0.02f),
-			Scale = new Vector3(0.24f, 0.25f, 0.23f),
-			MaterialOverride = matPiel,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = visNpc
-		});
-		_conductorVisual.AddChild(new MeshInstance3D
-		{
-			Mesh = box,
-			Position = new Vector3(0.0f, 0.71f, -0.02f),
-			Scale = new Vector3(0.26f, 0.09f, 0.25f),
-			MaterialOverride = _sharedMatPeloNpc,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = visNpc
-		});
-		_conductorVisual.AddChild(new MeshInstance3D
-		{
-			Mesh = _sharedVolNpcMesh,
-			Position = new Vector3(0.0f, 0.26f, -0.36f),
-			Rotation = new Vector3(Mathf.DegToRad(72.0f), 0.0f, 0.0f),
+			Position = new Vector3(0.0f, 0.60f, -0.145f),
+			Scale = new Vector3(0.19f, 0.055f, 0.03f),
 			MaterialOverride = _sharedMatVolNpc,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = visNpc
-		});
+			VisibilityRangeEnd = 0.0f,
+			Visible = false
+		};
+		_conductorVisual.AddChild(_lentesNpcOptica);
+	}
+
+	/// <summary>
+	/// Activa nitidez óptica temporal del conductor NPC exclusivamente mientras el jugador enfoca este vehículo
+	/// con la mira ojo de pez: aclara el parabrisas/ventanas, desactiva el culling por distancia del chofer
+	/// y realza suavemente su iluminación interior (0 costo fuera de ese instante).
+	/// </summary>
+	public void EstablecerEnfoqueOptico(bool activo)
+	{
+		bool querer = activo && !Destruido && TieneConductorNpc && !OcupadoPorJugador && _conductorVisual != null && IsInstanceValid(_conductorVisual);
+		if (_enfoqueOpticoActivo == querer) return;
+		_enfoqueOpticoActivo = querer;
+
+		if (querer)
+		{
+			if (_bodyMesh != null && IsInstanceValid(_bodyMesh)) _bodyMesh.VisibilityRangeEnd = 0.0f;
+			for (int i = 0; i < 4; i++)
+			{
+				if (_ruedas[i] is MeshInstance3D wMi && IsInstanceValid(wMi)) wMi.VisibilityRangeEnd = 0.0f;
+			}
+			if (_matVidrio != null)
+			{
+				_vidrioColorPrev = _matVidrio.AlbedoColor;
+				_vidrioRoughPrev = _matVidrio.Roughness;
+				_vidrioMetalPrev = _matVidrio.Metallic;
+				_vidrioPrevGuardado = true;
+				_matVidrio.AlbedoColor = new Color(0.42f, 0.58f, 0.70f, 0.03f);
+				_matVidrio.Roughness = 0.04f;
+				_matVidrio.Metallic = 0.02f;
+			}
+
+			for (int i = 0; i < _partesConductor.Count; i++)
+			{
+				var parte = _partesConductor[i];
+				if (parte.Mesh == null || !IsInstanceValid(parte.Mesh)) continue;
+				parte.Mesh.VisibilityRangeEnd = 0.0f;
+				if (parte.Rol == 0)
+				{
+					if (_matCamisaOptica == null && parte.MatBase is StandardMaterial3D sb)
+					{
+						_matCamisaOptica = (StandardMaterial3D)sb.Duplicate();
+						_matCamisaOptica.EmissionEnabled = true;
+						_matCamisaOptica.Emission = sb.AlbedoColor;
+						_matCamisaOptica.EmissionEnergyMultiplier = 0.62f;
+					}
+					if (_matCamisaOptica != null) parte.Mesh.MaterialOverride = _matCamisaOptica;
+				}
+				else if (parte.Rol == 1)
+				{
+					if (_matPielOptica == null && parte.MatBase is StandardMaterial3D sb)
+					{
+						_matPielOptica = (StandardMaterial3D)sb.Duplicate();
+						_matPielOptica.EmissionEnabled = true;
+						_matPielOptica.Emission = sb.AlbedoColor;
+						_matPielOptica.EmissionEnergyMultiplier = 0.75f;
+					}
+					if (_matPielOptica != null) parte.Mesh.MaterialOverride = _matPielOptica;
+				}
+				else if (parte.Rol == 2)
+				{
+					if (_matPeloOptica == null && parte.MatBase is StandardMaterial3D sb)
+					{
+						_matPeloOptica = (StandardMaterial3D)sb.Duplicate();
+						_matPeloOptica.EmissionEnabled = true;
+						_matPeloOptica.Emission = sb.AlbedoColor;
+						_matPeloOptica.EmissionEnergyMultiplier = 0.35f;
+					}
+					if (_matPeloOptica != null) parte.Mesh.MaterialOverride = _matPeloOptica;
+				}
+			}
+			if (_lentesNpcOptica != null && IsInstanceValid(_lentesNpcOptica)) _lentesNpcOptica.Visible = true;
+		}
+		else
+		{
+			if (_bodyMesh != null && IsInstanceValid(_bodyMesh)) _bodyMesh.VisibilityRangeEnd = _visRangeVehBase;
+			for (int i = 0; i < 4; i++)
+			{
+				if (_ruedas[i] is MeshInstance3D wMi && IsInstanceValid(wMi)) wMi.VisibilityRangeEnd = _visRangeVehBase;
+			}
+			if (_matVidrio != null && _vidrioPrevGuardado && !Destruido)
+			{
+				_matVidrio.AlbedoColor = _vidrioColorPrev;
+				_matVidrio.Roughness = _vidrioRoughPrev;
+				_matVidrio.Metallic = _vidrioMetalPrev;
+			}
+			_vidrioPrevGuardado = false;
+
+			for (int i = 0; i < _partesConductor.Count; i++)
+			{
+				var parte = _partesConductor[i];
+				if (parte.Mesh == null || !IsInstanceValid(parte.Mesh)) continue;
+				parte.Mesh.VisibilityRangeEnd = parte.VisBase;
+				parte.Mesh.MaterialOverride = parte.MatBase;
+			}
+			if (_lentesNpcOptica != null && IsInstanceValid(_lentesNpcOptica)) _lentesNpcOptica.Visible = false;
+		}
 	}
 
 	/// <summary>
@@ -1432,6 +1523,7 @@ void fragment() {
 
 	public void EstablecerConductorNpcActivo(bool tieneNpc)
 	{
+		if (!tieneNpc && _enfoqueOpticoActivo) EstablecerEnfoqueOptico(false);
 		TieneConductorNpc = tieneNpc;
 		ActualizarVisibilidadConductor();
 	}
@@ -1561,10 +1653,18 @@ void fragment() {
 
 		Vector3 velH = new Vector3(frenteXZ.X, 0.0f, frenteXZ.Y) * vNueva;
 		LinearVelocity = new Vector3(velH.X, LinearVelocity.Y, velH.Z);
+
+		// Estabilización activa de balanceo/inclinación lateral en pendientes o avenidas peraltadas (evita que el bus quede ladeado o trabado en brocales)
+		Vector3 rightBus = GlobalTransform.Basis.X;
+		Vector3 fwdBus = -GlobalTransform.Basis.Z;
+		float rollErr = Mathf.Clamp(rightBus.Y, -0.45f, 0.45f);
+		float pitchErr = Mathf.Clamp(fwdBus.Y, -0.35f, 0.35f);
+		Vector3 corrAng = (-fwdBus * (rollErr * 3.8f)) + (rightBus * (pitchErr * 1.4f));
+
 		AngularVelocity = new Vector3(
-			AngularVelocity.X * 0.82f,
+			AngularVelocity.X * 0.72f + corrAng.X,
 			Mathf.Lerp(AngularVelocity.Y, yawRateObjetivo, Mathf.Clamp(dt * 12.0f, 0.0f, 1.0f)),
-			AngularVelocity.Z * 0.82f
+			AngularVelocity.Z * 0.72f + corrAng.Z
 		);
 
 		// Actualizar volante y giro visual de ruedas delanteras + rodado
@@ -1596,7 +1696,8 @@ void fragment() {
 		}
 
 		DespertarFisica();
-		ContinuousCd = true;
+		// En móvil evitar ContinuousCd (LinearCast CCD sobre terreno ConcavePolygon 67k tris desploma FPS al conducir)
+		ContinuousCd = !_esMovilVeh;
 		DesvinculadoDeCochera = true;
 		AsegurarFarosSpotlight();
 
@@ -1656,7 +1757,8 @@ void fragment() {
 		if (OcupadoPorJugador && _piloto != jugador) return false;
 
 		DespertarFisica();
-		ContinuousCd = true;
+		// En móvil evitar ContinuousCd (LinearCast CCD sobre terreno ConcavePolygon 67k tris desploma FPS al conducir)
+		ContinuousCd = !_esMovilVeh;
 		DesvinculadoDeCochera = true;
 		AsegurarFarosSpotlight();
 
@@ -2188,14 +2290,14 @@ void fragment() {
 			_conductorVisual.Rotation = new Vector3(0.0f, Mathf.Sin(_faseIdleNpc * 0.6f) * 0.08f + _anguloDireccion * 0.14f, Mathf.Sin(_faseIdleNpc) * 0.03f);
 		}
 
-		// Mantener siempre sobre el asfalto (jamás permitir que caiga bajo el terreno)
+		// Mantener siempre sobre el asfalto (jamás permitir que caiga bajo el terreno; tolerancia amplia 1.35m para no frenar vehículos en pendientes/avenidas)
 		if (!Freeze && _mundo != null)
 		{
 			float sy = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
-			float minY = sy - (Destruido ? 0.10f : 0.18f);
+			float minY = sy - (Destruido ? 0.85f : 1.35f);
 			if (GlobalPosition.Y < minY)
 			{
-				GlobalPosition = new Vector3(GlobalPosition.X, sy + 0.02f, GlobalPosition.Z);
+				GlobalPosition = new Vector3(GlobalPosition.X, sy + 0.08f, GlobalPosition.Z);
 				LinearVelocity = new Vector3(LinearVelocity.X * 0.65f, Mathf.Max(0.0f, LinearVelocity.Y), LinearVelocity.Z * 0.65f);
 			}
 		}
@@ -2364,8 +2466,12 @@ void fragment() {
 
 		int ruedasEnSuelo = 0;
 		Vector3 normalSueloSum = Vector3.Zero;
+		// En móvil, los autos NPC alternan 2 ruedas diagonales por tick (50% menos raycasts contra el terreno 67k tris); el auto del jugador siempre usa 4/4
+		bool alternarRuedasNpc = _esMovilVeh && !OcupadoPorJugador && !EsAutobus;
+		int paridadTick = _tickFisica & 1;
 		for (int i = 0; i < 4; i++)
 		{
+			if (alternarRuedasNpc && (((i == 0 || i == 3) ? 0 : 1) != paridadTick)) continue;
 			float rayLen = (origY - (_cauchoPonchado[i] ? bajaCaucho : 0.0f)) + eqComp;
 			Vector3 localOrigin = new Vector3(_ruedasPosLocal[i].X, origY, _ruedasPosLocal[i].Z);
 			Vector3 worldOrigin = GlobalTransform * localOrigin;
@@ -2376,15 +2482,16 @@ void fragment() {
 			var hit = space.IntersectRay(q);
 			if (hit.Count > 0 && hit["collider"].Obj is not Jugador)
 			{
-				ruedasEnSuelo++;
+				ruedasEnSuelo += alternarRuedasNpc ? 2 : 1;
 				normalSueloSum += hit["normal"].AsVector3();
 				float hitDist = worldOrigin.DistanceTo(hit["position"].AsVector3());
 				float compression = Mathf.Max(0.0f, rayLen - hitDist);
 				Vector3 rRel = worldOrigin - GlobalPosition;
 				Vector3 velEnRueda = LinearVelocity + AngularVelocity.Cross(rRel);
 				float vVert = velEnRueda.Dot(GlobalTransform.Basis.Y);
-				float maxWheelForce = Mass * _gravedad * 0.62f;
-				float forceY = Mathf.Clamp(compression * stiffness - vVert * damping, 0.0f, maxWheelForce);
+				float multRueda = alternarRuedasNpc ? 2.0f : 1.0f;
+				float maxWheelForce = Mass * _gravedad * 0.62f * multRueda;
+				float forceY = Mathf.Clamp((compression * stiffness - vVert * damping) * multRueda, 0.0f, maxWheelForce);
 				ApplyForce(GlobalTransform.Basis.Y * forceY, rRel);
 			}
 		}
@@ -2554,8 +2661,8 @@ void fragment() {
 		float deltaV = (velActH - velPreH).Length();
 		float velImpacto = Mathf.Max(rapPre, rapAct);
 
-		// 0. Chequeo sólido OBB contra postes de alumbrado para vehículos conducidos por el jugador (cubre todo el bus de 10.4m, incluso a baja velocidad!)
-		if (OcupadoPorJugador && _mundo?.Ambientacion != null && _cooldownChoque <= 0.0f)
+		// 0. Chequeo sólido OBB contra postes de alumbrado para vehículos conducidos por el jugador (solo si el vehículo se está moviendo)
+		if (OcupadoPorJugador && velImpacto > 0.35f && _mundo?.Ambientacion != null && _cooldownChoque <= 0.0f)
 		{
 			int resPoste = _mundo.Ambientacion.VerificarContactoPosteVehiculoObb(
 				GlobalTransform, Spec.Dim * 0.5f, velImpacto, EsAutobus, _gestor, out Vector3 posPoste);

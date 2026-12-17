@@ -363,7 +363,7 @@ public partial class Mundo : Node3D
 		_esMovil = esMovilBoot;
 		if (esMovilBoot)
 		{
-			Engine.PhysicsTicksPerSecond = 30;
+			Engine.PhysicsTicksPerSecond = 20;
 			Engine.MaxPhysicsStepsPerFrame = 2;
 		}
 		else if (GestorGraficosMaracay.EsGpuIntegradaActual)
@@ -1182,14 +1182,18 @@ public partial class Mundo : Node3D
 	public float ObtenerAlturaSuelo(float x, float z)
 	{
 		if (_terrenoVerts.Length == 0) return 5.0f;
-		float mejorSq = float.MaxValue;
-		float mejorY = _terrenoVerts[0].Y;
 
 		if (_terrenoGrid.Count > 0)
 		{
 			int cx = Mathf.FloorToInt(x / TerrenoCellSize);
 			int cz = Mathf.FloorToInt(z / TerrenoCellSize);
+			float sumW = 0.0f;
+			float sumWY = 0.0f;
+			float mejorSq = float.MaxValue;
+			float mejorY = _terrenoVerts[0].Y;
 			bool encontro = false;
+			const float radioInterpSq = 13.5f * 13.5f;
+
 			for (int dx = -1; dx <= 1; dx++)
 			{
 				for (int dz = -1; dz <= 1; dz++)
@@ -1201,30 +1205,40 @@ public partial class Mundo : Node3D
 						float ddx = v.X - x;
 						float ddz = v.Z - z;
 						float dSq = ddx * ddx + ddz * ddz;
+						if (dSq < 0.04f) return v.Y;
 						if (dSq < mejorSq)
 						{
 							mejorSq = dSq;
 							mejorY = v.Y;
 							encontro = true;
 						}
+						if (dSq <= radioInterpSq)
+						{
+							float w = 1.0f / dSq;
+							sumW += w;
+							sumWY += w * v.Y;
+						}
 					}
 				}
 			}
+			if (sumW > 0.0001f) return sumWY / sumW;
 			if (encontro) return mejorY;
 		}
 
+		float mejorSqFall = float.MaxValue;
+		float mejorYFall = _terrenoVerts[0].Y;
 		for (int i = 0; i < _terrenoVerts.Length; i++)
 		{
 			float dx = _terrenoVerts[i].X - x;
 			float dz = _terrenoVerts[i].Z - z;
 			float dSq = dx * dx + dz * dz;
-			if (dSq < mejorSq)
+			if (dSq < mejorSqFall)
 			{
-				mejorSq = dSq;
-				mejorY = _terrenoVerts[i].Y;
+				mejorSqFall = dSq;
+				mejorYFall = _terrenoVerts[i].Y;
 			}
 		}
-		return mejorY;
+		return mejorYFall;
 	}
 
 	public List<Vector3> ObtenerPuntosSpawnCalles()
@@ -2031,20 +2045,19 @@ public partial class Mundo : Node3D
 	{
 		if (terreno.Vertices == null || terreno.Indices == null || terreno.Indices.Count < 3) return;
 
-		var st = new SurfaceTool();
-		st.Begin(Mesh.PrimitiveType.Triangles);
-
 		int vCount = terreno.Vertices.Count;
 		_terrenoVerts = new Vector3[vCount];
+		var terrenoCols = new Color[vCount];
 		_terrenoGrid.Clear();
 		bool tieneColores = terreno.Colors != null && terreno.Colors.Count == vCount;
 		for (int i = 0; i < vCount; i++)
 		{
 			Vector3 v = ToVec3(terreno.Vertices[i]);
+			Color colV = Colors.White;
 			if (tieneColores)
 			{
 				var c = terreno.Colors[i];
-				Color colV = new Color(c[0], c[1], c[2]);
+				colV = new Color(c[0], c[1], c[2]);
 				// Corregir parcela completa de césped de FETRARAGUA (borde sur de Calle Aragua hasta z=-238, entre Calle Colón y Calle Costanera)
 				// Evita el faltante gris de concreto en la esquina noroeste bajo los árboles frente a Casa #70
 				if (v.X >= -162.5f && v.X <= 4.0f && v.Z >= -374.0f && v.Z <= -234.0f)
@@ -2057,8 +2070,8 @@ public partial class Mundo : Node3D
 						colV = new Color(0.22f, 0.54f, 0.20f);
 					}
 				}
-				st.SetColor(colV);
 			}
+			terrenoCols[i] = colV;
 			_terrenoVerts[i] = v;
 			var gKey = new Vector2I(Mathf.FloorToInt(v.X / TerrenoCellSize), Mathf.FloorToInt(v.Z / TerrenoCellSize));
 			if (!_terrenoGrid.TryGetValue(gKey, out var gList))
@@ -2067,26 +2080,42 @@ public partial class Mundo : Node3D
 				_terrenoGrid[gKey] = gList;
 			}
 			gList.Add(v);
-			st.AddVertex(v);
 		}
-		foreach (int idx in terreno.Indices)
+
+		// Precalcular normales suaves globales antes de trocear por chunks (cero costuras de iluminación entre chunks!)
+		var normalesTerreno = new Vector3[vCount];
+		int triCount = terreno.Indices.Count / 3;
+		for (int t = 0; t < triCount; t++)
 		{
-			st.AddIndex(idx);
+			int i0 = terreno.Indices[t * 3];
+			int i1 = terreno.Indices[t * 3 + 1];
+			int i2 = terreno.Indices[t * 3 + 2];
+			Vector3 nTri = (_terrenoVerts[i2] - _terrenoVerts[i0]).Cross(_terrenoVerts[i1] - _terrenoVerts[i0]);
+			normalesTerreno[i0] += nTri;
+			normalesTerreno[i1] += nTri;
+			normalesTerreno[i2] += nTri;
 		}
-		st.GenerateNormals();
-		ArrayMesh mesh = st.Commit();
+		for (int i = 0; i < vCount; i++)
+		{
+			normalesTerreno[i] = normalesTerreno[i].LengthSquared() > 1e-6f ? normalesTerreno[i].Normalized() : Vector3.Up;
+		}
 
 		Material matTerreno;
-		var shaderSuelo = ResourceLoader.Load<Shader>("res://shaders/suelo_urbano_maracay.gdshader");
+		var shaderSuelo = ResourceLoader.Load<Shader>(_esMovil
+			? "res://shaders/suelo_urbano_maracay_movil.gdshader"
+			: "res://shaders/suelo_urbano_maracay.gdshader");
 		if (shaderSuelo != null)
 		{
 			var sm = new ShaderMaterial { Shader = shaderSuelo };
 			var texConc = ResourceLoader.Load<Texture2D>("res://texturas_pbr/acera_albedo.png");
 			var texGrama = ResourceLoader.Load<Texture2D>("res://texturas_pbr/grama_albedo.png");
-			var normSuelo = ResourceLoader.Load<Texture2D>("res://texturas_pbr/suelo_normal.png");
 			if (texConc != null) sm.SetShaderParameter("tex_concreto", texConc);
 			if (texGrama != null) sm.SetShaderParameter("tex_grama", texGrama);
-			if (normSuelo != null) sm.SetShaderParameter("normal_tex", normSuelo);
+			if (!_esMovil)
+			{
+				var normSuelo = ResourceLoader.Load<Texture2D>("res://texturas_pbr/suelo_normal.png");
+				if (normSuelo != null) sm.SetShaderParameter("normal_tex", normSuelo);
+			}
 			sm.SetShaderParameter("modo_movil", _esMovil || GestorGraficosMaracay.EsGpuIntegradaActual);
 			matTerreno = sm;
 		}
@@ -2101,13 +2130,57 @@ public partial class Mundo : Node3D
 		}
 
 		var body = new StaticBody3D { Name = "Terreno" };
-		body.AddChild(new MeshInstance3D
+
+		// Trocear visualmente el terreno en bloques de 256m para que frustum culling descarte ~80% de los 67,700 tris en móvil/integrada!
+		const float terrenoChunkSz = 256.0f;
+		var trisPorChunk = new Dictionary<Vector2I, List<int>>(48);
+		for (int t = 0; t < triCount; t++)
 		{
-			Name = "MallaTerreno",
-			Mesh = mesh,
-			MaterialOverride = matTerreno,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-		});
+			int i0 = terreno.Indices[t * 3];
+			int i1 = terreno.Indices[t * 3 + 1];
+			int i2 = terreno.Indices[t * 3 + 2];
+			Vector3 cTri = (_terrenoVerts[i0] + _terrenoVerts[i1] + _terrenoVerts[i2]) * (1.0f / 3.0f);
+			var ck = new Vector2I(Mathf.FloorToInt(cTri.X / terrenoChunkSz), Mathf.FloorToInt(cTri.Z / terrenoChunkSz));
+			if (!trisPorChunk.TryGetValue(ck, out var lst))
+			{
+				lst = new List<int>(2048);
+				trisPorChunk[ck] = lst;
+			}
+			lst.Add(i0);
+			lst.Add(i1);
+			lst.Add(i2);
+		}
+
+		foreach (var kv in trisPorChunk)
+		{
+			var indicesC = kv.Value;
+			if (indicesC.Count < 3) continue;
+			var stC = new SurfaceTool();
+			stC.Begin(Mesh.PrimitiveType.Triangles);
+			var remap = new Dictionary<int, int>(indicesC.Count / 2);
+			int nextV = 0;
+			for (int k = 0; k < indicesC.Count; k++)
+			{
+				int gIdx = indicesC[k];
+				if (!remap.TryGetValue(gIdx, out int locIdx))
+				{
+					locIdx = nextV++;
+					remap[gIdx] = locIdx;
+					if (tieneColores) stC.SetColor(terrenoCols[gIdx]);
+					stC.SetNormal(normalesTerreno[gIdx]);
+					stC.AddVertex(_terrenoVerts[gIdx]);
+				}
+				stC.AddIndex(locIdx);
+			}
+			ArrayMesh chunkTerMesh = stC.Commit();
+			body.AddChild(new MeshInstance3D
+			{
+				Name = $"MallaTerreno_{kv.Key.X}_{kv.Key.Y}",
+				Mesh = chunkTerMesh,
+				MaterialOverride = matTerreno,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+			});
+		}
 
 		var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
 		shape.SetFaces(ExtraerCarasColision(terreno.Vertices, terreno.Indices));
@@ -2121,25 +2194,34 @@ public partial class Mundo : Node3D
 
 	private static Material CrearMaterialAsfalto(int tipoVia, Color fallbackColor)
 	{
-		var shader = ResourceLoader.Load<Shader>("res://shaders/asfalto_maracay.gdshader");
+		bool esMovilAsf = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		var shader = ResourceLoader.Load<Shader>(esMovilAsf
+			? "res://shaders/asfalto_maracay_movil.gdshader"
+			: "res://shaders/asfalto_maracay.gdshader");
 		if (shader != null)
 		{
 			if (!_pbrVialCargado)
 			{
 				_pbrVialCargado = true;
 				_texAsfPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/asfalto_albedo.png");
-				_normAsfPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/asfalto_normal.png");
 				_texAceraPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/acera_albedo.png");
-				_normAceraPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/acera_normal.png");
+				if (!esMovilAsf)
+				{
+					_normAsfPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/asfalto_normal.png");
+					_normAceraPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/acera_normal.png");
+				}
 			}
 			var mat = new ShaderMaterial { Shader = shader };
 			mat.SetShaderParameter("tipo_via", tipoVia);
-			bool esLigeroAsf = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile") || GestorGraficosMaracay.EsGpuIntegradaActual;
+			bool esLigeroAsf = esMovilAsf || GestorGraficosMaracay.EsGpuIntegradaActual;
 			mat.SetShaderParameter("modo_movil", esLigeroAsf);
 			if (_texAsfPbr != null) mat.SetShaderParameter("tex_asfalto", _texAsfPbr);
-			if (_normAsfPbr != null) mat.SetShaderParameter("normal_tex", _normAsfPbr);
 			if (_texAceraPbr != null) mat.SetShaderParameter("tex_acera", _texAceraPbr);
-			if (_normAceraPbr != null) mat.SetShaderParameter("norm_acera", _normAceraPbr);
+			if (!esMovilAsf)
+			{
+				if (_normAsfPbr != null) mat.SetShaderParameter("normal_tex", _normAsfPbr);
+				if (_normAceraPbr != null) mat.SetShaderParameter("norm_acera", _normAceraPbr);
+			}
 			return mat;
 		}
 		return CrearMaterial(fallbackColor, 0.92f);
@@ -2152,26 +2234,33 @@ public partial class Mundo : Node3D
 	public static void AsignarTexturasPbrFachada(ShaderMaterial sm)
 	{
 		if (sm == null) return;
+		bool esMovilFach = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
 		if (!_pbrFachadaCargado)
 		{
 			_pbrFachadaCargado = true;
 			_texFrisoPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/fachada_friso_albedo.png");
-			_normFrisoPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/fachada_normal.png");
 			_texTejaPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_teja_albedo.png");
-			_normTejaPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_teja_normal.png");
 			_texZincPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_zinc_albedo.png");
-			_normZincPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_zinc_normal.png");
 			_texPlatPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_platabanda_albedo.png");
-			_normPlatPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_platabanda_normal.png");
+			if (!esMovilFach)
+			{
+				_normFrisoPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/fachada_normal.png");
+				_normTejaPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_teja_normal.png");
+				_normZincPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_zinc_normal.png");
+				_normPlatPbr = ResourceLoader.Load<Texture2D>("res://texturas_pbr/techo_platabanda_normal.png");
+			}
 		}
 		if (_texFrisoPbr != null) sm.SetShaderParameter("tex_friso", _texFrisoPbr);
-		if (_normFrisoPbr != null) sm.SetShaderParameter("normal_tex", _normFrisoPbr);
 		if (_texTejaPbr != null) sm.SetShaderParameter("tex_teja", _texTejaPbr);
-		if (_normTejaPbr != null) sm.SetShaderParameter("norm_teja", _normTejaPbr);
 		if (_texZincPbr != null) sm.SetShaderParameter("tex_zinc", _texZincPbr);
-		if (_normZincPbr != null) sm.SetShaderParameter("norm_zinc", _normZincPbr);
 		if (_texPlatPbr != null) sm.SetShaderParameter("tex_platabanda", _texPlatPbr);
-		if (_normPlatPbr != null) sm.SetShaderParameter("norm_platabanda", _normPlatPbr);
+		if (!esMovilFach)
+		{
+			if (_normFrisoPbr != null) sm.SetShaderParameter("normal_tex", _normFrisoPbr);
+			if (_normTejaPbr != null) sm.SetShaderParameter("norm_teja", _normTejaPbr);
+			if (_normZincPbr != null) sm.SetShaderParameter("norm_zinc", _normZincPbr);
+			if (_normPlatPbr != null) sm.SetShaderParameter("norm_platabanda", _normPlatPbr);
+		}
 	}
 
 	public struct TechoInclinadoInfo
@@ -2822,7 +2911,9 @@ public partial class Mundo : Node3D
 		_contenedorChunks = new Node3D { Name = "Edificios_Chunks" };
 		AddChild(_contenedorChunks);
 
-		var shaderFachada = ResourceLoader.Load<Shader>("res://shaders/fachada_maracay.gdshader");
+		var shaderFachada = ResourceLoader.Load<Shader>(_esMovil
+			? "res://shaders/fachada_maracay_movil.gdshader"
+			: "res://shaders/fachada_maracay.gdshader");
 		if (shaderFachada != null)
 		{
 			bool esLigeroMat = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile") || GestorGraficosMaracay.EsGpuIntegradaActual;
@@ -2971,6 +3062,7 @@ public partial class Mundo : Node3D
 
 	private void InvalidarCacheAoVecindario(Vector2I chunkKey)
 	{
+		if (_esMovil) return;
 		for (int dx = -1; dx <= 1; dx++)
 		{
 			for (int dz = -1; dz <= 1; dz++)
@@ -3104,7 +3196,12 @@ public partial class Mundo : Node3D
 				Vector2 midXZ = (p0 + p1) * 0.5f;
 				Vector2 outXZ = new Vector2(normal.X, normal.Z);
 				float aoEntorno;
-				if (calcularAoEd)
+				if (_esMovil)
+				{
+					aoEntorno = 0.90f;
+					if (calcularAoEd) ed.CacheAoMuros[i] = aoEntorno;
+				}
+				else if (calcularAoEd)
 				{
 					aoEntorno = CalcularAoMuroExterior(ed, midXZ, outXZ, vecinosAo);
 					ed.CacheAoMuros[i] = aoEntorno;
@@ -3150,7 +3247,12 @@ public partial class Mundo : Node3D
 				if (esInclinado)
 				{
 					bool conAlero;
-					if (calcularAoEd)
+					if (_esMovil)
+					{
+						conAlero = !esMedianera;
+						if (calcularAoEd) ed.CacheConAlero[i] = conAlero;
+					}
+					else if (calcularAoEd)
 					{
 						conAlero = !esMedianera && !HayVecinoCercaDeBordeLista(ed, midXZ, outXZ, 0.72f, vecinosAo);
 						ed.CacheConAlero[i] = conAlero;
@@ -3202,7 +3304,7 @@ public partial class Mundo : Node3D
 			{
 				for (int i = 0; i < n; i++)
 				{
-					roofAo[i] = CalcularAoVerticeTecho(ed, fp[i], vecinosAo);
+					roofAo[i] = _esMovil ? 0.92f : CalcularAoVerticeTecho(ed, fp[i], vecinosAo);
 				}
 				ed.AoCacheValido = true;
 			}
@@ -3328,18 +3430,25 @@ public partial class Mundo : Node3D
 		Vector2 busXZ = tieneBus
 			? new Vector2(Vehiculos.Autobus.Bus.GlobalPosition.X, Vehiculos.Autobus.Bus.GlobalPosition.Z)
 			: Vector2.Zero;
+		// En móvil: no construir chunks/colisiones remotas para el autobús cuando está fuera de rango del jugador (>110m)
+		if (_esMovil && tieneBus && busXZ.DistanceSquaredTo(jugXZ) > 110.0f * 110.0f)
+		{
+			tieneBus = false;
+		}
 
 		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
 		float radioVisual = (enSatelite || enBinoc)
-			? (_esMovil ? 440.0f : 780.0f)
-			: (_esMovil ? 115.0f : (esIntegrada ? 118.0f : 760.0f));
-		float radioColisionJug = _esMovil ? 74.0f : (esIntegrada ? 82.0f : 225.0f);
-		float radioColisionFoco = enSatelite ? (_esMovil ? 130.0f : 260.0f) : (_esMovil ? 70.0f : (esIntegrada ? 76.0f : 165.0f));
-		float radioColisionBus = _esMovil ? 44.0f : (esIntegrada ? 56.0f : 115.0f);
-		float radioJugVis = _esMovil ? 108.0f : (esIntegrada ? 112.0f : 240.0f);
+			? (_esMovil ? 420.0f : 780.0f)
+			: (_esMovil ? 86.0f : (esIntegrada ? 118.0f : 760.0f));
+		float radioColisionJug = _esMovil ? 50.0f : (esIntegrada ? 82.0f : 225.0f);
+		float radioColisionFoco = enSatelite ? (_esMovil ? 120.0f : 260.0f) : (_esMovil ? 46.0f : (esIntegrada ? 76.0f : 165.0f));
+		float radioColisionBus = _esMovil ? 34.0f : (esIntegrada ? 56.0f : 115.0f);
+		float radioJugVis = _esMovil ? 80.0f : (esIntegrada ? 112.0f : 240.0f);
 
 		int visCount = 0;
 		int colCount = 0;
+		int maxColLazy = forzar ? int.MaxValue : (_esMovil ? 1 : 3);
+		int colConstruidasTick = 0;
 		List<(Vector2I Key, float Dist, bool NeedsVis, bool NeedsCol)> porConstruir = null;
 
 		foreach (var kv in _estadosChunks)
@@ -3377,11 +3486,16 @@ public partial class Mundo : Node3D
 			}
 			if (colChunk && !est.ColisionConstruida && est.CarasColisionPendientes != null && GodotObject.IsInstanceValid(est.Collision))
 			{
-				var lazyShape = new ConcavePolygonShape3D();
-				lazyShape.SetFaces(est.CarasColisionPendientes);
-				est.Collision.Shape = lazyShape;
-				est.CarasColisionPendientes = null;
-				est.ColisionConstruida = true;
+				bool esMuyCercano = dJug < 26.0f || dFoco < 26.0f;
+				if (esMuyCercano || colConstruidasTick < maxColLazy)
+				{
+					var lazyShape = new ConcavePolygonShape3D();
+					lazyShape.SetFaces(est.CarasColisionPendientes);
+					est.Collision.Shape = lazyShape;
+					est.CarasColisionPendientes = null;
+					est.ColisionConstruida = true;
+					colConstruidasTick++;
+				}
 			}
 			if (forzar || est.ColisionActiva != colChunk)
 			{
@@ -3396,21 +3510,25 @@ public partial class Mundo : Node3D
 		if (porConstruir != null && porConstruir.Count > 0)
 		{
 			porConstruir.Sort((a, b) => a.Dist.CompareTo(b.Dist));
-			int maxVisLazy = forzar ? int.MaxValue : (_esMovil ? 2 : 3);
+			int maxVisLazy = forzar ? int.MaxValue : (_esMovil ? 1 : 3);
 			int construidosVis = 0;
 			for (int i = 0; i < porConstruir.Count; i++)
 			{
 				var item = porConstruir[i];
 				if (!item.NeedsCol && construidosVis >= maxVisLazy) continue;
-				ReconstruirChunk(item.Key, construirColisionInmediata: item.NeedsCol);
+				if (item.NeedsCol && item.Dist > 26.0f && colConstruidasTick >= maxColLazy) continue;
+				// En móvil: desacoplar construcción de malla y colisión en frames distintos salvo emergencia (<22m) para evitar tirones de 350ms
+				bool colInmediataItem = item.NeedsCol && (!_esMovil || forzar || item.Dist < 22.0f);
+				ReconstruirChunk(item.Key, construirColisionInmediata: colInmediataItem);
+				if (colInmediataItem) colConstruidasTick++;
 				if (_estadosChunks.TryGetValue(item.Key, out var estNuevo) && estNuevo.Construido)
 				{
 					estNuevo.VisibleActivo = item.NeedsVis;
 					if (GodotObject.IsInstanceValid(estNuevo.Mesh)) estNuevo.Mesh.Visible = item.NeedsVis;
 					if (item.NeedsVis) visCount++;
-					if (item.NeedsCol) colCount++;
+					if (colInmediataItem) colCount++;
 				}
-				if (!item.NeedsCol) construidosVis++;
+				if (!colInmediataItem) construidosVis++;
 			}
 		}
 		ChunksVisiblesActivos = visCount;
@@ -3419,11 +3537,11 @@ public partial class Mundo : Node3D
 		// Culling por distancia y purga de nodos residuales de edificios ya derrumbados (evita acumulación de 1800+ draw calls tras sesiones largas)
 		if (_edificiosDestructibles.Count > 0)
 		{
-			bool sobrecargaDest = _edificiosDestructibles.Count > (_esMovil ? 8 : 16);
+			bool sobrecargaDest = _edificiosDestructibles.Count > (_esMovil ? 5 : 16);
 			float radioDestVis = enSatelite
-				? (_esMovil ? 300.0f : 520.0f)
-				: (_esMovil ? (sobrecargaDest ? 95.0f : 130.0f) : (esIntegrada ? (sobrecargaDest ? 120.0f : 175.0f) : 340.0f));
-			float radioPurgaColapsado = _esMovil ? 95.0f : (esIntegrada ? 125.0f : 240.0f);
+				? (_esMovil ? 260.0f : 520.0f)
+				: (_esMovil ? (sobrecargaDest ? 68.0f : 90.0f) : (esIntegrada ? (sobrecargaDest ? 120.0f : 175.0f) : 340.0f));
+			float radioPurgaColapsado = _esMovil ? (sobrecargaDest ? 24.0f : 48.0f) : (esIntegrada ? 125.0f : 240.0f);
 			List<int> purgarIds = null;
 
 			foreach (var kv in _edificiosDestructibles)

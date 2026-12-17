@@ -66,8 +66,8 @@ public sealed class GestorGraficosMaracay
 		int defecto = EsForwardPlus ? 3 : (EsMovil ? 0 : (EsGpuDedicada ? 2 : 1));
 		NivelActual = CargarNivelGuardado(defecto);
 
-		Engine.PhysicsTicksPerSecond = EsMovil ? 36 : (EsGpuDedicada ? 60 : 30);
-		Engine.MaxPhysicsStepsPerFrame = (!EsMovil && !EsGpuDedicada) ? 1 : 2;
+		Engine.PhysicsTicksPerSecond = EsMovil ? 20 : (EsGpuDedicada ? 60 : 30);
+		Engine.MaxPhysicsStepsPerFrame = 2;
 		if (!EsMovil && !EsGpuDedicada)
 		{
 			// Evitar el escalón brusco de VSync 60 Hz (30 -> 20 -> 15 FPS) en GPUs integradas Intel HD/UHD
@@ -173,14 +173,14 @@ public sealed class GestorGraficosMaracay
 			{
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
-				vp.MeshLodThreshold = (EsMovil || !EsGpuDedicada) ? 2.6f : 1.0f;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.45f : (EsGpuDedicada ? 0.95f : 0.62f), maxCortoIntegrada: 500);
+				vp.MeshLodThreshold = EsMovil ? 3.5f : (!EsGpuDedicada ? 2.6f : 1.0f);
+				AplicarEscalaResolucion(vp, EsMovil ? 0.42f : (EsGpuDedicada ? 0.95f : 0.62f), maxCortoIntegrada: 500);
 			}
 			AplicarEfectosForwardPlus(env, ssao: false, ssil: false, sdfgi: false, glow: false, volFog: false, radSize: Sky.RadianceSizeEnum.Size64);
 		}
 		else if (NivelActual == 1)
 		{
-			// MEDIO: PBR + AO + Sombras solares direccionales optimizadas (en móvil: 1 pase Orthogonal 512px + escala 0.54 -> 28-38+ FPS en Moto G15)
+			// MEDIO: PBR + AO + Sombras solares direccionales optimizadas (en móvil: 1 pase Orthogonal 512px + escala 0.48 -> fluido en Moto G15)
 			if (sol != null)
 			{
 				sol.ShadowEnabled = true;
@@ -188,7 +188,7 @@ public sealed class GestorGraficosMaracay
 					? DirectionalLight3D.ShadowMode.Orthogonal
 					: DirectionalLight3D.ShadowMode.Parallel2Splits;
 				sol.DirectionalShadowSplit1 = 0.28f;
-				sol.DirectionalShadowMaxDistance = EsMovil ? 28.0f : (EsGpuDedicada ? 96.0f : 44.0f);
+				sol.DirectionalShadowMaxDistance = EsMovil ? 24.0f : (EsGpuDedicada ? 96.0f : 44.0f);
 				sol.DirectionalShadowFadeStart = 0.78f;
 				sol.ShadowBias = 0.05f;
 				sol.ShadowNormalBias = 0.62f;
@@ -199,8 +199,8 @@ public sealed class GestorGraficosMaracay
 			{
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
-				vp.MeshLodThreshold = (EsMovil || !EsGpuDedicada) ? 2.0f : 1.0f;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 1.0f : 0.74f), maxCortoIntegrada: 580);
+				vp.MeshLodThreshold = EsMovil ? 2.8f : (!EsGpuDedicada ? 2.0f : 1.0f);
+				AplicarEscalaResolucion(vp, EsMovil ? 0.48f : (EsGpuDedicada ? 1.0f : 0.74f), maxCortoIntegrada: 580);
 			}
 			AplicarEfectosForwardPlus(env,
 				ssao: EsForwardPlus,
@@ -212,8 +212,8 @@ public sealed class GestorGraficosMaracay
 		}
 		else if (NivelActual == 2)
 		{
-			// ALTO: Adaptativo! En móvil usa 1 pase Orthogonal 1024px fluido; en Intel HD usa 2 splits 1536/2048px;
-			// en GPU dedicada (o Forward+) sube a 4096px + 4 splits + MSAA 2x + SSAO/SSIL/Bloom!
+			// ALTO: Adaptativo! En móvil usa 1 pase Orthogonal 768px sin blur + MeshLod 2.3 + escala 0.52 fluido;
+			// en Intel HD usa 2 splits 1536/2048px; en GPU dedicada (o Forward+) sube a 4096px + 4 splits + MSAA 2x + SSAO/SSIL/Bloom!
 			bool usarAltoDedicado = EsForwardPlus || EsGpuDedicada;
 			if (sol != null)
 			{
@@ -222,18 +222,19 @@ public sealed class GestorGraficosMaracay
 					? DirectionalLight3D.ShadowMode.Parallel4Splits
 					: (EsMovil ? DirectionalLight3D.ShadowMode.Orthogonal : DirectionalLight3D.ShadowMode.Parallel2Splits);
 				sol.DirectionalShadowSplit1 = 0.24f;
-				sol.DirectionalShadowMaxDistance = usarAltoDedicado ? 200.0f : (EsMovil ? 42.0f : 92.0f);
+				sol.DirectionalShadowMaxDistance = usarAltoDedicado ? 200.0f : (EsMovil ? 30.0f : 92.0f);
 				sol.DirectionalShadowFadeStart = 0.80f;
 				sol.ShadowBias = 0.05f;
 				sol.ShadowNormalBias = 0.62f;
-				sol.ShadowBlur = usarAltoDedicado ? 1.25f : (EsMovil ? 0.25f : 0.50f);
+				sol.ShadowBlur = usarAltoDedicado ? 1.25f : (EsMovil ? 0.0f : 0.50f);
 			}
-			RenderingServer.DirectionalShadowAtlasSetSize(usarAltoDedicado ? 4096 : (EsMovil ? 1024 : 1536), false);
+			RenderingServer.DirectionalShadowAtlasSetSize(usarAltoDedicado ? 4096 : (EsMovil ? 768 : 1536), false);
 			if (vp != null)
 			{
 				vp.Msaa3D = usarAltoDedicado ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = usarAltoDedicado ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.60f : 1.0f);
+				vp.MeshLodThreshold = EsMovil ? 2.3f : (!EsGpuDedicada ? 1.8f : 1.0f);
+				AplicarEscalaResolucion(vp, EsMovil ? 0.52f : 1.0f);
 			}
 			AplicarEfectosForwardPlus(env,
 				ssao: EsForwardPlus,
@@ -320,7 +321,7 @@ public sealed class GestorGraficosMaracay
 			_ultimaVentanaFisica = phys;
 			if (phys.X > 320 && phys.Y > 240)
 			{
-				float minScale = EsMovil ? 0.45f : 0.42f;
+				float minScale = EsMovil ? 0.42f : 0.42f;
 				float f = Mathf.Clamp(factor, minScale, 1.0f);
 				int ejeCorto = Math.Min(phys.X, phys.Y);
 				if (!EsMovil && maxCortoIntegrada > 0 && ejeCorto * f > maxCortoIntegrada)
@@ -328,7 +329,7 @@ public sealed class GestorGraficosMaracay
 					f = Mathf.Clamp(maxCortoIntegrada / (float)ejeCorto, minScale, f);
 				}
 				// Piso mínimo en el eje corto para mantener texto y miras siempre nítidos
-				int minCorto = 460;
+				int minCorto = EsMovil ? 416 : 460;
 				if (ejeCorto * f < minCorto && ejeCorto > minCorto) f = minCorto / (float)ejeCorto;
 
 				if (f < 0.99f)
@@ -448,6 +449,19 @@ public sealed class GestorGraficosMaracay
 			env.SdfgiEnabled = false;
 			env.GlowEnabled = false;
 			env.VolumetricFogEnabled = false;
+
+			if (EsMovil)
+			{
+				// En Mali-G52 / GLES3: eliminar muestreo de cubemap de reflexión en cada fragmento y
+				// en nivel BAJO saltar el pase fullscreen de Tonemap ACES + Color Adjustment (ahorra ~12-18ms GPU!)
+				env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
+				env.ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled;
+				bool usarPostMovil = NivelActual >= 1;
+				env.AdjustmentEnabled = usarPostMovil;
+				env.TonemapMode = usarPostMovil
+					? Godot.Environment.ToneMapper.Aces
+					: Godot.Environment.ToneMapper.Linear;
+			}
 		}
 	}
 
