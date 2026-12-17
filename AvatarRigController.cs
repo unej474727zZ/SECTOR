@@ -297,6 +297,14 @@ public partial class AvatarRigController : Node3D
 	private int _lodCounter = 0;
 	private float _lodAccumDt = 0.0f;
 	private bool _ocultarArmaPorDistancia = false;
+	private bool _ocultarArmaPorAds = false;
+
+	public void EstablecerOcultarArmaPorAds(bool ocultar)
+	{
+		if (_ocultarArmaPorAds == ocultar) return;
+		_ocultarArmaPorAds = ocultar;
+		ActualizarVisibilidadArmas();
+	}
 
 	private int _boneHipsIdx = -1;
 	private int _boneSpineIdx = -1;
@@ -1219,7 +1227,7 @@ public partial class AvatarRigController : Node3D
 	{
 		bool enAccionMano = EnAccionAnimadaMano();
 		bool sinArmaVisual = ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu;
-		bool mostrarAimPivot = !sinArmaVisual && !_enMoto && !_enVehiculo && !_enAsiento && !_muerto && !_ocultarArmaPorDistancia && !enAccionMano;
+		bool mostrarAimPivot = !sinArmaVisual && !_enMoto && !_enVehiculo && !_enAsiento && !_muerto && !_ocultarArmaPorDistancia && !_ocultarArmaPorAds && !enAccionMano;
 		if (_aimPivot != null) _aimPivot.Visible = mostrarAimPivot;
 
 		for (int i = 0; i < _propsArma.Length; i++)

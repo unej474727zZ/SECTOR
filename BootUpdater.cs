@@ -16,9 +16,9 @@ using System.Threading.Tasks;
 public partial class BootUpdater : Control
 {
 	// Estas constantes las actualiza automáticamente compilar_y_publicar.py en cada publicación
-	public const int LocalBinVersion = 122;
-	public const string LocalBinVersionName = "1.121";
-	public const int DefaultLocalPckVersion = 121;
+	public const int LocalBinVersion = 126;
+	public const string LocalBinVersionName = "1.125";
+	public const int DefaultLocalPckVersion = 125;
 
 	private const string VersionCheckUrl = "http://162.35.32.113/maracay/version.json";
 	private const string TargetMainScene = "res://lobby_avatar.tscn";

@@ -660,9 +660,16 @@ public partial class EnemigoIA : CharacterBody3D
 					_jugador.VehiculoActual.RecibirDano(26.0f, puntoFin, dir * 4.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestorDest);
 					_combate?.MostrarAlerta("🎯 ¡IMPACTO DE FRANCOTIRADOR EN TU VEHÍCULO!", 2.2f);
 				}
-				else if (_jugador.EnTanque)
+				else if (_jugador.EnMoto && _jugador.MotoActual != null)
 				{
-					_combate?.MostrarAlerta("🎯 BALA DE FRANCOTIRADOR REBOTÓ EN EL BLINDAJE T-72", 2.0f);
+					_jugador.MotoActual.RecibirDano(26.0f, puntoFin, dir * 4.5f, MotoUrbana.TipoDanoMoto.BalaCalibreMedio, desdeRed: false, origenAtacante: origen);
+					_jugador.RecibirDano(14.0f, origen);
+					_combate?.MostrarAlerta("🎯 ¡FRANCOTIRADOR IMPACTÓ TU MOTO!", 2.2f);
+				}
+				else if (_jugador.EnTanque && _jugador.TanqueActual != null)
+				{
+					_jugador.TanqueActual.RecibirImpactoTactico(puntoFin, dir, TanqueT72.TipoImpactoAntitanque.BalaFusil, 1.0f, 24.0f, esPesado: true);
+					_combate?.MostrarAlerta("🎯 ¡FRANCOTIRADOR IMPACTÓ TU TANQUE T-72!", 2.0f);
 				}
 				else
 				{

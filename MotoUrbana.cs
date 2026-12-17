@@ -51,7 +51,7 @@ public partial class MotoUrbana : CharacterBody3D
 		Arrastre
 	}
 
-	public const float SaludMaxima = 220.0f;
+	public const float SaludMaxima = 160.0f;
 
 	public bool Ocupada { get; private set; } = false;
 	public bool Aplastada { get; private set; } = false;
@@ -87,6 +87,8 @@ public partial class MotoUrbana : CharacterBody3D
 	private Jugador _piloto;
 	private float _gravedad = ProjectSettings.GetSetting("physics/3d/default_gravity").AsSingle();
 
+	private CollisionShape3D _colisionMoto;
+	private float _hpChatarra = 110.0f;
 	private Node3D _cuerpoVisual;
 	private Node3D _pivoteCaballito;
 	private Node3D _pivoteInclinacion;
@@ -164,6 +166,7 @@ public partial class MotoUrbana : CharacterBody3D
 	private float _cooldownAudioSplashCanal = 0.0f;
 	private float _cooldownCambioAuto = 0.0f;
 	private float _cooldownAlertaAhogo = 0.0f;
+	private int _tickLucesMoto = 0;
 
 	public void EstablecerModoTransmision(ModoTransmision modo)
 	{
@@ -224,11 +227,20 @@ public partial class MotoUrbana : CharacterBody3D
 			new Vector3( 0.18f, 1.06f,  0.47f),
 			new Vector3( 0.00f, 0.96f,  0.82f),
 		};
-		AddChild(new CollisionShape3D
+		_colisionMoto = new CollisionShape3D
 		{
 			Name = "ColisionMoto",
 			Shape = new ConvexPolygonShape3D { Points = hullPts }
-		});
+		};
+		AddChild(_colisionMoto);
+	}
+
+	private void SincronizarColisionCaida(float rollRad)
+	{
+		if (_colisionMoto == null || !IsInstanceValid(_colisionMoto)) return;
+		_colisionMoto.Rotation = new Vector3(0.0f, 0.0f, rollRad);
+		// Al rotar el convex hull ±78°, el vértice más bajo baja ~0.125m; elevar 0.13m lo deja al ras exacto del asfalto
+		_colisionMoto.Position = new Vector3(0.0f, Mathf.Abs(Mathf.Sin(rollRad)) * 0.13f, 0.0f);
 	}
 
 	private void ConstruirModeloYLuces()
@@ -681,6 +693,7 @@ void fragment() {
 		_velDerrapeLateral = 0.0f;
 		_coleoYaw = 0.0f;
 		TumbadaEnSuelo = false;
+		SincronizarColisionCaida(0.0f);
 		_camYaw = nuevoYaw;
 		_yawRelCam = 0.0f;
 	}
@@ -694,6 +707,7 @@ void fragment() {
 		_velCaidaHoriz = Vector3.Zero;
 		_rollCaida = 0.0f;
 		_rollObjetivoCaida = 0.0f;
+		SincronizarColisionCaida(0.0f);
 		_wobbleRoll = 0.0f;
 		_suspPitch = 0.0f;
 		_prevVelY = 0.0f;
@@ -764,6 +778,16 @@ void fragment() {
 		Salud = Mathf.Clamp(salud, 0.0f, SaludMaxima);
 		Ocupada = ocupada;
 		TumbadaEnSuelo = tumbada;
+		if (tumbada && Mathf.Abs(_rollObjetivoCaida) < 0.35f)
+		{
+			_rollObjetivoCaida = Mathf.DegToRad(78.0f);
+		}
+		else if (!tumbada)
+		{
+			_rollCaida = 0.0f;
+			_rollObjetivoCaida = 0.0f;
+			SincronizarColisionCaida(0.0f);
+		}
 		EnFuego = enFuego;
 		if (destruida && !Aplastada)
 		{
@@ -1313,7 +1337,10 @@ void fragment() {
 		_cooldownImpactoChoque = Mathf.Max(0.0f, _cooldownImpactoChoque - dt);
 		_cooldownBache = Mathf.Max(0.0f, _cooldownBache - dt);
 
-		ActualizarLuces(frenando: false);
+		if (Ocupada || ((++_tickLucesMoto & 3) == 0))
+		{
+			ActualizarLuces(frenando: false);
+		}
 
 		// Fuego activo en motor/tanque -> consume vida gradualmente hasta explotar
 		if (_cooldownAtropelloJugador > 0.0f) _cooldownAtropelloJugador -= dt;
@@ -1350,11 +1377,16 @@ void fragment() {
 			{
 				if (TumbadaEnSuelo || _velCaidaHoriz.LengthSquared() > 0.16f)
 				{
+					if (TumbadaEnSuelo && Mathf.Abs(_rollObjetivoCaida) < 0.35f)
+					{
+						_rollObjetivoCaida = Mathf.DegToRad(78.0f * (_rollCaida < 0.0f ? -1.0f : 1.0f));
+					}
 					_rollCaida = Mathf.Lerp(_rollCaida, _rollObjetivoCaida, dt * 8.5f);
 					if (_pivoteInclinacion != null)
 					{
 						_pivoteInclinacion.Rotation = new Vector3(0.0f, 0.0f, _rollCaida);
 					}
+					SincronizarColisionCaida(_rollCaida);
 					if (_pivoteCaballito != null)
 					{
 						_pivoteCaballito.Rotation = Vector3.Zero;
@@ -1381,6 +1413,7 @@ void fragment() {
 				}
 				else
 				{
+					_wobbleRoll = Mathf.MoveToward(_wobbleRoll, 0.0f, dt * 3.8f);
 					_inclinacionActual = Mathf.Lerp(_inclinacionActual, Mathf.DegToRad(-8.0f), dt * 4.0f); // Apoyada en pata de cabra
 					_pitchCaballito = Mathf.Lerp(_pitchCaballito, 0.0f, dt * 5.0f);
 					if (_pivoteCaballito != null)
@@ -1389,8 +1422,9 @@ void fragment() {
 					}
 					if (_pivoteInclinacion != null)
 					{
-						_pivoteInclinacion.Rotation = new Vector3(0.0f, 0.0f, _inclinacionActual);
+						_pivoteInclinacion.Rotation = new Vector3(0.0f, 0.0f, _inclinacionActual + _wobbleRoll);
 					}
+					SincronizarColisionCaida(0.0f);
 				}
 			}
 			else
@@ -1500,7 +1534,7 @@ void fragment() {
 			if (_tiempoEnIncendio >= 11.5f || TemperaturaChasis >= 340.0f)
 			{
 				Vector3 posExp = GlobalPosition + Vector3.Up * 0.65f;
-				ExplotarYDestruir(posExp, Vector3.Up * 6.0f, desdeRed: false);
+				ExplotarYDestruir(posExp, Vector3.Up * 6.0f, desdeRed: false, detonarTanqueCombustible: false);
 				_gestor?.DetonarExplosion(posExp, radio: 7.8f, danoMax: 175.0f, fuerzaImpulso: 14.5f, GestorDestruccion.OrigenExplosion.Carro);
 				return;
 			}
@@ -1583,35 +1617,83 @@ void fragment() {
 
 	public bool RecibirDano(float danoBase, Vector3 puntoImpacto, Vector3 direccionOImpulso, TipoDanoMoto tipo, bool desdeRed = false, Vector3? origenAtacante = null)
 	{
-		if (Destruida) return true;
+		if (Desintegrada) return true;
+		if (Destruida)
+		{
+			// Chatarra ya tumbada/destruida: balas pesadas o explosiones la hacen chispear y eventualmente estallar en pedazos (NUNCA la levantan!)
+			if (tipo == TipoDanoMoto.BalaPesada || tipo == TipoDanoMoto.Explosion || tipo == TipoDanoMoto.Lanzallamas || tipo == TipoDanoMoto.Motosierra)
+			{
+				_hpChatarra -= danoBase;
+				if (_hpChatarra <= 0.0f)
+				{
+					VolarEnPedazosPorExplosivo(puntoImpacto, direccionOImpulso);
+					return true;
+				}
+			}
+			return true;
+		}
 
 		Vector3 localImpacto = ToLocal(puntoImpacto);
-		bool enMotor = localImpacto.Y > 0.38f && localImpacto.Z < 0.25f;
+		bool enMotor = localImpacto.Y > 0.25f && localImpacto.Z < 0.35f;
 
 		float danoFinal = tipo switch
 		{
-			TipoDanoMoto.BalaLigera => danoBase * (enMotor ? 0.62f : 0.45f),
-			TipoDanoMoto.BalaCalibreMedio => danoBase * (enMotor ? 0.84f : 0.68f),
-			TipoDanoMoto.BalaPesada => danoBase * (enMotor ? 1.05f : 0.90f),
-			TipoDanoMoto.Motosierra => danoBase * 0.85f,
-			TipoDanoMoto.Lanzallamas => danoBase * 0.95f,
-			TipoDanoMoto.Explosion => danoBase * 1.15f,
+			TipoDanoMoto.BalaLigera => danoBase * (enMotor ? 0.92f : 0.72f),
+			TipoDanoMoto.BalaCalibreMedio => danoBase * (enMotor ? 1.08f : 0.90f),
+			TipoDanoMoto.BalaPesada => danoBase * (enMotor ? 1.32f : 1.12f),
+			TipoDanoMoto.Motosierra => danoBase * 1.10f,
+			TipoDanoMoto.Lanzallamas => danoBase * 1.20f,
+			TipoDanoMoto.Explosion => danoBase * 1.25f,
 			_ => danoBase
 		};
 
 		Salud = Mathf.Max(0.0f, Salud - danoFinal);
 
-		if (tipo == TipoDanoMoto.BalaLigera || tipo == TipoDanoMoto.BalaCalibreMedio || tipo == TipoDanoMoto.BalaPesada ||
-			tipo == TipoDanoMoto.Explosion || tipo == TipoDanoMoto.Lanzallamas || tipo == TipoDanoMoto.Motosierra)
+		bool esArmaFuego = tipo == TipoDanoMoto.BalaLigera || tipo == TipoDanoMoto.BalaCalibreMedio || tipo == TipoDanoMoto.BalaPesada;
+		if (esArmaFuego || tipo == TipoDanoMoto.Explosion || tipo == TipoDanoMoto.Lanzallamas || tipo == TipoDanoMoto.Motosierra)
 		{
 			Vector3 src = origenAtacante ?? (direccionOImpulso.LengthSquared() > 0.01f
 				? puntoImpacto - direccionOImpulso.Normalized() * 16.0f
 				: puntoImpacto);
 			MotoImpactada?.Invoke(src, tipo, danoFinal);
+
+			// Reacción física visible en cada disparo/impacto: sacudida, deslizamiento en suelo o derribo desde pata de cabra
+			Vector3 dirHoriz = new Vector3(direccionOImpulso.X, 0.0f, direccionOImpulso.Z);
+			if (dirHoriz.LengthSquared() > 0.001f) dirHoriz = dirHoriz.Normalized();
+			else dirHoriz = GlobalTransform.Basis.X;
+
+			float ladoImp = GlobalTransform.Basis.X.Dot(dirHoriz) >= 0.0f ? 1.0f : -1.0f;
+			if (!Ocupada && Salud > 0.0f)
+			{
+				if (TumbadaEnSuelo)
+				{
+					// Ya tumbada en el piso: se sacude/desliza un poco por el impacto pero JAMÁS se levanta
+					float empujeSuelo = tipo == TipoDanoMoto.BalaPesada ? 2.4f : (tipo == TipoDanoMoto.BalaCalibreMedio ? 1.4f : 0.75f);
+					_velCaidaHoriz += dirHoriz * empujeSuelo;
+				}
+				else
+				{
+					_wobbleRoll = Mathf.Clamp(_wobbleRoll + ladoImp * (tipo == TipoDanoMoto.BalaPesada ? 0.28f : 0.14f), -0.45f, 0.45f);
+					if (tipo == TipoDanoMoto.BalaPesada || tipo == TipoDanoMoto.BalaCalibreMedio || Salud <= SaludMaxima * 0.62f)
+					{
+						TumbarYRodarPorSuelo(dirHoriz * (tipo == TipoDanoMoto.BalaPesada ? 3.8f : 2.1f) + Vector3.Up * 0.6f, ladoImp);
+					}
+				}
+			}
+			else if (Ocupada && esArmaFuego)
+			{
+				_wobbleRoll = Mathf.Clamp(_wobbleRoll + ladoImp * (tipo == TipoDanoMoto.BalaPesada ? 0.18f : 0.08f), -0.35f, 0.35f);
+			}
+
+			// Humo/vapor visible de impacto desde el primer daño real
+			if (Salud < SaludMaxima * 0.85f && _gestor != null)
+			{
+				_gestor.CrearPuffVfx(puntoImpacto + Vector3.Up * 0.12f, Vector3.Up * 1.8f + dirHoriz * 0.8f, 0.14f, 0.56f, 0.38f, new Color(0.45f, 0.45f, 0.48f, 0.52f), false);
+			}
 		}
 
-		if (Salud > 0.0f && ((tipo == TipoDanoMoto.Lanzallamas && (Salud < SaludMaxima * 0.72f || GD.Randf() < 0.35f)) ||
-							 (Salud <= SaludMaxima * 0.22f && (tipo == TipoDanoMoto.Explosion || tipo == TipoDanoMoto.BalaPesada || tipo == TipoDanoMoto.Choque))))
+		if (Salud > 0.0f && ((tipo == TipoDanoMoto.Lanzallamas && (Salud < SaludMaxima * 0.78f || GD.Randf() < 0.38f)) ||
+							 (Salud <= SaludMaxima * 0.32f && (esArmaFuego || tipo == TipoDanoMoto.Explosion || tipo == TipoDanoMoto.Choque || tipo == TipoDanoMoto.Motosierra))))
 		{
 			EnFuego = true;
 		}
@@ -1643,7 +1725,8 @@ void fragment() {
 
 		if (Salud <= 0.0f)
 		{
-			ExplotarYDestruir(puntoImpacto, direccionOImpulso, desdeRed);
+			bool detonarTanque = tipo != TipoDanoMoto.Explosion;
+			ExplotarYDestruir(puntoImpacto, direccionOImpulso, desdeRed, detonarTanqueCombustible: detonarTanque);
 			return true;
 		}
 
@@ -1662,7 +1745,7 @@ void fragment() {
 		SincronizarRedInmediato();
 	}
 
-	public void ExplotarYDestruir(Vector3 punto, Vector3 impulsoDir, bool desdeRed = false)
+	public void ExplotarYDestruir(Vector3 punto, Vector3 impulsoDir, bool desdeRed = false, bool detonarTanqueCombustible = true)
 	{
 		if (Aplastada) return;
 		Aplastada = true;
@@ -1682,10 +1765,19 @@ void fragment() {
 		_velCaidaHoriz = new Vector3(impulsoDir.X, 0.0f, impulsoDir.Z);
 		if (_velCaidaHoriz.Length() > 10.0f) _velCaidaHoriz = _velCaidaHoriz.Normalized() * 10.0f;
 
+		float ladoFinal = Mathf.Abs(_rollCaida) > 0.25f
+			? Mathf.Sign(_rollCaida)
+			: (Mathf.Abs(_rollObjetivoCaida) > 0.25f ? Mathf.Sign(_rollObjetivoCaida) : 1.0f);
+		float rollDest = Mathf.DegToRad(80.0f * ladoFinal);
+		_rollCaida = rollDest;
+		_rollObjetivoCaida = rollDest;
+		if (_pivoteInclinacion != null) _pivoteInclinacion.Rotation = Vector3.Zero;
+		if (_pivoteCaballito != null) _pivoteCaballito.Rotation = Vector3.Zero;
 		if (_cuerpoVisual != null)
 		{
-			_cuerpoVisual.Rotation = new Vector3(0.0f, 0.0f, Mathf.DegToRad(80.0f));
+			_cuerpoVisual.Rotation = new Vector3(0.0f, 0.0f, rollDest);
 		}
+		SincronizarColisionCaida(rollDest);
 		if (_faroDelantero != null) _faroDelantero.Visible = false;
 		if (_luzTrasera != null) _luzTrasera.Visible = false;
 		if (_haloRojoSuelo != null) _haloRojoSuelo.Visible = false;
@@ -1696,6 +1788,10 @@ void fragment() {
 		_gestor?.CrearPuffVfx(GlobalPosition + Vector3.Up * 0.50f, Vector3.Up * 3.0f, 0.45f, 2.1f, 0.55f, new Color(1.0f, 0.58f, 0.14f, 0.96f), true);
 		_gestor?.CrearPuffVfx(GlobalPosition + Vector3.Up * 0.70f, Vector3.Up * 3.6f, 0.65f, 2.8f, 1.15f, new Color(0.14f, 0.14f, 0.16f, 0.80f), false);
 		_gestor?.RegistrarZonaFuego(GlobalPosition + Vector3.Up * 0.35f, radio: 3.1f, duracion: 26.0f, intensidad: 1.20f, fuente: "moto incendiada");
+		if (detonarTanqueCombustible && !desdeRed)
+		{
+			_gestor?.DetonarExplosion(GlobalPosition + Vector3.Up * 0.55f, radio: 5.8f, danoMax: 135.0f, fuerzaImpulso: 11.5f, GestorDestruccion.OrigenExplosion.Carro);
+		}
 
 		bool enRed = RedMultijugador.Instancia != null && RedMultijugador.Instancia.EsMultijugadorActivo;
 		if (!desdeRed)
@@ -1718,7 +1814,7 @@ void fragment() {
 		if (Desintegrada) return;
 		if (!Destruida)
 		{
-			ExplotarYDestruir(punto, impulsoDir, desdeRed: false);
+			ExplotarYDestruir(punto, impulsoDir, desdeRed: false, detonarTanqueCombustible: false);
 		}
 		Desintegrada = true;
 		CollisionLayer = 0;
@@ -1745,13 +1841,28 @@ void fragment() {
 
 		if (!esPalanca)
 		{
+			// Cuchillo táctico: raja cauchos/asiento/mangueras y sacude la moto con daño moderado real
+			Salud = Mathf.Max(0.0f, Salud - 14.0f);
+			if (!Ocupada && !TumbadaEnSuelo)
+			{
+				_wobbleRoll = Mathf.Clamp(_wobbleRoll + (GD.Randf() > 0.5f ? 0.16f : -0.16f), -0.40f, 0.40f);
+			}
+			if (Salud <= 0.0f)
+			{
+				ExplotarYDestruir(puntoImpacto, impulsoDir, desdeRed: false, detonarTanqueCombustible: false);
+				return true;
+			}
+			SincronizarRedInmediato();
 			return false;
 		}
 
-		Salud = Mathf.Max(0.0f, Salud - 34.0f);
-		if (Salud <= SaludMaxima * 0.55f)
+		Salud = Mathf.Max(0.0f, Salud - 38.0f);
+		float ladoGolpe = GlobalTransform.Basis.X.Dot(impulsoDir) >= 0.0f ? 1.0f : -1.0f;
+		if (Salud <= SaludMaxima * 0.65f && !TumbadaEnSuelo)
 		{
 			TumbadaEnSuelo = true;
+			_rollObjetivoCaida = Mathf.DegToRad(78.0f * ladoGolpe);
+			_velCaidaHoriz = new Vector3(impulsoDir.X, 0.0f, impulsoDir.Z).LimitLength(2.6f);
 			_velocidadLineal *= 0.25f;
 			if (Ocupada && _piloto != null)
 			{
@@ -1764,15 +1875,10 @@ void fragment() {
 
 		if (Salud <= 0.0f)
 		{
-			Salud = 0.0f;
-			EnFuego = false;
-			TumbadaEnSuelo = true;
-			_velocidadLineal = 0.0f;
-			if (_faroDelantero != null) _faroDelantero.Visible = false;
-			if (_luzTrasera != null) _luzTrasera.Visible = false;
-			_gestor?.CrearPuffVfx(GlobalPosition + Vector3.Up * 0.55f, Vector3.Up * 1.9f, 0.24f, 0.95f, 0.65f, new Color(0.20f, 0.20f, 0.22f, 0.72f), false);
+			ExplotarYDestruir(puntoImpacto, impulsoDir, desdeRed: false, detonarTanqueCombustible: false);
 			return true;
 		}
+		SincronizarRedInmediato();
 		return false;
 	}
 
@@ -1799,11 +1905,18 @@ void fragment() {
 			pilotoRef.EyectorPorChoque(empuje * 6.5f + Vector3.Up * 3.5f, 75.0f, "¡TANQUE APLASTÓ LA MOTOCICLETA!");
 		}
 
+		float ladoApl = Mathf.Abs(_rollCaida) > 0.25f ? Mathf.Sign(_rollCaida) : 1.0f;
+		float rollApl = Mathf.DegToRad(82.0f * ladoApl);
+		_rollCaida = rollApl;
+		_rollObjetivoCaida = rollApl;
+		if (_pivoteInclinacion != null) _pivoteInclinacion.Rotation = Vector3.Zero;
+		if (_pivoteCaballito != null) _pivoteCaballito.Rotation = Vector3.Zero;
 		if (_cuerpoVisual != null)
 		{
 			_cuerpoVisual.Scale = new Vector3(1.24f, 0.22f, 1.08f);
-			_cuerpoVisual.Rotation = new Vector3(0.0f, 0.0f, Mathf.DegToRad(82.0f));
+			_cuerpoVisual.Rotation = new Vector3(0.0f, 0.0f, rollApl);
 		}
+		SincronizarColisionCaida(rollApl);
 		if (_faroDelantero != null) _faroDelantero.Visible = false;
 		if (_luzTrasera != null) _luzTrasera.Visible = false;
 		if (_haloRojoSuelo != null) _haloRojoSuelo.Visible = false;
@@ -1831,6 +1944,10 @@ void fragment() {
 		Salud = SaludMaxima;
 		EnFuego = false;
 		TumbadaEnSuelo = false;
+		_rollCaida = 0.0f;
+		_rollObjetivoCaida = 0.0f;
+		_hpChatarra = 110.0f;
+		SincronizarColisionCaida(0.0f);
 		TemperaturaChasis = _mundo?.Clima?.TemperaturaC ?? 28.0f;
 		_tiempoEnIncendio = 0.0f;
 		_velDerrapeLateral = 0.0f;
@@ -1843,14 +1960,19 @@ void fragment() {
 		Aplastada = false;
 		EnFuego = false;
 		TumbadaEnSuelo = false;
+		_hpChatarra = 110.0f;
 		TemperaturaChasis = 28.0f;
 		_tiempoEnIncendio = 0.0f;
 		_velDerrapeLateral = 0.0f;
 		_coleoYaw = 0.0f;
 		_velCaidaHoriz = Vector3.Zero;
 		_rollCaida = 0.0f;
+		_rollObjetivoCaida = 0.0f;
+		SincronizarColisionCaida(0.0f);
 		Salud = SaludMaxima;
 		_velocidadLineal = 0.0f;
+		if (_pivoteInclinacion != null) _pivoteInclinacion.Rotation = Vector3.Zero;
+		if (_pivoteCaballito != null) _pivoteCaballito.Rotation = Vector3.Zero;
 		if (_cuerpoVisual != null)
 		{
 			_cuerpoVisual.Scale = Vector3.One;

@@ -1056,12 +1056,13 @@ public partial class GestorDestruccion : Node3D
 			return;
 		}
 
-		// Impacto directo sobre tanque (bala 7.62mm solo daña visores/ópticas superiores; .50cal/DShK pega más duro)
+		// Impacto directo sobre tanque (fusiles ligeros dañan ópticas/partes expuestas; .50cal/DShK/Minigun dañan blindaje, orugas y motor)
 		if (col is TanqueT72 tanq)
 		{
-			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.0f, esPesado ? 0.28f : 0.16f, 0.55f, 0.24f, new Color(1.0f, 0.85f, 0.35f, 0.90f), true);
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.2f, esPesado ? 0.30f : 0.16f, 0.58f, 0.24f, new Color(1.0f, 0.85f, 0.35f, 0.92f), true);
 			_audio?.ReproducirImpacto();
-			tanq.RecibirImpactoTactico(hitPos, direccion, TanqueT72.TipoImpactoAntitanque.BalaFusil);
+			tanq.RecibirImpactoTactico(hitPos, direccion, TanqueT72.TipoImpactoAntitanque.BalaFusil, 1.0f, dano, esPesado);
+			_jugador?.MostrarConfirmacionImpacto(tanq.Destruido);
 			return;
 		}
 
@@ -1083,8 +1084,8 @@ public partial class GestorDestruccion : Node3D
 		{
 			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.3f + Vector3.Up * 0.8f, esPesado ? 0.28f : 0.18f, 0.62f, 0.26f, new Color(1.0f, 0.78f, 0.24f, 0.92f), true);
 			_audio?.ReproducirImpacto();
-			var tipoV = (esPesado || dano >= 70.0f) ? VehiculoUrbano.TipoDanoVehiculo.BalaPesada : VehiculoUrbano.TipoDanoVehiculo.BalaLigera;
-			bool dest = vehHit.RecibirDano(dano * 0.85f, hitPos, direccion * (esPesado ? 14.0f : 5.0f), tipoV, this);
+			var tipoV = (esPesado || dano >= 65.0f) ? VehiculoUrbano.TipoDanoVehiculo.BalaPesada : VehiculoUrbano.TipoDanoVehiculo.BalaLigera;
+			bool dest = vehHit.RecibirDano(dano, hitPos, direccion * (esPesado ? 14.0f : 5.0f), tipoV, this);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 			return;
 		}
@@ -1324,6 +1325,11 @@ public partial class GestorDestruccion : Node3D
 				bool dest = motoLlama.RecibirDano(24.0f, hitPos, direccion * 2.0f, MotoUrbana.TipoDanoMoto.Lanzallamas, desdeRed: false, origenAtacante: origen);
 				_jugador?.MostrarConfirmacionImpacto(dest);
 			}
+			else if (col is TanqueT72 tanqLlama && !tanqLlama.Destruido)
+			{
+				tanqLlama.RecibirImpactoTactico(hitPos, direccion, TanqueT72.TipoImpactoAntitanque.BalaFusil, 1.0f, 34.0f, esPesado: true);
+				_jugador?.MostrarConfirmacionImpacto(tanqLlama.Destruido);
+			}
 			else if (VehiculoUrbano.ResolverDesdeCollider(col, out _, out _) is VehiculoUrbano vehLlama)
 			{
 				bool dest = vehLlama.RecibirDano(28.0f, hitPos, direccion * 2.5f, VehiculoUrbano.TipoDanoVehiculo.Lanzallamas, this);
@@ -1368,6 +1374,16 @@ public partial class GestorDestruccion : Node3D
 				if (n is CorotoReactivo corotoCerca && !corotoCerca.Destruido)
 				{
 					bool dest = corotoCerca.RecibirFuego(18.0f, corotoCerca.GlobalPosition, direccion, this);
+					if (dest) _jugador?.MostrarConfirmacionImpacto(true);
+				}
+				else if (n is MotoUrbana motoCerca && !motoCerca.Destruida)
+				{
+					bool dest = motoCerca.RecibirDano(16.0f, motoCerca.GlobalPosition + Vector3.Up * 0.4f, direccion * 1.5f, MotoUrbana.TipoDanoMoto.Lanzallamas, desdeRed: false, origenAtacante: origen);
+					if (dest) _jugador?.MostrarConfirmacionImpacto(true);
+				}
+				else if (VehiculoUrbano.ResolverDesdeCollider(n, out _, out _) is VehiculoUrbano vehCerca && !vehCerca.Destruido)
+				{
+					bool dest = vehCerca.RecibirDano(18.0f, focoCalor, direccion * 1.5f, VehiculoUrbano.TipoDanoVehiculo.Lanzallamas, this);
 					if (dest) _jugador?.MostrarConfirmacionImpacto(true);
 				}
 				else if (!arbolYaPrendido && n.HasMeta("is_arboles_ambient") && _mundo?.Ambientacion != null)
@@ -1460,7 +1476,15 @@ public partial class GestorDestruccion : Node3D
 			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 		}
-		else if (col is PiezaEstructural || col is TanqueT72 || (col != null && (col.HasMeta("is_building_chunk") || col.HasMeta("interior_building_id"))))
+		else if (col is TanqueT72 tanqSierra)
+		{
+			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
+			_audio?.ReproducirChispaElectrica(hitPos);
+			tanqSierra.RecibirImpactoTactico(hitPos, direccion, TanqueT72.TipoImpactoAntitanque.BalaFusil, 1.0f, 22.0f, esPesado: true);
+			CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
+			_jugador?.MostrarConfirmacionImpacto(tanqSierra.Destruido);
+		}
+		else if (col is PiezaEstructural || (col != null && (col.HasMeta("is_building_chunk") || col.HasMeta("interior_building_id"))))
 		{
 			// Motosierra NO derriba paredes de concreto/bloque ni blindaje pesado: rebota con chispas y marca incandescente (o_s_s_vr)
 			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
@@ -1788,10 +1812,15 @@ public partial class GestorDestruccion : Node3D
 			}
 			_jugador?.MostrarConfirmacionImpacto(dest || rompioVidrio || ponchCaucho);
 		}
-		else if (col is TanqueT72)
+		else if (col is TanqueT72 tanqMelee)
 		{
 			esSuperficieMetal = true;
 			CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.8f + Vector3.Up * 0.9f, 0.13f, 0.46f, 0.20f, new Color(1.0f, 0.86f, 0.30f, 0.95f), true);
+			if (esPalanca && !tanqMelee.Destruido)
+			{
+				tanqMelee.RecibirImpactoTactico(hitPos, direccion, TanqueT72.TipoImpactoAntitanque.BalaFusil, 1.0f, 12.0f, esPesado: false);
+				_jugador?.MostrarConfirmacionImpacto(tanqMelee.Destruido);
+			}
 		}
 		else if (col.HasMeta("is_carros_ambient") && _mundo?.Ambientacion != null)
 		{

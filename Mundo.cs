@@ -24,6 +24,7 @@ public partial class Mundo : Node3D
 	public SistemaTacticoMaracay Tactico { get; private set; }
 	public ModoGeneralSatelite ModoGeneral { get; private set; }
 	public ParqueSantosMichelena ParqueSantos { get; private set; }
+	public EstadiosMaracay Estadios { get; private set; }
 	public MinasGrillManager MinasGrill { get; private set; }
 	public SenalizacionMaracay Senalizacion { get; private set; }
 	public EstacionEspacialIss Iss { get; private set; }
@@ -53,9 +54,12 @@ public partial class Mundo : Node3D
 		public StaticBody3D Body;
 		public MeshInstance3D Mesh;
 		public CollisionShape3D Collision;
+		public Vector3[] CarasColisionPendientes;
 		public float MinX, MaxX, MinZ, MaxZ;
-		public bool VisibleActivo = true;
-		public bool ColisionActiva = true;
+		public bool Construido = false;
+		public bool ColisionConstruida = false;
+		public bool VisibleActivo = false;
+		public bool ColisionActiva = false;
 	}
 
 	private readonly Dictionary<Vector2I, List<EdificioRegistro>> _chunksEdificios = new();
@@ -326,6 +330,31 @@ public partial class Mundo : Node3D
 		[JsonPropertyName("blind_edges")] public List<int> BlindEdges { get; set; }
 	}
 
+	private static System.Threading.Tasks.Task<SectorData> _precargaMapa;
+	private static string _precargaRuta;
+
+	/// <summary>
+	/// Lanza la lectura + deserialización del JSON del mapa (4 MB) en un hilo de fondo mientras corre la
+	/// pantalla de transición, para que Mundo._Ready no bloquee el hilo principal parseando el mapa.
+	/// </summary>
+	public static void IniciarPrecargaMapa(string ruta = "res://mapa/sector_maracay.json")
+	{
+		if (_precargaMapa != null && _precargaRuta == ruta) return;
+		if (!FileAccess.FileExists(ruta)) return;
+		string texto;
+		using (var f = FileAccess.Open(ruta, FileAccess.ModeFlags.Read))
+		{
+			if (f == null) return;
+			texto = f.GetAsText();
+		}
+		_precargaRuta = ruta;
+		_precargaMapa = System.Threading.Tasks.Task.Run(() =>
+		{
+			try { return JsonSerializer.Deserialize<SectorData>(texto); }
+			catch { return null; }
+		});
+	}
+
 	public override void _Ready()
 	{
 		TelemetriaLive.NuevaSesion();
@@ -355,13 +384,35 @@ public partial class Mundo : Node3D
 		}
 
 		ulong t0 = Time.GetTicksMsec();
-		using var archivo = FileAccess.Open(RutaMapa, FileAccess.ModeFlags.Read);
-		var datos = JsonSerializer.Deserialize<SectorData>(archivo.GetAsText());
+		ulong tFase = t0;
+		var fasesBoot = new System.Text.StringBuilder();
+		void MarcarFase(string n)
+		{
+			ulong ahora = Time.GetTicksMsec();
+			fasesBoot.Append(n).Append('=').Append(ahora - tFase).Append("ms ");
+			tFase = ahora;
+		}
+
+		SectorData datos = null;
+		bool desdePrecarga = false;
+		var pre = _precargaMapa;
+		_precargaMapa = null;
+		if (pre != null && _precargaRuta == RutaMapa)
+		{
+			try { datos = pre.Result; desdePrecarga = datos != null; }
+			catch { datos = null; }
+		}
+		if (datos == null)
+		{
+			using var archivo = FileAccess.Open(RutaMapa, FileAccess.ModeFlags.Read);
+			datos = JsonSerializer.Deserialize<SectorData>(archivo.GetAsText());
+		}
 		if (datos == null)
 		{
 			GD.PushError("Error al leer el JSON del sector.");
 			return;
 		}
+		MarcarFase(desdePrecarga ? "json(precarga)" : "json");
 
 		NombreSector = string.IsNullOrWhiteSpace(datos.SectorName) ? "Maracay" : datos.SectorName;
 		AltitudBaseMsnm = datos.BaseAltitudeMsnm > 0 ? datos.BaseAltitudeMsnm : 440.0f;
@@ -372,6 +423,7 @@ public partial class Mundo : Node3D
 		{
 			ConstruirTerreno(datos.Terrain);
 		}
+		MarcarFase("terreno");
 
 		// 2. Calles reales con shader de asfalto, aceras, brocales, intersecciones sin Z-fighting y pasos de cebra
 		if (datos.Roads != null)
@@ -399,6 +451,7 @@ public partial class Mundo : Node3D
 			}
 			IndexarGeometriaVialParaVehiculos(datos.Roads);
 		}
+		MarcarFase("calles");
 
 		// 3. Agua / Quebradas
 		if (datos.Water != null && datos.Water.Indices != null && datos.Water.Indices.Count >= 3)
@@ -459,6 +512,7 @@ public partial class Mundo : Node3D
 
 		// 6. Edificios reales agrupados en chunks de 128m (1 draw call por chunk)
 		ConstruirEdificiosPorChunks(datos.Buildings);
+		MarcarFase("edificios");
 
 		// 6B. Ambientación maracayera con MultiMesh (árboles, postes, tendido eléctrico, semáforos #15/#29, E/S gasolina, carros, tanques y casetas)
 		if (datos.Ambient != null)
@@ -476,6 +530,7 @@ public partial class Mundo : Node3D
 				datos.Ambient.TrafficLights,
 				datos.Ambient.GasStations);
 		}
+		MarcarFase("ambientacion");
 
 		// 6C. Casita pequeña 3D girando encima de la Casa #70 (Calle Aragua: 10°15'46.9"N 67°37'11.5"W)
 		if (datos.UserHouse?.Pos != null && datos.UserHouse.Pos.Length >= 3)
@@ -535,6 +590,7 @@ public partial class Mundo : Node3D
 		AddChild(senales);
 		senales.Construir(_callesNombradas, _landmarks);
 		Senalizacion = senales;
+		MarcarFase("senales");
 
 		var jugador = GetNodeOrNull<Jugador>("Jugador");
 		_jugador = jugador;
@@ -561,11 +617,13 @@ public partial class Mundo : Node3D
 		AddChild(Combate);
 		Combate.Inicializar(this, jugador, Gestor);
 		Gestor.AsignarCombate(Combate);
+		MarcarFase("gestor+combate");
 
 		// 8A. Burbuja Activa de interiores reales (puertas, ventanas, escaleras, ascensores, corotos reactivos)
 		Interiores = new InterioresManager();
 		AddChild(Interiores);
 		Interiores.Inicializar(this, jugador, Gestor);
+		MarcarFase("interiores");
 
 		// 8B. Clima y ciclo solar 24h en tiempo real sincronizado con Maracay (VPS Open-Meteo gratuito)
 		Clima = new ClimaMaracay();
@@ -578,6 +636,7 @@ public partial class Mundo : Node3D
 			foreach (var mFac in matsDest) Clima.RegistrarMaterialFachada(mFac);
 		}
 		Clima.Inicializar(this, _sol, _worldEnv);
+		MarcarFase("clima");
 
 		// 8B2. Flota de vehículos reales (8 modelos GLB en calle/tráfico/cocheras + Autobús Único SECTOR ZERO LA COROMOTO)
 		bool esMovilVeh = OS.GetName() == "Android" || OS.GetName() == "iOS";
@@ -592,16 +651,23 @@ public partial class Mundo : Node3D
 
 		SpawnTanquesIniciales();
 		SpawnMotosIniciales();
+		MarcarFase("vehiculos");
 
 		// 8B3. Fase 1 (Expansión Este): Parque Santos Michelena + Sector El Tiuna + Antena Parabólica Histórica
 		ParqueSantos = new ParqueSantosMichelena();
 		AddChild(ParqueSantos);
 		ParqueSantos.Inicializar(this, jugador, _esMovil);
 
+		// 8B3b. Fase 2 (Expansión Este hasta Av. Ayacucho): Estadios José Pérez Colmenares y Olímpico Hermanos Ghersi Páez
+		Estadios = new EstadiosMaracay();
+		AddChild(Estadios);
+		Estadios.Inicializar(this, jugador, _esMovil);
+
 		// 8B4. Restaurante Minas Grill (horarios 08:00 personal, 10:00-23:59 público, 00:00-07:59 2 vigilantes)
 		MinasGrill = new MinasGrillManager();
 		AddChild(MinasGrill);
 		MinasGrill.Inicializar(this, jugador, _esMovil);
+		MarcarFase("parque+minas");
 
 		// 8C. Sistema Táctico (Pulso de Sonar con Rayos X + POIs reales de barrio) y Modo General Satélite
 		Tactico = new SistemaTacticoMaracay();
@@ -628,14 +694,18 @@ public partial class Mundo : Node3D
 
 		// 8F. Botiquines de 1ros Auxilios escondidos en callejones, patios y azoteas (sin marcadores, para descubrir explorando)
 		SpawnBotiquinesOcultosSector();
+		MarcarFase("tactico+npc+cielo");
 
 		if (jugador != null)
 		{
 			jugador.ConfigurarMundo(this, _waypoints, _sol, Gestor, Combate, senales);
 		}
+		ActualizarCullingChunks(forzar: true);
 		RedMultijugador.Instancia?.VincularMundo(this, jugador, Gestor);
 
 		ulong elapsed = Time.GetTicksMsec() - t0;
+		MarcarFase("jugador");
+		TelemetriaLive.Info("BOOT_FASES", fasesBoot.ToString().Trim());
 		TelemetriaLive.Info("BOOT",
 			$"'{NombreSector}' cargado en {elapsed} ms | {TotalEdificios} edificios ({TotalChunks} chunks) | " +
 			$"{_todasLasViasRadar.Count} vías radar | {senales.TotalRotulosAsfalto} rótulos asfalto | " +
@@ -2855,12 +2925,48 @@ public partial class Mundo : Node3D
 			TelemetriaLive.Info("MUNDO", $"Filtradas {filtradosFalsos} estructuras degeneradas (<4m² o muro <0.08m²). Reales={TotalEdificios}");
 		}
 
+		bool esHeadless = DisplayServer.GetName() == "headless";
 		foreach (var kv in _chunksEdificios)
 		{
-			ReconstruirChunk(kv.Key);
+			if (esHeadless)
+			{
+				ReconstruirChunk(kv.Key, construirColisionInmediata: true);
+			}
+			else
+			{
+				// Registrar AABB liviano del chunk sin construir todavía su malla/BVH: solo se construyen al instante los chunks
+				// alrededor del spawn real (al final de _Ready) y el resto bajo demanda al acercarse -> ahorra ~5-7s de carga en Android!
+				var listaCh = kv.Value;
+				float cMinX = float.MaxValue, cMaxX = float.MinValue, cMinZ = float.MaxValue, cMaxZ = float.MinValue;
+				for (int idxEd = 0; idxEd < listaCh.Count; idxEd++)
+				{
+					var edB = listaCh[idxEd];
+					if (edB.Destruido || edB.InteriorActivo) continue;
+					if (edB.MinX < cMinX) cMinX = edB.MinX;
+					if (edB.MaxX > cMaxX) cMaxX = edB.MaxX;
+					if (edB.MinZ < cMinZ) cMinZ = edB.MinZ;
+					if (edB.MaxZ > cMaxZ) cMaxZ = edB.MaxZ;
+				}
+				if (cMinX > cMaxX)
+				{
+					cMinX = kv.Key.X * TamanoChunk; cMaxX = cMinX + TamanoChunk;
+					cMinZ = kv.Key.Y * TamanoChunk; cMaxZ = cMinZ + TamanoChunk;
+				}
+				_estadosChunks[kv.Key] = new ChunkEstado
+				{
+					MinX = cMinX,
+					MaxX = cMaxX,
+					MinZ = cMinZ,
+					MaxZ = cMaxZ,
+					Construido = false,
+					ColisionConstruida = false,
+					VisibleActivo = false,
+					ColisionActiva = false
+				};
+			}
 		}
 		TotalChunks = _chunksEdificios.Count;
-		ActualizarCullingChunks(forzar: true);
+		if (esHeadless) ActualizarCullingChunks(forzar: true);
 	}
 
 	private void InvalidarCacheAoVecindario(Vector2I chunkKey)
@@ -2880,7 +2986,7 @@ public partial class Mundo : Node3D
 	/// <summary>
 	/// Construye (o reconstruye tras destruir un edificio en Fase 3) un chunk de 128m en 1 solo draw call.
 	/// </summary>
-	public void ReconstruirChunk(Vector2I chunkKey)
+	public void ReconstruirChunk(Vector2I chunkKey, bool construirColisionInmediata = true)
 	{
 		if (_nodosChunks.TryGetValue(chunkKey, out var viejo) && GodotObject.IsInstanceValid(viejo))
 		{
@@ -3168,9 +3274,14 @@ public partial class Mundo : Node3D
 		};
 		body.AddChild(meshInst);
 
-		var shape = new ConcavePolygonShape3D();
-		shape.SetFaces(carasColision.ToArray());
-		var colShape = new CollisionShape3D { Name = "Collision", Shape = shape };
+		var carasArr = carasColision.ToArray();
+		var colShape = new CollisionShape3D { Name = "Collision", Disabled = !construirColisionInmediata };
+		if (construirColisionInmediata)
+		{
+			var shape = new ConcavePolygonShape3D();
+			shape.SetFaces(carasArr);
+			colShape.Shape = shape;
+		}
 		body.AddChild(colShape);
 
 		_contenedorChunks.AddChild(body);
@@ -3180,12 +3291,15 @@ public partial class Mundo : Node3D
 			Body = body,
 			Mesh = meshInst,
 			Collision = colShape,
+			CarasColisionPendientes = construirColisionInmediata ? null : carasArr,
 			MinX = cMinX,
 			MaxX = cMaxX,
 			MinZ = cMinZ,
 			MaxZ = cMaxZ,
+			Construido = true,
+			ColisionConstruida = construirColisionInmediata,
 			VisibleActivo = true,
-			ColisionActiva = true
+			ColisionActiva = construirColisionInmediata
 		};
 	}
 
@@ -3218,18 +3332,19 @@ public partial class Mundo : Node3D
 		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
 		float radioVisual = (enSatelite || enBinoc)
 			? (_esMovil ? 440.0f : 780.0f)
-			: (_esMovil ? 125.0f : (esIntegrada ? 155.0f : 760.0f));
-		float radioColisionJug = _esMovil ? 78.0f : (esIntegrada ? 118.0f : 225.0f);
-		float radioColisionFoco = enSatelite ? (_esMovil ? 130.0f : 260.0f) : (_esMovil ? 74.0f : (esIntegrada ? 105.0f : 165.0f));
-		float radioColisionBus = _esMovil ? 44.0f : (esIntegrada ? 72.0f : 115.0f);
-		float radioJugVis = _esMovil ? 115.0f : (esIntegrada ? 145.0f : 240.0f);
+			: (_esMovil ? 115.0f : (esIntegrada ? 118.0f : 760.0f));
+		float radioColisionJug = _esMovil ? 74.0f : (esIntegrada ? 82.0f : 225.0f);
+		float radioColisionFoco = enSatelite ? (_esMovil ? 130.0f : 260.0f) : (_esMovil ? 70.0f : (esIntegrada ? 76.0f : 165.0f));
+		float radioColisionBus = _esMovil ? 44.0f : (esIntegrada ? 56.0f : 115.0f);
+		float radioJugVis = _esMovil ? 108.0f : (esIntegrada ? 112.0f : 240.0f);
 
 		int visCount = 0;
 		int colCount = 0;
-		foreach (var est in _estadosChunks.Values)
-		{
-			if (!GodotObject.IsInstanceValid(est.Body)) continue;
+		List<(Vector2I Key, float Dist, bool NeedsVis, bool NeedsCol)> porConstruir = null;
 
+		foreach (var kv in _estadosChunks)
+		{
+			var est = kv.Value;
 			float dFoco = DistanciaPuntoAabb(focoXZ, est.MinX, est.MinZ, est.MaxX, est.MaxZ);
 			float dJug = DistanciaPuntoAabb(jugXZ, est.MinX, est.MinZ, est.MaxX, est.MaxZ);
 
@@ -3243,10 +3358,30 @@ public partial class Mundo : Node3D
 				colChunk = DistanciaPuntoAabb(busXZ, est.MinX, est.MinZ, est.MaxX, est.MaxZ) <= radioColisionBus;
 			}
 
+			if (!est.Construido)
+			{
+				if (verChunk || colChunk)
+				{
+					porConstruir ??= new List<(Vector2I, float, bool, bool)>();
+					porConstruir.Add((kv.Key, Mathf.Min(dJug, dFoco), verChunk, colChunk));
+				}
+				continue;
+			}
+
+			if (!GodotObject.IsInstanceValid(est.Body)) continue;
+
 			if (forzar || est.VisibleActivo != verChunk)
 			{
 				est.VisibleActivo = verChunk;
 				if (GodotObject.IsInstanceValid(est.Mesh)) est.Mesh.Visible = verChunk;
+			}
+			if (colChunk && !est.ColisionConstruida && est.CarasColisionPendientes != null && GodotObject.IsInstanceValid(est.Collision))
+			{
+				var lazyShape = new ConcavePolygonShape3D();
+				lazyShape.SetFaces(est.CarasColisionPendientes);
+				est.Collision.Shape = lazyShape;
+				est.CarasColisionPendientes = null;
+				est.ColisionConstruida = true;
 			}
 			if (forzar || est.ColisionActiva != colChunk)
 			{
@@ -3256,6 +3391,27 @@ public partial class Mundo : Node3D
 
 			if (verChunk) visCount++;
 			if (colChunk) colCount++;
+		}
+
+		if (porConstruir != null && porConstruir.Count > 0)
+		{
+			porConstruir.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+			int maxVisLazy = forzar ? int.MaxValue : (_esMovil ? 2 : 3);
+			int construidosVis = 0;
+			for (int i = 0; i < porConstruir.Count; i++)
+			{
+				var item = porConstruir[i];
+				if (!item.NeedsCol && construidosVis >= maxVisLazy) continue;
+				ReconstruirChunk(item.Key, construirColisionInmediata: item.NeedsCol);
+				if (_estadosChunks.TryGetValue(item.Key, out var estNuevo) && estNuevo.Construido)
+				{
+					estNuevo.VisibleActivo = item.NeedsVis;
+					if (GodotObject.IsInstanceValid(estNuevo.Mesh)) estNuevo.Mesh.Visible = item.NeedsVis;
+					if (item.NeedsVis) visCount++;
+					if (item.NeedsCol) colCount++;
+				}
+				if (!item.NeedsCol) construidosVis++;
+			}
 		}
 		ChunksVisiblesActivos = visCount;
 		ChunksColisionActivos = colCount;
@@ -3614,8 +3770,9 @@ public partial class Mundo : Node3D
 			}
 		}
 		int baseCount = lista.Count;
-		int MaxTotalArboles = _esMovil ? 880 : 2400;
-		const float MinXMap = -595.0f, MaxXMap = 700.0f, MinZMap = -515.0f, MaxZMap = 570.0f;
+		bool esIntegradaArb = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
+		int MaxTotalArboles = _esMovil ? 920 : (esIntegradaArb ? 1060 : 2800);
+		const float MinXMap = -595.0f, MaxXMap = 1125.0f, MinZMap = -515.0f, MaxZMap = 675.0f;
 		const float TreeCell = 10.0f;
 		const float RoadCell = 32.0f;
 
@@ -3716,6 +3873,7 @@ public partial class Mundo : Node3D
 		{
 			if (lista.Count >= MaxTotalArboles) return false;
 			if (x < MinXMap || x > MaxXMap || z < MinZMap || z > MaxZMap) return false;
+			if (EstadiosMaracay.EstaDentroDeEstadios(x, z)) return false;
 			if (!EstaLibreDeOtrosEdificios(x, z, -1, minDistEdif)) return false;
 			if (DistSqACalleMasCercana(x, z) < minDistCalle * minDistCalle) return false;
 

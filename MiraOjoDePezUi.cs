@@ -47,7 +47,7 @@ public partial class MiraOjoDePezUi : CanvasLayer
 		// Layer 8: por encima del mundo 3D y NVG (Layer 5), pero por debajo del HUD principal y controles táctiles (Layer 10)
 		Layer = 8;
 
-		int resLente = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 320 : 512;
+		int resLente = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 240 : 512;
 		_subViewport = new SubViewport
 		{
 			Name = "ViewportMiraOpticaPiP",
@@ -56,7 +56,7 @@ public partial class MiraOjoDePezUi : CanvasLayer
 			TransparentBg = false,
 			Msaa3D = Viewport.Msaa.Disabled,
 			UseOcclusionCulling = true,
-			MeshLodThreshold = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 2.2f : 1.0f,
+			MeshLodThreshold = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 3.2f : 1.0f,
 			RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
 		};
 		AddChild(_subViewport);
@@ -67,7 +67,7 @@ public partial class MiraOjoDePezUi : CanvasLayer
 			Current = true,
 			Fov = 30.0f,
 			Near = 0.22f,
-			Far = _esMovil ? 380.0f : 1450.0f
+			Far = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual) ? 360.0f : 1450.0f
 		};
 		_subViewport.AddChild(_camaraOptica);
 
@@ -182,7 +182,9 @@ public partial class MiraOjoDePezUi : CanvasLayer
 		_camaraOptica.CullMask = camaraPrincipal.CullMask;
 		_camaraOptica.Environment = camaraPrincipal.Environment;
 		_camaraOptica.Attributes = camaraPrincipal.Attributes;
-		_camaraOptica.Far = Mathf.Max(camaraPrincipal.Far, _esMovil ? 380.0f : 1450.0f);
+		_camaraOptica.Far = (_esMovil || GestorGraficosMaracay.EsGpuIntegradaActual)
+			? 360.0f
+			: Mathf.Max(camaraPrincipal.Far, 1450.0f);
 
 		// Escala y centrado circular perfecto del lente en pantalla (dejando el fondo periférico libre en 1x)
 		Vector2 vp = GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280.0f, 720.0f);
@@ -234,7 +236,7 @@ public partial class MiraOjoDePezUi : CanvasLayer
 		if (vp.X < 64.0f || vp.Y < 64.0f) return;
 
 		Vector2 c = vp * 0.5f;
-		float rVidrio = _diametroLentePx * 0.5f * 0.892f;
+		float rVidrio = _diametroLentePx * 0.5f * 0.942f;
 		float a = OpacidadActual;
 
 		Color colPoste = new Color(0.02f, 0.025f, 0.03f, 0.95f * a);

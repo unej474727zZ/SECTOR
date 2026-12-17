@@ -134,7 +134,14 @@ public partial class AutobusSectorZero : Node3D
 	private bool _guardadoDeNoche = false;
 	private float _timerAtasco = 0.0f;
 	private float _timerBloqueoObstaculo = 0.0f;
+	private float _timerBypassObstaculo = 0.0f;
+	private float _evasionLateralBus = 0.0f;
 	private float _cooldownBocinaBus = 0.0f;
+	private bool _jugEnTechoPrev = false;
+	private bool _maniobraTechoActiva = false;
+	private float _timerManiobraTecho = 0.0f;
+	private float _faseManiobraTecho = 0.0f;
+	private float _cooldownEmpujeTecho = 0.0f;
 	private Vector3 _ultimaPosChequeo = Vector3.Zero;
 	private Godot.Collections.Array<Rid> _exclBus;
 
@@ -637,10 +644,59 @@ public partial class AutobusSectorZero : Node3D
 		// Calcular punto lookahead (~9.0m adelante sobre el spline redondeado) y velocidad objetivo suave
 		Vector2 lookaheadXZ = ObtenerLookaheadSuave(posXZ, 9.0f, out float velPerfilMs);
 
-		// Sensor frontal amplio (3 rayos hasta 22m + chequeo geométrico de vehículos): frena a tiempo y nunca provoca choques!
+		// Detectar si el jugador se subió al techo del autobús:
+		// 100% sigue avanzando (jamás se frena por tener alguien arriba) y en 35% de los casos maniobra brusco para tumbarlo!
+		var jugTecho = _combate?.JugadorPrincipal;
+		bool jugEnTecho = jugTecho != null && IsInstanceValid(jugTecho) && !jugTecho.EstaMuerto && !jugTecho.EnVehiculo && !jugTecho.EnModoDron && Bus.JugadorEstaSobreTecho(jugTecho);
+		if (jugEnTecho && !_jugEnTechoPrev)
+		{
+			if (GD.Randf() < 0.35f)
+			{
+				_maniobraTechoActiva = true;
+				_timerManiobraTecho = 3.8f;
+				_faseManiobraTecho = (float)GD.RandRange(0.0, Mathf.Tau);
+				_cooldownEmpujeTecho = 0.55f;
+				_gestor?.Audio?.ReproducirBocinaCarro(Bus.GlobalPosition, esBus: true);
+				_combate?.MostrarAlerta("🚌 ¡EL CHOFER DEL AUTOBÚS MANIOBRA BRUSCO PARA TUMBARTE DEL TECHO!", 2.8f);
+			}
+		}
+		else if (!jugEnTecho)
+		{
+			_maniobraTechoActiva = false;
+		}
+		_jugEnTechoPrev = jugEnTecho;
+
+		if (_maniobraTechoActiva && jugEnTecho)
+		{
+			_timerManiobraTecho -= dt;
+			_faseManiobraTecho += dt * 7.2f;
+			_cooldownEmpujeTecho -= dt;
+			Vector3 frBus3 = -Bus.GlobalTransform.Basis.Z;
+			Vector2 frBus2 = new Vector2(frBus3.X, frBus3.Z);
+			if (frBus2.LengthSquared() > 0.001f) frBus2 = frBus2.Normalized();
+			Vector2 derBus2 = new Vector2(-frBus2.Y, frBus2.X);
+			float zigSign = Mathf.Sin(_faseManiobraTecho);
+			lookaheadXZ += derBus2 * (zigSign * 2.55f);
+			bool frenazoBrusco = _timerManiobraTecho > 1.55f && _timerManiobraTecho < 2.05f;
+			velPerfilMs = frenazoBrusco ? 0.5f : Mathf.Max(velPerfilMs, 8.6f);
+
+			if (_cooldownEmpujeTecho <= 0.0f && Bus.VelocidadKmh >= 8.0f)
+			{
+				_cooldownEmpujeTecho = 1.15f;
+				_gestor?.Audio?.ReproducirBocinaCarro(Bus.GlobalPosition, esBus: true);
+				Vector3 dirLat3 = new Vector3(derBus2.X, 0.0f, derBus2.Y) * (zigSign >= 0.0f ? -1.0f : 1.0f);
+				Vector3 dirFwd3 = new Vector3(frBus2.X, 0.0f, frBus2.Y);
+				Vector3 empTumbar = dirLat3 * 6.8f + dirFwd3 * (frenazoBrusco ? 5.6f : 1.8f) + Vector3.Up * 3.4f;
+				jugTecho.EmpujarDesdeTechoVehiculo(empTumbar, "🚌 ¡EL BANDAZO DEL AUTOBÚS TE SACUDIÓ DEL TECHO!");
+			}
+			if (_timerManiobraTecho <= 0.0f) _maniobraTechoActiva = false;
+		}
+
+		// Sensor frontal amplio (3 rayos hasta 21m + chequeo geométrico inteligente): frena ante obstáculos reales pero NUNCA se traba eternamente!
 		if (_cooldownBocinaBus > 0.0f) _cooldownBocinaBus -= dt;
-		float distObst = DetectarObstaculoFrontal(out bool esJugadorObst);
-		if (distObst < 8.5f)
+		if (_timerBypassObstaculo > 0.0f) _timerBypassObstaculo -= dt;
+		float distObst = DetectarObstaculoFrontal(out bool esJugadorObst, out float ladoObstBus);
+		if (distObst < 7.6f && !(_timerBypassObstaculo > 0.0f && !esJugadorObst && distObst > 1.6f))
 		{
 			_timerBloqueoObstaculo += dt;
 			if (esJugadorObst && _timerBloqueoObstaculo >= 0.85f && _cooldownBocinaBus <= 0.0f)
@@ -648,15 +704,37 @@ public partial class AutobusSectorZero : Node3D
 				_gestor?.Audio?.ReproducirBocinaCarro(Bus.GlobalPosition, esBus: true);
 				_cooldownBocinaBus = (float)GD.RandRange(4.2, 6.2);
 			}
-			Bus.AplicarPilotoAutobusSuave(lookaheadXZ, 0.0f, frenarTotal: true, dt);
-			return;
+			// Si un auto estacionado o choque lo bloquea > 2.6s (y NO es el jugador parado en la calle), rodearlo suavemente sin trabarse jamás!
+			if (!esJugadorObst && _timerBloqueoObstaculo >= 2.6f)
+			{
+				_timerBloqueoObstaculo = 0.0f;
+				_timerBypassObstaculo = 3.2f;
+				_evasionLateralBus = ladoObstBus >= 0.0f ? -2.25f : 2.25f;
+			}
+			else
+			{
+				Bus.AplicarPilotoAutobusSuave(lookaheadXZ, 0.0f, frenarTotal: true, dt);
+				return;
+			}
 		}
-		_timerBloqueoObstaculo = 0.0f;
-
-		if (distObst < 20.0f)
+		else
 		{
-			float factorSeg = Mathf.Clamp((distObst - 8.5f) / 11.5f, 0.0f, 1.0f);
-			velPerfilMs = Mathf.Min(velPerfilMs, Mathf.Lerp(1.2f, 7.6f, factorSeg));
+			_timerBloqueoObstaculo = 0.0f;
+		}
+
+		if (_timerBypassObstaculo > 0.0f)
+		{
+			Vector3 frB = -Bus.GlobalTransform.Basis.Z;
+			Vector2 frB2 = new Vector2(frB.X, frB.Z);
+			if (frB2.LengthSquared() > 0.001f) frB2 = frB2.Normalized();
+			Vector2 derB2 = new Vector2(-frB2.Y, frB2.X);
+			lookaheadXZ += derB2 * _evasionLateralBus;
+			velPerfilMs = Mathf.Min(velPerfilMs, 4.4f);
+		}
+		else if (distObst < 19.0f)
+		{
+			float factorSeg = Mathf.Clamp((distObst - 7.6f) / 11.4f, 0.0f, 1.0f);
+			velPerfilMs = Mathf.Min(velPerfilMs, Mathf.Lerp(1.6f, 7.6f, factorSeg));
 		}
 
 		// Anti-atasco inteligente: si quedó trabado > 5.5s sin ningún obstáculo frontal, avanza al siguiente tramo limpio del asfalto
@@ -843,9 +921,10 @@ public partial class AutobusSectorZero : Node3D
 		return _rutaSuave[idx].Pos;
 	}
 
-	private float DetectarObstaculoFrontal(out bool esJugador)
+	private float DetectarObstaculoFrontal(out bool esJugador, out float ladoObstaculo)
 	{
 		esJugador = false;
+		ladoObstaculo = 0.0f;
 		if (Bus == null) return 999.0f;
 		Vector3 fr3 = -Bus.GlobalTransform.Basis.Z;
 		Vector3 frente = new Vector3(fr3.X, 0.0f, fr3.Z);
@@ -855,18 +934,23 @@ public partial class AutobusSectorZero : Node3D
 		float minDist = 999.0f;
 		const float rangoMax = 21.0f;
 
-		// 1. Chequeo geométrico rápido contra el jugador y todos los vehículos activos en el carril frontal
+		// 1. Chequeo geométrico rápido contra el jugador EN LA CALLE (NUNCA frenar si está subido en el techo del autobús!)
 		var jug = _combate?.JugadorPrincipal;
-		if (jug != null && IsInstanceValid(jug) && !jug.EstaMuerto && !jug.EnVehiculo && !jug.EnModoDron)
+		if (jug != null && IsInstanceValid(jug) && !jug.EstaMuerto && !jug.EnVehiculo && !jug.EnModoDron && !Bus.JugadorEstaSobreTecho(jug))
 		{
-			Vector3 dj = jug.GlobalPosition - Bus.GlobalPosition;
-			dj.Y = 0.0f;
-			float lon = dj.Dot(frente) - Bus.Spec.Dim.Z * 0.52f;
-			float lat = Mathf.Abs(dj.Dot(der));
-			if (lon > 0.0f && lon < rangoMax && lat < Bus.Spec.Dim.X * 0.55f + 0.75f)
+			float dyJug = jug.GlobalPosition.Y - Bus.GlobalPosition.Y;
+			if (dyJug >= -1.2f && dyJug <= Bus.Spec.Dim.Y * 0.65f)
 			{
-				minDist = Mathf.Min(minDist, lon);
-				esJugador = true;
+				Vector3 dj = jug.GlobalPosition - Bus.GlobalPosition;
+				dj.Y = 0.0f;
+				float lon = dj.Dot(frente) - Bus.Spec.Dim.Z * 0.52f;
+				float lat = Mathf.Abs(dj.Dot(der));
+				if (lon > 0.0f && lon < rangoMax && lat < Bus.Spec.Dim.X * 0.52f + 0.65f)
+				{
+					minDist = Mathf.Min(minDist, lon);
+					esJugador = true;
+					ladoObstaculo = dj.Dot(der);
+				}
 			}
 		}
 
@@ -880,14 +964,28 @@ public partial class AutobusSectorZero : Node3D
 				Vector3 dv = otro.GlobalPosition - Bus.GlobalPosition;
 				dv.Y = 0.0f;
 				float lon = dv.Dot(frente) - (Bus.Spec.Dim.Z + otro.Spec.Dim.Z) * 0.5f;
-				float lat = Mathf.Abs(dv.Dot(der));
-				if (lon > -0.5f && lon < rangoMax && lat < (Bus.Spec.Dim.X + otro.Spec.Dim.X) * 0.5f + 0.45f)
+				float latSigned = dv.Dot(der);
+				float lat = Mathf.Abs(latSigned);
+				if (lon <= -0.5f || lon >= rangoMax) continue;
+
+				// Ignorar tráfico en sentido contrario en el otro carril y autos estacionados pegados al brocal
+				Vector3 otroF3 = -otro.GlobalTransform.Basis.Z;
+				Vector3 otroFrH = new Vector3(otroF3.X, 0.0f, otroF3.Z);
+				if (otroFrH.LengthSquared() > 0.001f) otroFrH = otroFrH.Normalized();
+				float dirDot = frente.Dot(otroFrH);
+				if (dirDot < -0.30f && lat > 1.45f) continue;
+
+				bool esEstacionado = otro.Freeze && !otro.EsDeTraficoNpc && !otro.OcupadoPorJugador;
+				float anchoSeg = esEstacionado
+					? (Bus.Spec.Dim.X + otro.Spec.Dim.X) * 0.36f
+					: (Bus.Spec.Dim.X + otro.Spec.Dim.X) * 0.44f + 0.22f;
+				if (lat >= anchoSeg) continue;
+
+				if (lon < minDist)
 				{
-					if (lon < minDist)
-					{
-						minDist = Mathf.Max(0.1f, lon);
-						esJugador = otro.OcupadoPorJugador;
-					}
+					minDist = Mathf.Max(0.1f, lon);
+					esJugador = otro.OcupadoPorJugador;
+					ladoObstaculo = latSigned;
 				}
 			}
 		}
@@ -896,7 +994,7 @@ public partial class AutobusSectorZero : Node3D
 		var space = GetWorld3D()?.DirectSpaceState;
 		if (space != null)
 		{
-			float[] lats = { 0.0f, -1.25f, 1.25f };
+			float[] lats = { 0.0f, -1.15f, 1.15f };
 			var excl = _exclBus ?? (_exclBus = new Godot.Collections.Array<Rid> { Bus.GetRid() });
 			for (int r = 0; r < 3; r++)
 			{
@@ -909,13 +1007,26 @@ public partial class AutobusSectorZero : Node3D
 				if (hit["collider"].Obj is Node col)
 				{
 					float d = origen.DistanceTo(hit["position"].AsVector3());
-					if (col is Jugador)
+					if (col is Jugador jugHit)
 					{
-						if (d < minDist) { minDist = d; esJugador = true; }
+						if (!Bus.JugadorEstaSobreTecho(jugHit) && d < minDist) { minDist = d; esJugador = true; }
 					}
-					else if (col is VehiculoUrbano || col is TanqueT72 || col is MotoUrbana)
+					else if (col is VehiculoUrbano vuHit)
 					{
-						if (d < minDist) { minDist = d; esJugador = (col is VehiculoUrbano vu && vu.OcupadoPorJugador); }
+						Vector3 dvH = vuHit.GlobalPosition - Bus.GlobalPosition;
+						dvH.Y = 0.0f;
+						float latH = Mathf.Abs(dvH.Dot(der));
+						Vector3 oF3 = -vuHit.GlobalTransform.Basis.Z;
+						Vector3 oFH = new Vector3(oF3.X, 0.0f, oF3.Z);
+						if (oFH.LengthSquared() > 0.001f) oFH = oFH.Normalized();
+						if (frente.Dot(oFH) < -0.30f && latH > 1.45f) continue;
+						bool esEst = vuHit.Freeze && !vuHit.EsDeTraficoNpc && !vuHit.OcupadoPorJugador;
+						if (esEst && latH >= (Bus.Spec.Dim.X + vuHit.Spec.Dim.X) * 0.36f) continue;
+						if (d < minDist) { minDist = d; esJugador = vuHit.OcupadoPorJugador; ladoObstaculo = dvH.Dot(der); }
+					}
+					else if (col is TanqueT72 || col is MotoUrbana)
+					{
+						if (d < minDist) { minDist = d; esJugador = false; }
 					}
 				}
 			}

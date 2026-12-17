@@ -381,6 +381,7 @@ def main():
     parser.add_argument("--deploy", action="store_true", help="Subir builds y version.json al VPS 162.35.32.113")
     parser.add_argument("--adb", action="store_true", help="Instalar APK en teléfono conectado por ADB")
     parser.add_argument("--android-only", action="store_true", help="Compilar y publicar solo Android (.apk), conservando Windows y patch.pck actuales")
+    parser.add_argument("--skip-android", action="store_true", help="Omitir recompilación de Android y reutilizar el APK ya generado y verificado")
     parser.add_argument("--server", action="store_true", help="Exportar también el Servidor Dedicado Linux (build/server/Sector5_Server.x86_64)")
     parser.add_argument("--git-push", action="store_true", help="Hacer git add, commit y push automático al repositorio GitHub (origin main)")
     args = parser.parse_args()
@@ -403,7 +404,7 @@ def main():
         parts = str(meta["bin_version_name"]).split(".")
         minor = int(parts[1]) + 1 if len(parts) > 1 and parts[1].isdigit() else meta["bin_version"]
         meta["bin_version_name"] = f"{parts[0]}.{minor}"
-        if not args.android_only:
+        if not args.android_only or args.bump_pck:
             meta["pck_version"] = int(meta["pck_version"]) + 1
     elif args.bump_pck:
         meta["pck_version"] = int(meta["pck_version"]) + 1
@@ -429,24 +430,37 @@ def main():
         print("\n[1/4] Omitiendo Windows Desktop (--android-only)")
 
     # 3. Exportar Android APK (arm64-v8a) con Gradle oficial, re-alinear, firmar v1+v2+v3 y verificar
-    print("\n[2/4] Exportando Android (.apk) vía Gradle...")
-    run_cmd([godot, "--headless", "--path", PROJECT_DIR, "--export-debug", "Android", APK_FILE])
-    realign_sign_and_verify_apk(APK_FILE)
-
     versioned_apk_name = f"Sector5_Maracay_v{meta['bin_version_name']}.apk"
-    for folder in (AND_DIR, WEB_DIR):
-        for old_apk in glob.glob(os.path.join(folder, "Sector5_Maracay_v*.apk")):
-            try:
-                os.remove(old_apk)
-            except OSError:
-                pass
-
     and_versioned_apk = os.path.join(AND_DIR, versioned_apk_name)
     web_legacy_apk = os.path.join(WEB_DIR, "Sector5_Maracay.apk")
     web_versioned_apk = os.path.join(WEB_DIR, versioned_apk_name)
-    shutil.copy2(APK_FILE, and_versioned_apk)
-    shutil.copy2(APK_FILE, web_legacy_apk)
-    shutil.copy2(APK_FILE, web_versioned_apk)
+
+    if not args.skip_android:
+        print("\n[2/4] Exportando Android (.apk) vía Gradle...")
+        run_cmd([godot, "--headless", "--path", PROJECT_DIR, "--export-debug", "Android", APK_FILE])
+        realign_sign_and_verify_apk(APK_FILE)
+
+        for folder in (AND_DIR, WEB_DIR):
+            for old_apk in glob.glob(os.path.join(folder, "Sector5_Maracay_v*.apk")):
+                try:
+                    os.remove(old_apk)
+                except OSError:
+                    pass
+
+        shutil.copy2(APK_FILE, and_versioned_apk)
+        shutil.copy2(APK_FILE, web_legacy_apk)
+        shutil.copy2(APK_FILE, web_versioned_apk)
+    else:
+        print("\n[2/4] Reutilizando Android (.apk) ya compilado y verificado (--skip-android)")
+        if not os.path.isfile(APK_FILE):
+            raise FileNotFoundError(f"No existe APK previo para reutilizar: {APK_FILE}")
+        if not os.path.isfile(and_versioned_apk):
+            shutil.copy2(APK_FILE, and_versioned_apk)
+        if not os.path.isfile(web_legacy_apk):
+            shutil.copy2(APK_FILE, web_legacy_apk)
+        if not os.path.isfile(web_versioned_apk):
+            shutil.copy2(APK_FILE, web_versioned_apk)
+
     apk_sha256 = sha256_file(APK_FILE)
     apk_bytes = os.path.getsize(APK_FILE)
 
@@ -479,10 +493,15 @@ def main():
 
     if args.adb and shutil.which("adb"):
         print("\n[ADB] Instalando y lanzando APK en dispositivo conectado...")
-        res = subprocess.run(["adb", "install", "-r", "-d", APK_FILE])
+        dev_out = subprocess.run(["adb", "devices"], capture_output=True, text=True).stdout
+        serials = [ln.split()[0] for ln in dev_out.splitlines()[1:] if "\tdevice" in ln]
+        adb_pfx = ["adb", "-s", serials[0]] if serials else ["adb"]
+        if serials:
+            print(f"  [ADB] Dispositivo objetivo: {serials[0]}")
+        res = subprocess.run([*adb_pfx, "install", "-r", "-d", APK_FILE])
         if res.returncode == 0:
-            subprocess.run(["adb", "shell", "am", "force-stop", "com.maracay.sector5destructible"])
-            subprocess.run(["adb", "shell", "monkey", "-p", "com.maracay.sector5destructible", "-c", "android.intent.category.LAUNCHER", "1"])
+            subprocess.run([*adb_pfx, "shell", "am", "force-stop", "com.maracay.sector5destructible"])
+            subprocess.run([*adb_pfx, "shell", "monkey", "-p", "com.maracay.sector5destructible", "-c", "android.intent.category.LAUNCHER", "1"])
 
     if args.deploy:
         print(f"\n[4/4] Publicando al VPS ({VPS_HOST}:{VPS_REMOTE_DIR})...")

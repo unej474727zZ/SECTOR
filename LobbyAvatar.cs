@@ -86,6 +86,8 @@ public partial class LobbyAvatar : Control
 		ActualizarUiMic();
 		RefrescarListaSalasLan();
 		IniciarSondeoSalaVps();
+		// Precargar el JSON del mapa (4 MB) en segundo plano mientras el usuario elige avatar en el Lobby
+		try { Mundo.IniciarPrecargaMapa(); } catch { }
 	}
 
 	public override void _ExitTree()

@@ -31,16 +31,8 @@ void fragment() {
 		discard;
 	}
 
-	// Muestreo compacto en cruz de 5 puntos sobre el fondo real justo detrás de cada letra
-	vec2 dx = vec2(0.006, 0.0);
-	vec2 dy = vec2(0.0, 0.009);
-	vec3 bg = (
-		texture(screen_tex, clamp(SCREEN_UV, vec2(0.002), vec2(0.998))).rgb * 0.40 +
-		texture(screen_tex, clamp(SCREEN_UV + dx, vec2(0.002), vec2(0.998))).rgb * 0.15 +
-		texture(screen_tex, clamp(SCREEN_UV - dx, vec2(0.002), vec2(0.998))).rgb * 0.15 +
-		texture(screen_tex, clamp(SCREEN_UV + dy, vec2(0.002), vec2(0.998))).rgb * 0.15 +
-		texture(screen_tex, clamp(SCREEN_UV - dy, vec2(0.002), vec2(0.998))).rgb * 0.15
-	);
+	// Muestreo único bilineal del fondo real justo detrás de cada letra (5x menos ancho de banda GPU que 5-tap, mismos colores vivos!)
+	vec3 bg = texture(screen_tex, clamp(SCREEN_UV, vec2(0.002), vec2(0.998))).rgb;
 
 	vec3 bg_hsv = rgb2hsv(bg);
 	float bg_luma = dot(bg, vec3(0.299, 0.587, 0.114));

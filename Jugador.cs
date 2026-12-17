@@ -308,6 +308,9 @@ public partial class Jugador : CharacterBody3D
 
 	private Node3D _pivoteArma;
 	private readonly Node3D[] _modelosArmasFps = new Node3D[TotalArmas];
+	private Node3D _modeloSmgIzqFps;
+	private Node3D _modeloDeIzqFps;
+	private float _adsMecanicaPeso = 0.0f;
 	private Node3D _fpsMinigunBarrels;
 	private float _fpsMinigunSpin = 0.0f;
 	private MeshInstance3D _flashBoca;
@@ -448,6 +451,75 @@ public partial class Jugador : CharacterBody3D
 
 	public bool MiraOjoDePezActiva =>
 		PuedeUsarMiraOjoDePez(out var cfg) && _fovObjetivo <= cfg.FovActivacion;
+
+	// Registro de armas con mira mecánica real (anillo / huequito / alza y guión) -> ADS 3D real SOLO en 1ª persona (0% ojo de pez)
+	private sealed class ConfigMiraMecanica
+	{
+		public Vector3 PosPivoteAds { get; init; }
+		public float FovMinAds { get; init; } = 42.0f;
+		public float NearAds { get; init; } = 0.025f;
+		public bool EsDoble { get; init; } = false;
+	}
+
+	private static readonly ConfigMiraMecanica ConfigAdsM16A2 = new()
+	{
+		PosPivoteAds = new Vector3(0.0035f, -0.0975f, -0.170f), // Huequito del asa de transporte centrado exacto con poste triangular
+		FovMinAds = 38.0f,
+		NearAds = 0.022f
+	};
+	private static readonly ConfigMiraMecanica ConfigAdsSmg = new()
+	{
+		PosPivoteAds = new Vector3(0.000f, -0.171f, -0.226f), // Anillo metálico trasero ("huequito") centrado exacto con guión delantero
+		FovMinAds = 42.0f,
+		NearAds = 0.020f,
+		EsDoble = true
+	};
+	private static readonly ConfigMiraMecanica ConfigAdsDesertEagle = new()
+	{
+		PosPivoteAds = new Vector3(-0.004f, -0.104f, -0.285f), // Alza trasera de muesca alineada con punto delantero
+		FovMinAds = 46.0f,
+		NearAds = 0.028f,
+		EsDoble = true
+	};
+	private static readonly ConfigMiraMecanica ConfigAdsRevolver = new()
+	{
+		PosPivoteAds = new Vector3(0.020f, -0.068f, -0.226f), // Canal de mira trasera alineado con rampa delantera
+		FovMinAds = 45.0f,
+		NearAds = 0.028f
+	};
+	private static readonly ConfigMiraMecanica ConfigAdsTwinDshk = new()
+	{
+		PosPivoteAds = new Vector3(-0.020f, -0.094f, -0.336f), // Mira metálica de anillo antiaéreo
+		FovMinAds = 42.0f,
+		NearAds = 0.030f
+	};
+
+	private static ConfigMiraMecanica ObtenerConfigMiraMecanica(ArmaTipo arma) => arma switch
+	{
+		ArmaTipo.M16A2 => ConfigAdsM16A2,
+		ArmaTipo.DualSmgs => ConfigAdsSmg,
+		ArmaTipo.DualDesertEagle => ConfigAdsDesertEagle,
+		ArmaTipo.Revolver => ConfigAdsRevolver,
+		ArmaTipo.TwinDshk => ConfigAdsTwinDshk,
+		_ => null
+	};
+
+	private bool PuedeUsarMiraMecanica(out ConfigMiraMecanica cfg)
+	{
+		cfg = null;
+		// Estricto: SOLO en 1ª persona (en 3ª persona se conserva el zoom normal de cámara)
+		if (_terceraPersona || EstaMuerto || EnModoCasual || EnModoKungFu || _modoDron || EnVehiculo ||
+			BinocularesActivos || EnModoGeneral || EnInspectorSandbox || ChatAbierto ||
+			ControlTvAbierto || DialogoMemeAbierto || CargandoObjeto || EscondidoEnTanqueAgua)
+		{
+			return false;
+		}
+		cfg = ObtenerConfigMiraMecanica(_armaActual);
+		return cfg != null;
+	}
+
+	public bool AdsMecanicaActiva =>
+		PuedeUsarMiraMecanica(out _) && _fovObjetivo <= 71.5f;
 
 	public void AlternarZoomMaximoMovil()
 	{
@@ -1336,6 +1408,25 @@ public partial class Jugador : CharacterBody3D
 		}
 	}
 
+	/// <summary>
+	/// Sacudida/lanzamiento físico cuando el jugador está subido en el techo de un vehículo o autobús
+	/// y el conductor ejecuta una maniobra evasiva brusca (35% de los casos) para tumbarlo.
+	/// </summary>
+	public void EmpujarDesdeTechoVehiculo(Vector3 impulsoMundo, string motivoAlerta)
+	{
+		if (EstaMuerto || EnVehiculo || _modoDron || EnInspectorSandbox) return;
+		Velocity = impulsoMundo;
+		_tiempoVueloEyeccion = 0.58f;
+		_velCaidaMaxEyeccion = 0.0f;
+		_estaSaltando = true;
+		AplicarSacudida(0.55f);
+		_avatarRig?.ReproducirImpacto();
+		if (!string.IsNullOrEmpty(motivoAlerta))
+		{
+			_combate?.MostrarAlerta(motivoAlerta, 2.6f);
+		}
+	}
+
 	public void Curar(float cantidad)
 	{
 		if (EstaMuerto) return;
@@ -1988,6 +2079,7 @@ public partial class Jugador : CharacterBody3D
 	private float ObtenerFovMinActual()
 	{
 		if (PuedeUsarMiraOjoDePez(out var cfg)) return cfg.FovMin;
+		if (PuedeUsarMiraMecanica(out var cfgMec)) return cfgMec.FovMinAds;
 		return FovMinZoom;
 	}
 
@@ -2066,6 +2158,7 @@ public partial class Jugador : CharacterBody3D
 		{
 			var der = psDe.Instantiate<Node3D>(); der.Position = new Vector3(0.0f, -0.02f, 0.02f); dualDe.AddChild(der);
 			var izq = psDe.Instantiate<Node3D>(); izq.Position = new Vector3(-0.56f, -0.02f, 0.02f); dualDe.AddChild(izq);
+			_modeloDeIzqFps = izq;
 		}
 		_pivoteArma.AddChild(dualDe);
 		_modelosArmasFps[1] = dualDe;
@@ -2077,6 +2170,7 @@ public partial class Jugador : CharacterBody3D
 		{
 			var der = psSmg.Instantiate<Node3D>(); der.Position = new Vector3(0.0f, -0.02f, 0.02f); dualSmg.AddChild(der);
 			var izq = psSmg.Instantiate<Node3D>(); izq.Position = new Vector3(-0.56f, -0.02f, 0.02f); dualSmg.AddChild(izq);
+			_modeloSmgIzqFps = izq;
 		}
 		_pivoteArma.AddChild(dualSmg);
 		_modelosArmasFps[2] = dualSmg;
@@ -3271,6 +3365,7 @@ public partial class Jugador : CharacterBody3D
 		if (_visorCambioArmaPc != null && _visorCambioArmaPc.Visible)
 		{
 			if (EnVehiculo || EnModoGeneral || MenuArmasAbierto || EstaMuerto || _modoDron ||
+				AdsMecanicaActiva || MiraOjoDePezActiva ||
 				(Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsMouseButtonPressed(MouseButton.Left)))
 			{
 				_timerVisorArmaPc = 0.0f;
@@ -5522,9 +5617,11 @@ public partial class Jugador : CharacterBody3D
 		}
 
 		ObtenerRayoMira(out Vector3 origen, out Vector3 dir);
-		Vector3? origenVisual = (!_modoDron && !EnVehiculo && _avatarRig != null && _avatarRig.Cargado)
-			? _avatarRig.ObtenerPosicionBocaCanon()
-			: null;
+		Vector3? origenVisual = (_adsMecanicaPeso > 0.25f && _camara != null)
+			? (_camara.GlobalPosition + dir * 0.55f - _camara.GlobalTransform.Basis.Y * 0.04f)
+			: ((!_modoDron && !EnVehiculo && _avatarRig != null && _avatarRig.Cargado)
+				? _avatarRig.ObtenerPosicionBocaCanon()
+				: null);
 
 		switch (_armaActual)
 		{
@@ -5626,19 +5723,21 @@ public partial class Jugador : CharacterBody3D
 	private void DispararBala(Vector3 origen, Vector3 dirBase, Vector3? origenVisual, float cooldown, float recoil, float shake, float dano, float alcance, bool esPesado, float spread)
 	{
 		_cooldownDisparo = cooldown;
-		_retroceso = Mathf.Min(0.28f, _retroceso + recoil);
-		if (shake > 0.001f) AplicarSacudida(shake);
+		float factorAds = _adsMecanicaPeso > 0.35f ? 0.58f : 1.0f;
+		_retroceso = Mathf.Min(0.28f, _retroceso + recoil * factorAds);
+		if (shake > 0.001f) AplicarSacudida(shake * factorAds);
 		_tiempoFlash = 0.045f;
 		if (_flashBoca != null) _flashBoca.Visible = true;
 		_avatarRig?.ReproducirDisparo();
 
 		Vector3 dir = dirBase;
-		if (spread > 0.0001f)
+		float spreadReal = _adsMecanicaPeso > 0.35f ? spread * 0.35f : spread;
+		if (spreadReal > 0.0001f)
 		{
 			dir = (dirBase + new Vector3(
-				(float)GD.RandRange(-spread, spread),
-				(float)GD.RandRange(-spread * 0.7f, spread * 0.7f),
-				(float)GD.RandRange(-spread, spread))).Normalized();
+				(float)GD.RandRange(-spreadReal, spreadReal),
+				(float)GD.RandRange(-spreadReal * 0.7f, spreadReal * 0.7f),
+				(float)GD.RandRange(-spreadReal, spreadReal))).Normalized();
 		}
 		_gestor.ProcesarDisparoFusil(origen, dir, GetRid(), origenVisual, dano, alcance, esPesado, (int)_armaActual);
 		RedMultijugador.Instancia?.NotificarDisparoFusil(origen, dir, dano, alcance, esPesado);
@@ -6127,15 +6226,22 @@ public partial class Jugador : CharacterBody3D
 		_reticula?.EstablecerEstadoVisual(dispMira, _nvgActivo);
 
 		bool usarMiraPiP = PuedeUsarMiraOjoDePez(out var cfgMiraPiP) && _fovObjetivo <= cfgMiraPiP.FovActivacion;
+		ConfigMiraMecanica cfgAdsMec = null;
+		bool usarAdsMecanica = !usarMiraPiP && PuedeUsarMiraMecanica(out cfgAdsMec) && _fovObjetivo <= 71.5f;
+		_adsMecanicaPeso = Mathf.MoveToward(_adsMecanicaPeso, usarAdsMecanica ? 1.0f : 0.0f, dt * (usarAdsMecanica ? 8.5f : 10.5f));
 
 		if (_camara != null)
 		{
 			// Con Mira Óptica Ojo de Pez (PiP) activa, la cámara principal conserva visión normal 1x (FovNormal)
 			// para que todo el fondo periférico permanezca intacto mientras solo el lente hace zoom real.
+			// Con Mira Mecánica 1ªP (huequito / alza y guión), el acercamiento es natural sin ojo de pez.
+			float fovObjSeguro = (usarAdsMecanica && cfgAdsMec != null) ? Mathf.Max(_fovObjetivo, cfgAdsMec.FovMinAds) : _fovObjetivo;
 			float fovDest = BinocularesActivos
 				? _binocularesUi.FovBinocular
-				: (usarMiraPiP ? FovNormal : _fovObjetivo);
+				: (usarMiraPiP ? FovNormal : fovObjSeguro);
 			_camara.Fov = Mathf.Lerp(_camara.Fov, fovDest, Mathf.Clamp(dt * 14.0f, 0.0f, 1.0f));
+			float nearDest = (usarAdsMecanica && cfgAdsMec != null) ? Mathf.Lerp(0.08f, cfgAdsMec.NearAds, _adsMecanicaPeso) : 0.08f;
+			if (Mathf.Abs(_camara.Near - nearDest) > 0.001f) _camara.Near = nearDest;
 			Vector3 posObjLocal = new Vector3(0.0f, 1.65f, 0.0f);
 			if (!_modoDron && !EnVehiculo)
 			{
@@ -6267,20 +6373,53 @@ public partial class Jugador : CharacterBody3D
 			);
 			if (_reticula != null)
 			{
-				_reticula.Visible = (_modoHud != 2) && !BinocularesActivos && _miraOjoDePezUi.OpacidadActual <= 0.15f;
+				_reticula.Visible = (_modoHud != 2) && !BinocularesActivos && _miraOjoDePezUi.OpacidadActual <= 0.15f && _adsMecanicaPeso < 0.62f;
 			}
 		}
 
+		bool mostrarArmaAds = _adsMecanicaPeso > 0.04f && !_terceraPersona && !EnVehiculo && !_sinArmaCasual && !CargandoObjeto && !_modoFightActivo && !BinocularesActivos;
+		_avatarRig?.EstablecerOcultarArmaPorAds(mostrarArmaAds);
+
 		if (_pivoteArma != null)
 		{
-			// Si estamos haciendo zoom fuerte (< 38° FOV) o mirando por la óptica PiP, bajar sutilmente el arma para visión despejada
-			float zoomHide = (usarMiraPiP && _miraOjoDePezUi != null)
-				? _miraOjoDePezUi.OpacidadActual
-				: (_camara != null ? Mathf.Clamp((42.0f - _camara.Fov) / 20.0f, 0.0f, 1.0f) : 0.0f);
-			float bobX = Mathf.Sin(_bobTiempo) * 0.012f * (1.0f - zoomHide * 0.7f);
-			float bobY = Mathf.Abs(Mathf.Cos(_bobTiempo)) * 0.012f * (1.0f - zoomHide * 0.7f) + (_tiempoRecarga > 0.0f ? 0.12f : 0.0f) + zoomHide * 0.24f;
-			_pivoteArma.Position = new Vector3(0.28f + bobX, -0.24f - bobY, -0.45f + _retroceso);
-			_pivoteArma.Rotation = new Vector3(_retroceso * 1.4f - (_tiempoRecarga > 0.0f ? 0.35f : 0.0f), 0.0f, 0.0f);
+			bool tieneRig = _avatarRig != null && _avatarRig.Cargado;
+			bool visBase = !EnVehiculo && !_sinArmaCasual && !CargandoObjeto && !_modoFightActivo && !BinocularesActivos && (_modoDron || !tieneRig);
+			_pivoteArma.Visible = visBase || mostrarArmaAds;
+
+			if (mostrarArmaAds && cfgAdsMec != null)
+			{
+				// Curva suave S-curve desde cadera hasta alineación exacta ojo -> huequito/alza -> guión delantero (0% ojo de pez)
+				float t = _adsMecanicaPeso * _adsMecanicaPeso * (3.0f - 2.0f * _adsMecanicaPeso);
+				Vector3 posCadera = new Vector3(0.24f, -0.22f, -0.44f);
+				float swayX = Mathf.Sin(_bobTiempo) * 0.0022f * (1.0f - t * 0.55f);
+				float swayY = Mathf.Abs(Mathf.Cos(_bobTiempo)) * 0.0022f * (1.0f - t * 0.55f) + (_tiempoRecarga > 0.0f ? 0.10f : 0.0f);
+				Vector3 posAds = cfgAdsMec.PosPivoteAds + new Vector3(swayX, -swayY, _retroceso * 0.34f);
+				_pivoteArma.Position = posCadera.Lerp(posAds, t);
+				_pivoteArma.Rotation = new Vector3(_retroceso * 0.48f - (_tiempoRecarga > 0.0f ? 0.32f : 0.0f), 0.0f, 0.0f);
+
+				// En armas dobles (SMG x2 / Dual Desert Eagle), bajar el arma izquierda suavemente para despejar el campo visual
+				if (_modeloSmgIzqFps != null)
+				{
+					_modeloSmgIzqFps.Position = new Vector3(-0.56f, -0.02f, 0.02f).Lerp(new Vector3(-0.74f, -0.34f, 0.08f), t);
+				}
+				if (_modeloDeIzqFps != null)
+				{
+					_modeloDeIzqFps.Position = new Vector3(-0.56f, -0.02f, 0.02f).Lerp(new Vector3(-0.74f, -0.34f, 0.08f), t);
+				}
+			}
+			else
+			{
+				if (_modeloSmgIzqFps != null) _modeloSmgIzqFps.Position = new Vector3(-0.56f, -0.02f, 0.02f);
+				if (_modeloDeIzqFps != null) _modeloDeIzqFps.Position = new Vector3(-0.56f, -0.02f, 0.02f);
+				// Si estamos haciendo zoom fuerte (< 38° FOV) o mirando por la óptica PiP, bajar sutilmente el arma para visión despejada
+				float zoomHide = (usarMiraPiP && _miraOjoDePezUi != null)
+					? _miraOjoDePezUi.OpacidadActual
+					: (_camara != null ? Mathf.Clamp((42.0f - _camara.Fov) / 20.0f, 0.0f, 1.0f) : 0.0f);
+				float bobX = Mathf.Sin(_bobTiempo) * 0.012f * (1.0f - zoomHide * 0.7f);
+				float bobY = Mathf.Abs(Mathf.Cos(_bobTiempo)) * 0.012f * (1.0f - zoomHide * 0.7f) + (_tiempoRecarga > 0.0f ? 0.12f : 0.0f) + zoomHide * 0.24f;
+				_pivoteArma.Position = new Vector3(0.28f + bobX, -0.24f - bobY, -0.45f + _retroceso);
+				_pivoteArma.Rotation = new Vector3(_retroceso * 1.4f - (_tiempoRecarga > 0.0f ? 0.35f : 0.0f), 0.0f, 0.0f);
+			}
 		}
 		if (_fpsMinigunSpin > 0.05f)
 		{
@@ -6588,6 +6727,29 @@ public partial class Jugador : CharacterBody3D
 		Vector3 posAntes = GlobalPosition;
 		Vector3 velHorizPre = new Vector3(vel.X, 0.0f, vel.Z);
 		MoveAndSlide();
+
+		// Arrastre físico sobre techo de vehículo o autobús en movimiento (roof-surfing):
+		// Si el jugador está parado sobre un VehiculoUrbano en marcha, viaja sobre su techo con su velocidad y giro!
+		if (IsOnFloor() && _tiempoVueloEyeccion <= 0.0f && !_estaSaltando)
+		{
+			VehiculoUrbano vehSoporte = null;
+			for (int ci = 0; ci < GetSlideCollisionCount(); ci++)
+			{
+				var kc = GetSlideCollision(ci);
+				if (kc.GetNormal().Y > 0.55f && kc.GetCollider() is Node colNode)
+				{
+					vehSoporte = VehiculoUrbano.ResolverDesdeCollider(colNode, out _, out _);
+					if (vehSoporte != null) break;
+				}
+			}
+			if (vehSoporte != null && !vehSoporte.Freeze && !vehSoporte.Destruido && vehSoporte.LinearVelocity.LengthSquared() > 0.09f)
+			{
+				Vector3 vVeh = vehSoporte.LinearVelocity;
+				Vector3 rel = GlobalPosition - vehSoporte.GlobalPosition;
+				Vector3 tangRot = vehSoporte.AngularVelocity.Cross(rel);
+				GlobalPosition += new Vector3((vVeh.X + tangRot.X) * dt, 0.0f, (vVeh.Z + tangRot.Z) * dt);
+			}
+		}
 
 		// Salpicaduras visuales sutiles al trotar/correr sobre calles inundadas (Extreme Weather)
 		if (enSueloAhora && moviendo && (_mundo?.Clima?.NivelInundacion ?? 0.0f) > 0.24f && _superficieActual.Tipo == AmbientacionMaracay.TipoSuperficiePeligro.CharcoAgua && GD.Randf() < dt * 7.5f)
@@ -7002,10 +7164,101 @@ public partial class Jugador : CharacterBody3D
 
 	private ulong _ultimoHudMs = 0;
 
+	private float _ultimoAnchoHudPc = -1.0f;
+
+	private void ActualizarEscalaHudPc()
+	{
+		if (_esMovil) return;
+		Vector2 vp = GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280.0f, 720.0f);
+		if (Mathf.Abs(vp.X - _ultimoAnchoHudPc) < 4.0f) return;
+		_ultimoAnchoHudPc = vp.X;
+
+		// Proporción real respecto a 1920px: en 960x500 (GPU integrada 0.5x) cada texto mide exactamente igual físicamente en 1080p
+		float esc = Mathf.Clamp(vp.X / 1920.0f, 0.48f, 1.0f);
+		int outSz = esc < 0.64f ? 2 : (esc < 0.86f ? 3 : 4);
+		if (_contenedorEtiquetasPc != null)
+		{
+			_contenedorEtiquetasPc.Position = new Vector2(Mathf.Round(16.0f * esc), Mathf.Round(10.0f * esc));
+		}
+		if (_lblInfoPc != null)
+		{
+			_lblInfoPc.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(20.0f * esc)));
+			_lblInfoPc.AddThemeConstantOverride("outline_size", outSz);
+		}
+		if (_lblAtajosPc != null)
+		{
+			_lblAtajosPc.AddThemeFontSizeOverride("font_size", Mathf.Max(9, Mathf.RoundToInt(18.0f * esc)));
+			_lblAtajosPc.AddThemeConstantOverride("outline_size", outSz);
+		}
+		if (_lblFpsPc != null)
+		{
+			_lblFpsPc.AddThemeFontSizeOverride("font_size", Mathf.Max(11, Mathf.RoundToInt(22.0f * esc)));
+			_lblFpsPc.AddThemeConstantOverride("outline_size", outSz);
+			_lblFpsPc.OffsetTop = Mathf.Round(8.0f * esc);
+			_lblFpsPc.OffsetBottom = Mathf.Round(38.0f * esc);
+		}
+		if (_panelArma != null)
+		{
+			_panelArma.OffsetRight = -Mathf.Round(18.0f * esc);
+			_panelArma.OffsetBottom = -Mathf.Round(14.0f * esc);
+		}
+		if (_armaLabel != null)
+		{
+			_armaLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(20.0f * esc)));
+			_armaLabel.AddThemeConstantOverride("outline_size", outSz);
+		}
+		if (_objetivoLabel != null)
+		{
+			_objetivoLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(21.0f * esc)));
+			_objetivoLabel.AddThemeConstantOverride("outline_size", outSz);
+			_objetivoLabel.OffsetTop = Mathf.Round(26.0f * esc);
+			_objetivoLabel.OffsetBottom = Mathf.Round(74.0f * esc);
+		}
+		if (_zoomLabel != null)
+		{
+			_zoomLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(19.0f * esc)));
+			_zoomLabel.AddThemeConstantOverride("outline_size", outSz);
+			_zoomLabel.OffsetTop = -Mathf.Round(50.0f * esc);
+			_zoomLabel.OffsetBottom = -Mathf.Round(18.0f * esc);
+		}
+		if (_visorCambioArmaPc != null)
+		{
+			_visorCambioArmaPc.PivotOffset = new Vector2(476.0f, 174.0f);
+			_visorCambioArmaPc.Scale = Vector2.One * esc;
+			_visorCambioArmaPc.OffsetRight = -Mathf.Round(20.0f * esc);
+			_visorCambioArmaPc.OffsetLeft = _visorCambioArmaPc.OffsetRight - 476.0f;
+			_visorCambioArmaPc.OffsetBottom = -Mathf.Round(70.0f * esc);
+			_visorCambioArmaPc.OffsetTop = _visorCambioArmaPc.OffsetBottom - 174.0f;
+		}
+		if (_barraSaludContenedor != null)
+		{
+			float anchoB = Mathf.Round(280.0f * esc);
+			float altoB = Mathf.Max(6.0f, Mathf.Round(10.0f * esc));
+			_barraSaludContenedor.OffsetLeft = -anchoB * 0.5f;
+			_barraSaludContenedor.OffsetRight = anchoB * 0.5f;
+			_barraSaludContenedor.OffsetTop = Mathf.Round(60.0f * esc);
+			_barraSaludContenedor.OffsetBottom = _barraSaludContenedor.OffsetTop + altoB;
+			if (_barraEstaminaContenedor != null)
+			{
+				float altoE = Mathf.Max(4.0f, Mathf.Round(6.0f * esc));
+				_barraEstaminaContenedor.OffsetLeft = -anchoB * 0.5f;
+				_barraEstaminaContenedor.OffsetRight = anchoB * 0.5f;
+				_barraEstaminaContenedor.OffsetTop = _barraSaludContenedor.OffsetBottom + Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
+				_barraEstaminaContenedor.OffsetBottom = _barraEstaminaContenedor.OffsetTop + altoE;
+			}
+		}
+		if (_panelAlerta != null && _alertaLabel != null)
+		{
+			_panelAlerta.OffsetTop = Mathf.Round(76.0f * esc);
+			_alertaLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(13, Mathf.RoundToInt(26.0f * esc)));
+		}
+	}
+
 	private void ActualizarHud()
 	{
 		if (_mundo == null) return;
 		if (_esMovil && _hudLabel == null) return;
+		ActualizarEscalaHudPc();
 
 		// Limitar refresco del HUD + raycast de identificación (~7-12 Hz) para ahorrar HarfBuzz + Jolt CPU en móvil e integrada
 		ulong nowHudMs = Time.GetTicksMsec();
@@ -7079,12 +7332,15 @@ public partial class Jugador : CharacterBody3D
 				_lblInfoPc.Text = infoLineaUnica;
 				if (fHud != null)
 				{
-					float fpsW = fHud.GetStringSize(fpsTxt, HorizontalAlignment.Left, -1, 22).X;
-					float maxInfoW = Mathf.Max(260.0f, vpW * 0.5f - fpsW * 0.5f - 36.0f);
-					float w20 = fHud.GetStringSize(infoLineaUnica, HorizontalAlignment.Left, -1, 20).X;
-					int fsInfo = w20 > maxInfoW && w20 > 1.0f
-						? Mathf.Clamp(Mathf.FloorToInt(20.0f * (maxInfoW / w20)), 13, 20)
-						: 20;
+					float escHudPc = Mathf.Clamp(vpW / 1920.0f, 0.48f, 1.0f);
+					int baseInfo = Mathf.Max(10, Mathf.RoundToInt(20.0f * escHudPc));
+					int baseFps = Mathf.Max(11, Mathf.RoundToInt(22.0f * escHudPc));
+					float fpsW = fHud.GetStringSize(fpsTxt, HorizontalAlignment.Left, -1, baseFps).X;
+					float maxInfoW = Mathf.Max(180.0f, vpW * 0.5f - fpsW * 0.5f - Mathf.Round(36.0f * escHudPc));
+					float wBase = fHud.GetStringSize(infoLineaUnica, HorizontalAlignment.Left, -1, baseInfo).X;
+					int fsInfo = wBase > maxInfoW && wBase > 1.0f
+						? Mathf.Clamp(Mathf.FloorToInt(baseInfo * (maxInfoW / wBase)), 8, baseInfo)
+						: baseInfo;
 					_lblInfoPc.AddThemeFontSizeOverride("font_size", fsInfo);
 				}
 			}
@@ -7092,7 +7348,7 @@ public partial class Jugador : CharacterBody3D
 
 		if (_zoomLabel != null)
 		{
-			if (MiraOjoDePezActiva)
+			if (MiraOjoDePezActiva || AdsMecanicaActiva)
 			{
 				_zoomLabel.Text = "";
 			}
@@ -7258,16 +7514,18 @@ public partial class Jugador : CharacterBody3D
 				if (fArma != null)
 				{
 					float vpW = GetViewport()?.GetVisibleRect().Size.X ?? 1280.0f;
-					float maxW = Mathf.Max(420.0f, vpW - 36.0f);
+					float escHudPc = Mathf.Clamp(vpW / 1920.0f, 0.48f, 1.0f);
+					int baseArma = Mathf.Max(11, Mathf.RoundToInt(22.0f * escHudPc));
+					float maxW = Mathf.Max(260.0f, vpW - Mathf.Round(36.0f * escHudPc));
 					float maxLineW = 0.0f;
 					foreach (string ln in _armaLabel.Text.Split('\n'))
 					{
-						float lw = fArma.GetStringSize(ln, HorizontalAlignment.Left, -1, 22).X;
+						float lw = fArma.GetStringSize(ln, HorizontalAlignment.Left, -1, baseArma).X;
 						if (lw > maxLineW) maxLineW = lw;
 					}
 					int fsArma = maxLineW > maxW && maxLineW > 1.0f
-						? Mathf.Clamp(Mathf.FloorToInt(22.0f * (maxW / maxLineW)), 14, 22)
-						: 22;
+						? Mathf.Clamp(Mathf.FloorToInt(baseArma * (maxW / maxLineW)), 9, baseArma)
+						: baseArma;
 					_armaLabel.AddThemeFontSizeOverride("font_size", fsArma);
 				}
 			}
@@ -7652,11 +7910,13 @@ public partial class Jugador : CharacterBody3D
 			if (fAtj != null)
 			{
 				float vpW = GetViewport()?.GetVisibleRect().Size.X ?? 1280.0f;
-				float maxAtjW = Mathf.Max(400.0f, vpW - 196.0f);
-				float w18 = fAtj.GetStringSize(txtAtajos, HorizontalAlignment.Left, -1, 18).X;
-				int fsAtj = w18 > maxAtjW && w18 > 1.0f
-					? Mathf.Clamp(Mathf.FloorToInt(18.0f * (maxAtjW / w18)), 13, 18)
-					: 18;
+				float escHudPc = Mathf.Clamp(vpW / 1920.0f, 0.48f, 1.0f);
+				int baseAtj = Mathf.Max(9, Mathf.RoundToInt(18.0f * escHudPc));
+				float maxAtjW = Mathf.Max(260.0f, vpW - Mathf.Round(196.0f * escHudPc));
+				float wAtj = fAtj.GetStringSize(txtAtajos, HorizontalAlignment.Left, -1, baseAtj).X;
+				int fsAtj = wAtj > maxAtjW && wAtj > 1.0f
+					? Mathf.Clamp(Mathf.FloorToInt(baseAtj * (maxAtjW / wAtj)), 8, baseAtj)
+					: baseAtj;
 				_lblAtajosPc.AddThemeFontSizeOverride("font_size", fsAtj);
 			}
 		}

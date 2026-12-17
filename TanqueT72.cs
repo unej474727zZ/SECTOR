@@ -127,6 +127,7 @@ public partial class TanqueT72 : CharacterBody3D
 	private Vector3 _ultimaPosOrugaDer;
 	private bool _huellasInicializadas = false;
 	private Godot.Collections.Array<Rid> _exclHuellas;
+	private int _tickLucesTanque = 0;
 
 	public void RecolectarProyectilesAmenaza(List<GestorDestruccion.ProyectilAmenaza> destino)
 	{
@@ -874,27 +875,30 @@ void fragment() {
 		_retrocesoCanon = Mathf.MoveToward(_retrocesoCanon, 0.0f, dt * 1.45f);
 
 		// Luces delanteras/traseras automáticas según horario y clima real de Maracay (en móvil solo el vehículo activo proyecta SpotLight3D)
-		bool lucesOn = !Destruido && (_mundo?.Clima?.LucesAutomaticasActivas ?? false);
-		var camAct = GetViewport()?.GetCamera3D();
-		bool proyectar3D = lucesOn && (Ocupado || (!_esMovil && camAct != null && camAct.GlobalPosition.DistanceSquaredTo(GlobalPosition) < 28.0f * 28.0f));
-		if (_faroDelantero != null) _faroDelantero.Visible = proyectar3D;
-		if (_luzTrasera != null) _luzTrasera.Visible = lucesOn && Ocupado && !_esMovil;
-		if (_haloRojoSuelo != null) _haloRojoSuelo.Visible = lucesOn;
-		int estLuces = lucesOn ? 1 : 0;
-		if (_estadoLucesAplicado != estLuces)
+		if (Ocupado || ((++_tickLucesTanque & 3) == 0))
 		{
-			_estadoLucesAplicado = estLuces;
-			if (_lenteFaroIzq != null) _lenteFaroIzq.MaterialOverride = lucesOn ? _matFaroOn : _matFaroOff;
-			if (_lenteFaroDer != null) _lenteFaroDer.MaterialOverride = lucesOn ? _matFaroOn : _matFaroOff;
-			if (_lenteRojoIzq != null) _lenteRojoIzq.MaterialOverride = lucesOn ? _matRojoOn : _matRojoOff;
-			if (_lenteRojoDer != null) _lenteRojoDer.MaterialOverride = lucesOn ? _matRojoOn : _matRojoOff;
-		}
+			bool lucesOn = !Destruido && (_mundo?.Clima?.LucesAutomaticasActivas ?? false);
+			var camAct = GetViewport()?.GetCamera3D();
+			bool proyectar3D = lucesOn && (Ocupado || (!_esMovil && camAct != null && camAct.GlobalPosition.DistanceSquaredTo(GlobalPosition) < 28.0f * 28.0f));
+			if (_faroDelantero != null) _faroDelantero.Visible = proyectar3D;
+			if (_luzTrasera != null) _luzTrasera.Visible = lucesOn && Ocupado && !_esMovil;
+			if (_haloRojoSuelo != null) _haloRojoSuelo.Visible = lucesOn;
+			int estLuces = lucesOn ? 1 : 0;
+			if (_estadoLucesAplicado != estLuces)
+			{
+				_estadoLucesAplicado = estLuces;
+				if (_lenteFaroIzq != null) _lenteFaroIzq.MaterialOverride = lucesOn ? _matFaroOn : _matFaroOff;
+				if (_lenteFaroDer != null) _lenteFaroDer.MaterialOverride = lucesOn ? _matFaroOn : _matFaroOff;
+				if (_lenteRojoIzq != null) _lenteRojoIzq.MaterialOverride = lucesOn ? _matRojoOn : _matRojoOff;
+				if (_lenteRojoDer != null) _lenteRojoDer.MaterialOverride = lucesOn ? _matRojoOn : _matRojoOff;
+			}
 
-		if (_visorOptica != null) _visorOptica.MaterialOverride = OpticasCegadas ? _matOpticaRota : _matOpticaSana;
-		if (_nodoJaula != null) _nodoJaula.Visible = TieneJaulaAntidron && !Destruido;
-		if (_nodoApsIzq != null) _nodoApsIzq.Visible = CargasAps > 0 && !Destruido;
-		if (_nodoApsDer != null) _nodoApsDer.Visible = CargasAps > 0 && !Destruido;
-		if (_nodoBarreminas != null) _nodoBarreminas.Visible = TieneBarreminas && CargasBarreminas > 0 && !Destruido;
+			if (_visorOptica != null) _visorOptica.MaterialOverride = OpticasCegadas ? _matOpticaRota : _matOpticaSana;
+			if (_nodoJaula != null) _nodoJaula.Visible = TieneJaulaAntidron && !Destruido;
+			if (_nodoApsIzq != null) _nodoApsIzq.Visible = CargasAps > 0 && !Destruido;
+			if (_nodoApsDer != null) _nodoApsDer.Visible = CargasAps > 0 && !Destruido;
+			if (_nodoBarreminas != null) _nodoBarreminas.Visible = TieneBarreminas && CargasBarreminas > 0 && !Destruido;
+		}
 
 		// Humo continuo si motor está destruido o tanque destruido
 		if ((MotorDestruido || Destruido) && _gestor != null)
@@ -1110,7 +1114,7 @@ void fragment() {
 	/// <summary>
 	/// Modelo realista de impacto por zonas del carro de combate moderno (M67, RKG-3, C-4, RPG-7, Javelin Top-Attack).
 	/// </summary>
-	public void RecibirImpactoTactico(Vector3 puntoImp, Vector3 dirImpacto, TipoImpactoAntitanque tipo, float equivalenciaC4 = 1.0f)
+	public void RecibirImpactoTactico(Vector3 puntoImp, Vector3 dirImpacto, TipoImpactoAntitanque tipo, float equivalenciaC4 = 1.0f, float danoBala = 28.0f, bool esPesado = false)
 	{
 		if (Destruido || _gestor == null) return;
 		_combate?.DesatarCaos("ataque a blindado");
@@ -1126,17 +1130,50 @@ void fragment() {
 		bool esFrontal = localChasis.Z < -1.15f && !esOruga && !esTechoTorreta;
 		bool esLateral = !esFrontal && !esMotorTrasero && !esTechoTorreta && !esOruga;
 
-		// 1. Balas de fusil 7.62mm: solo dañan visores/ópticas si aciertan arriba de la torreta
+		// 1. Balas de armas de fuego:
+		//    - Calibre ligero (5.56/9mm): chispas en blindaje, daña ópticas/periscopios y desgaste menor en rejillas de motor.
+		//    - Calibre antimaterial / pesado (.50 BMG, Twin DShK 12.7mm, Minigun, .44/.50): daña ópticas, eslabones de oruga,
+		//      rejillas traseras del motor y reduce gradualmente la integridad del blindaje (realista y palpable en combate).
 		if (tipo == TipoImpactoAntitanque.BalaFusil)
 		{
-			if (esTechoTorreta || (esFrontal && localTorreta.Y > 1.95f))
+			if (esTechoTorreta || (esFrontal && localTorreta.Y > 1.85f))
 			{
-				DanioOpticas += 20.0f;
+				DanioOpticas += esPesado ? 36.0f : 22.0f;
 				if (!OpticasCegadas && DanioOpticas >= 100.0f)
 				{
 					OpticasCegadas = true;
 					_combate?.MostrarAlerta("¡ÓPTICAS Y PERISCOPIOS DESTRUIDOS! Tanque cegado", 2.8f);
 				}
+			}
+			if (esPesado)
+			{
+				float multZona = esMotorTrasero ? 1.15f : (esOruga ? 0.90f : (esTechoTorreta ? 0.85f : (esLateral ? 0.55f : 0.25f)));
+				float danoBlindaje = Mathf.Clamp(danoBala * multZona * 0.75f, 6.0f, 130.0f);
+				Salud = Mathf.Max(0.0f, Salud - danoBlindaje);
+				if (esOruga)
+				{
+					DanioOrugas += Mathf.Clamp(danoBala * 0.28f, 6.0f, 34.0f);
+					if (!OrugasRotas && DanioOrugas >= 100.0f)
+						InmovilizarPorOrugas("Fuego pesado antimaterial en eslabones de oruga");
+				}
+				else if (esMotorTrasero)
+				{
+					DanioMotor += Mathf.Clamp(danoBala * 0.30f, 6.0f, 38.0f);
+					if (!MotorDestruido && DanioMotor >= 100.0f)
+						InutilizarMotor("Fuego pesado perforó rejillas del motor");
+				}
+				if (Salud <= 0.0f)
+				{
+					DetonarCatastroficamente("Perforación sostenida de calibre pesado");
+				}
+			}
+			else
+			{
+				// Fusiles/SMG ligeros: desgaste pequeño en partes expuestas (motor/orugas/ópticas) y mínimo en casco
+				float danoLig = esMotorTrasero ? danoBala * 0.35f : (esOruga ? danoBala * 0.25f : danoBala * 0.10f);
+				Salud = Mathf.Max(0.0f, Salud - danoLig);
+				if (esMotorTrasero) DanioMotor = Mathf.Min(100.0f, DanioMotor + 4.5f);
+				if (Salud <= 0.0f) DetonarCatastroficamente("Daño acumulado en sistemas expuestos");
 			}
 			return;
 		}

@@ -298,6 +298,22 @@ void fragment() {
 	public Jugador Piloto => _piloto;
 	public bool TieneConductorNpc { get; private set; } = false;
 	public bool EsDeTraficoNpc { get; set; } = false;
+	public bool EsConductorLoco { get; set; } = false;
+
+	/// <summary>
+	/// Devuelve true si un nodo (jugador) está parado encima del techo/capó de este vehículo.
+	/// </summary>
+	public bool JugadorEstaSobreTecho(Node3D jug)
+	{
+		if (jug == null || !IsInstanceValid(jug) || Destruido || Desintegrado) return false;
+		Vector3 rel = GlobalTransform.AffineInverse() * jug.GlobalPosition;
+		float hw = Spec.Dim.X * 0.5f + 0.50f;
+		float hl = Spec.Dim.Z * 0.5f + 0.50f;
+		return Mathf.Abs(rel.X) <= hw
+			&& Mathf.Abs(rel.Z) <= hl
+			&& rel.Y >= Spec.Dim.Y * 0.50f
+			&& rel.Y <= Spec.Dim.Y + 1.85f;
+	}
 	public int IndiceParqueoOrigen { get; set; } = -1;
 	public int EdificioCocheraId { get; set; } = -1;
 	public bool DesvinculadoDeCochera { get; private set; } = false;
@@ -1492,10 +1508,10 @@ void fragment() {
 		_gestor?.Audio?.ReproducirBocinaCarro(OcupadoPorJugador ? (Vector3?)null : GlobalPosition, EsAutobus);
 	}
 
-	public void EstablecerEntradaIa(float acelerador, float direccion, bool freno)
+	public void EstablecerEntradaIa(float acelerador, float direccion, bool freno, bool turbo = false)
 	{
 		_entradaConduccion = new Vector2(direccion, -acelerador);
-		_entradaTurbo = false;
+		_entradaTurbo = turbo;
 		_entradaFreno = freno;
 		_tieneEntradaNpc = true;
 		_pilotoAutobusSuaveActivo = false;
@@ -1842,6 +1858,9 @@ void fragment() {
 
 		bool esBala = tipo == TipoDanoVehiculo.BalaLigera || tipo == TipoDanoVehiculo.BalaPesada || tipo == TipoDanoVehiculo.Motosierra || tipo == TipoDanoVehiculo.Lanzallamas;
 		if (EsAutobus && tipo == TipoDanoVehiculo.BalaLigera) dano *= 0.45f;
+		// El Conductor Loco lleva jaula antivuelco reforzada contra choques propios para no auto-explotarse en una esquina a los 10s
+		// (las armas, balas, explosivos y tanque del jugador siguen haciéndole 100% de daño normal!).
+		if (EsConductorLoco && (tipo == TipoDanoVehiculo.Choque || tipo == TipoDanoVehiculo.Escombro)) dano *= 0.06f;
 
 		// Detectar impacto directo a un caucho con balas -> solo baja ~7.5 cm en esa esquina (jamás se hunde el carro!)
 		if (tipo == TipoDanoVehiculo.BalaLigera || tipo == TipoDanoVehiculo.BalaPesada || tipo == TipoDanoVehiculo.Motosierra)
@@ -1885,7 +1904,7 @@ void fragment() {
 		ActualizarVisualesDano(intenVisual, ladoLocal);
 
 		bool caosPermitido = _combate == null || _combate.CaosDesatado || OcupadoPorJugador || esBala || tipo == TipoDanoVehiculo.Explosion || tipo == TipoDanoVehiculo.Tanque;
-		if (TieneConductorNpc && caosPermitido && (SaludPorcentaje < 0.78f || (tipo == TipoDanoVehiculo.Choque && dano >= 24.0f)))
+		if (TieneConductorNpc && !EsConductorLoco && caosPermitido && (SaludPorcentaje < 0.78f || (tipo == TipoDanoVehiculo.Choque && dano >= 24.0f)))
 		{
 			ExpulsarConductorPorPanico();
 		}
@@ -2403,8 +2422,10 @@ void fragment() {
 
 		bool activo = OcupadoPorJugador || _tieneEntradaNpc;
 		float factorSalud = Mathf.Clamp(0.45f + 0.55f * SaludPorcentaje, 0.45f, 1.0f) * Mathf.Clamp(1.0f - _cauchosPonchadosCount * 0.14f, 0.42f, 1.0f);
-		float maxVel = Spec.VelocidadMax * (_entradaTurbo ? 1.24f : 1.0f) * factorSalud;
-		float acel = Spec.Aceleracion * (_entradaTurbo ? 1.28f : 1.0f) * factorSalud * agarre;
+		float multTurboVel = EsConductorLoco ? 1.48f : 1.24f;
+		float multTurboAcel = EsConductorLoco ? 1.45f : 1.28f;
+		float maxVel = Spec.VelocidadMax * (_entradaTurbo ? multTurboVel : 1.0f) * factorSalud;
+		float acel = Spec.Aceleracion * (_entradaTurbo ? multTurboAcel : 1.0f) * factorSalud * agarre;
 		float throttle = activo ? -_entradaConduccion.Y : 0.0f;
 		if (Sleeping && activo && !_entradaFreno && Mathf.Abs(throttle) > 0.05f) Sleeping = false;
 		bool sinAcelerar = !activo || Mathf.Abs(throttle) < 0.05f;
@@ -2581,12 +2602,15 @@ void fragment() {
 		if (!OcupadoPorJugador && velImpacto >= 2.0f && _cooldownAtropelloJugador <= 0.0f)
 		{
 			var jug = _combate?.JugadorPrincipal;
-			if (jug != null && IsInstanceValid(jug) && jug != _piloto && !jug.EstaMuerto && !jug.EnVehiculo && !jug.EnModoDron && !jug.EnInspectorSandbox)
+			if (jug != null && IsInstanceValid(jug) && jug != _piloto && !jug.EstaMuerto && !jug.EnVehiculo && !jug.EnModoDron && !jug.EnInspectorSandbox && !JugadorEstaSobreTecho(jug))
 			{
-				Vector3 localJug = GlobalTransform.AffineInverse() * (jug.GlobalPosition + Vector3.Up * 0.9f);
-				float limX = Spec.Dim.X * 0.5f + 0.58f;
-				float limZ = Spec.Dim.Z * 0.5f + 0.68f;
-				if (Mathf.Abs(localJug.X) <= limX && Mathf.Abs(localJug.Z) <= limZ && localJug.Y >= -0.4f && localJug.Y <= Spec.Dim.Y + 0.7f)
+				Vector3 localPies = GlobalTransform.AffineInverse() * jug.GlobalPosition;
+				Vector3 localJug = localPies + Vector3.Up * 0.9f;
+				float limX = Spec.Dim.X * 0.5f + 0.55f;
+				float limZ = Spec.Dim.Z * 0.5f + 0.65f;
+				// Solo atropella si los pies del jugador están a nivel de calzada/parachoques (jamás sobre el capó o el techo)
+				if (Mathf.Abs(localJug.X) <= limX && Mathf.Abs(localJug.Z) <= limZ &&
+					localPies.Y >= -0.45f && localPies.Y < Spec.Dim.Y * 0.48f)
 				{
 					IntentarAtropellarJugador(jug, dirMov, velImpacto);
 				}

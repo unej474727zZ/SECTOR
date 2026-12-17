@@ -354,13 +354,14 @@ public partial class GestorMonopatinesNpc : Node3D
 			// Ocultar riders muy lejanos (> 175m en móvil, > 260m en PC) manteniendo su grupo en movimiento ligero
 			float distJ = evaluarAmenaza ? r.Pos.DistanceTo(posRefJugador) : 0.0f;
 			bool visDist = !evaluarAmenaza || distJ < (_esMovil ? 175.0f : 265.0f);
-			if (r.VisibleActivo != visDist)
+			bool cambioVis = r.VisibleActivo != visDist;
+			if (cambioVis)
 			{
 				r.VisibleActivo = visDist;
 				r.Raiz.Visible = visDist;
 			}
 
-			if (cambioLuces || r.VisibleActivo)
+			if (r.VisibleActivo && (cambioLuces || cambioVis))
 			{
 				if (r.FaroMesh != null) r.FaroMesh.MaterialOverride = lucesOn ? r.MatFaroOn : r.MatFaroOff;
 				if (r.NeonMesh != null) r.NeonMesh.MaterialOverride = lucesOn ? r.MatNeonOn : r.MatNeonOff;

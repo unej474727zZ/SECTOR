@@ -259,7 +259,7 @@ public partial class AmbientacionMaracay : Node3D
 	private ShaderMaterial _matCopaPalma;
 	private float _ultimoVientoFollaje = -1.0f;
 
-	private const int CableSegs = 8;
+	private const int CableSegs = 4;
 	private const int CableLineas = 3;
 	private const float AnguloCaidaPosteMax = 1.5446f; // ~88.5° (tendido sobre la calle)
 	private ArrayMesh _meshCables;
@@ -3089,7 +3089,7 @@ public partial class AmbientacionMaracay : Node3D
 		ArrayMesh meshCopaPalma = CrearMallaCopaPalmera(usarLigeroArbol);
 		bool esGpuIntegrada = usarLigeroArbol;
 		var sombraObj = esGpuIntegrada ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On;
-		float visArboles = _esMovil ? 115.0f : (esGpuIntegrada ? 135.0f : 0.0f);
+		float visArboles = _esMovil ? 108.0f : (esGpuIntegrada ? 115.0f : 0.0f);
 
 		// 1. Árboles frondosos en chunks de 140x140m (corrige culling por centro en origen y optimiza Android/FETRARAGUA)
 		foreach (var kv in chunksFrondosos)
@@ -4370,7 +4370,7 @@ void fragment() {
 			Vector3 bBase = _postes[ib].Pos;
 			Vector2 dXZ = new Vector2(bBase.X - aBase.X, bBase.Z - aBase.Z);
 			float dist = dXZ.Length();
-			if (dist < 6.0f || dist > 56.0f) continue;
+			if (dist < 6.0f || dist > 76.0f) continue;
 
 			Vector2 perpXZ = new Vector2(-dXZ.Y, dXZ.X) / dist;
 			Vector3 sideDir = new Vector3(perpXZ.X, 0.0f, perpXZ.Y);

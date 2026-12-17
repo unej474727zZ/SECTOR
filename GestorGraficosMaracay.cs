@@ -65,8 +65,14 @@ public sealed class GestorGraficosMaracay
 		int defecto = EsForwardPlus ? 3 : (EsMovil ? 0 : (EsGpuDedicada ? 2 : 1));
 		NivelActual = CargarNivelGuardado(defecto);
 
-		Engine.PhysicsTicksPerSecond = EsMovil ? 36 : (EsGpuDedicada ? 60 : 40);
-		Engine.MaxPhysicsStepsPerFrame = 2;
+		Engine.PhysicsTicksPerSecond = EsMovil ? 36 : (EsGpuDedicada ? 60 : 30);
+		Engine.MaxPhysicsStepsPerFrame = (!EsMovil && !EsGpuDedicada) ? 1 : 2;
+		if (!EsMovil && !EsGpuDedicada)
+		{
+			// Evitar el escalón brusco de VSync 60 Hz (30 -> 20 -> 15 FPS) en GPUs integradas Intel HD/UHD
+			DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+			Engine.MaxFps = 60;
+		}
 
 		TelemetriaLive.Info("GFX",
 			$"Backend={BackendActual} | GPU='{NombreGpuCorto}' | Dedicada={EsGpuDedicada} | Movil={EsMovil} | NivelInicial={EtiquetaNivel} ({NivelActual}) | PhysHz={Engine.PhysicsTicksPerSecond}");
@@ -166,7 +172,8 @@ public sealed class GestorGraficosMaracay
 			{
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.45f : (EsGpuDedicada ? 0.95f : 0.62f));
+				vp.MeshLodThreshold = (EsMovil || !EsGpuDedicada) ? 2.6f : 1.0f;
+				AplicarEscalaResolucion(vp, EsMovil ? 0.45f : (EsGpuDedicada ? 0.95f : 0.62f), maxCortoIntegrada: 500);
 			}
 			AplicarEfectosForwardPlus(env, ssao: false, ssil: false, sdfgi: false, glow: false, volFog: false, radSize: Sky.RadianceSizeEnum.Size64);
 		}
@@ -180,18 +187,19 @@ public sealed class GestorGraficosMaracay
 					? DirectionalLight3D.ShadowMode.Orthogonal
 					: DirectionalLight3D.ShadowMode.Parallel2Splits;
 				sol.DirectionalShadowSplit1 = 0.28f;
-				sol.DirectionalShadowMaxDistance = EsMovil ? 28.0f : (EsGpuDedicada ? 96.0f : 56.0f);
+				sol.DirectionalShadowMaxDistance = EsMovil ? 28.0f : (EsGpuDedicada ? 96.0f : 44.0f);
 				sol.DirectionalShadowFadeStart = 0.78f;
 				sol.ShadowBias = 0.05f;
 				sol.ShadowNormalBias = 0.62f;
-				sol.ShadowBlur = EsMovil ? 0.0f : (EsGpuDedicada ? 1.0f : 0.25f);
+				sol.ShadowBlur = EsMovil ? 0.0f : (EsGpuDedicada ? 1.0f : 0.20f);
 			}
-			RenderingServer.DirectionalShadowAtlasSetSize(EsMovil ? 512 : (EsGpuDedicada ? 2048 : 1024), false);
+			RenderingServer.DirectionalShadowAtlasSetSize(EsMovil ? 512 : (EsGpuDedicada ? 2048 : 768), false);
 			if (vp != null)
 			{
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 1.0f : 0.84f));
+				vp.MeshLodThreshold = (EsMovil || !EsGpuDedicada) ? 2.0f : 1.0f;
+				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 1.0f : 0.74f), maxCortoIntegrada: 580);
 			}
 			AplicarEfectosForwardPlus(env,
 				ssao: EsForwardPlus,
@@ -276,9 +284,16 @@ public sealed class GestorGraficosMaracay
 		};
 	}
 
-	private void AplicarEscalaResolucion(Viewport vp, float factor)
+	private float _ultimoFactorEscala = 1.0f;
+	private int _ultimoMaxCortoIntegrada = 0;
+	private bool _resizeHookConectado = false;
+	private Vector2I _ultimaVentanaFisica = Vector2I.Zero;
+
+	private void AplicarEscalaResolucion(Viewport vp, float factor, int maxCortoIntegrada = 0)
 	{
 		if (vp == null) return;
+		_ultimoFactorEscala = factor;
+		_ultimoMaxCortoIntegrada = maxCortoIntegrada;
 		vp.Scaling3DScale = factor;
 
 		// En Godot 4 gl_compatibility (GLES3/ANGLE), Scaling3DScale se ignora y tanto móvil como Intel HD 4600
@@ -286,14 +301,33 @@ public sealed class GestorGraficosMaracay
 		// manteniendo intactas las coordenadas lógicas del HUD, ratón y controles táctiles!
 		if ((EsMovil || !EsGpuDedicada) && !EsForwardPlus && vp is Window win)
 		{
+			if (!_resizeHookConectado)
+			{
+				_resizeHookConectado = true;
+				win.SizeChanged += () =>
+				{
+					Vector2I cur = DisplayServer.WindowGetSize();
+					if (cur != _ultimaVentanaFisica && cur.X > 320 && cur.Y > 240)
+					{
+						AplicarEscalaResolucion(win, _ultimoFactorEscala, _ultimoMaxCortoIntegrada);
+					}
+				};
+			}
 			Vector2I phys = DisplayServer.WindowGetSize();
+			_ultimaVentanaFisica = phys;
 			if (phys.X > 320 && phys.Y > 240)
 			{
-				float minScale = EsMovil ? 0.45f : 0.58f;
+				float minScale = EsMovil ? 0.45f : 0.42f;
 				float f = Mathf.Clamp(factor, minScale, 1.0f);
-				// Piso mínimo en el eje corto para mantener texto y miras siempre nítidos
-				int minCorto = EsMovil ? 460 : 480;
 				int ejeCorto = Math.Min(phys.X, phys.Y);
+				// En pantallas 1080p maximizadas con GPU integrada (Intel HD 4600), topar el eje corto (480p en BAJO / 540p en MEDIO)
+				// evita rasterizar 1190x620 (740k px -> 16 FPS) y entrega ~920x480 fluido a 28-35+ FPS sin perder nitidez!
+				if (!EsMovil && maxCortoIntegrada > 0 && ejeCorto * f > maxCortoIntegrada)
+				{
+					f = Mathf.Clamp(maxCortoIntegrada / (float)ejeCorto, minScale, f);
+				}
+				// Piso mínimo en el eje corto para mantener texto y miras siempre nítidos
+				int minCorto = 460;
 				if (ejeCorto * f < minCorto && ejeCorto > minCorto) f = minCorto / (float)ejeCorto;
 
 				if (f < 0.99f)
@@ -301,11 +335,24 @@ public sealed class GestorGraficosMaracay
 					int w = Math.Max(320, Mathf.RoundToInt(phys.X * f));
 					int h = Math.Max(240, Mathf.RoundToInt(phys.Y * f));
 					win.ContentScaleMode = Window.ContentScaleModeEnum.Viewport;
-					win.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
 					win.ContentScaleStretch = Window.ContentScaleStretchEnum.Fractional;
 					win.ContentScaleSize = new Vector2I(w, h);
-					win.ContentScaleFactor = f;
-					TelemetriaLive.Info("GFX", $"Framebuffer {(EsMovil ? "móvil" : "GPU integrada")} escalado a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
+					if (EsMovil)
+					{
+						// ANDROID: configuración ORIGINAL intacta (Expand + factor=f). Todo el HUD táctil, botones y textos
+						// están diseñados en coordenadas de pantalla completa; NO tocar o el HUD queda gigante.
+						win.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
+						win.ContentScaleFactor = f;
+						TelemetriaLive.Info("GFX", $"Framebuffer móvil escalado a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
+					}
+					else
+					{
+						// PC GPU integrada: ContentScaleFactor = 1.0f + Ignore -> framebuffer real w x h (~960x500 en 1920x1000).
+						// El HUD PC se reescala aparte en Jugador.ActualizarEscalaHudPc().
+						win.ContentScaleAspect = Window.ContentScaleAspectEnum.Ignore;
+						win.ContentScaleFactor = 1.0f;
+						TelemetriaLive.Info("GFX", $"Framebuffer GPU integrada escalado REAL a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
+					}
 				}
 				else
 				{

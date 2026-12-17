@@ -256,13 +256,14 @@ public partial class MiniMapaRadar : Control
 		if (vp == _lastVpSize) return;
 		_lastVpSize = vp;
 
-		float s = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 1.0f, 1.6f) : 1.0f;
+		float s = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 0.72f, 1.55f) : Mathf.Clamp(vp.Y / 880.0f, 0.56f, 1.0f);
 		float side = Mathf.Round(152.0f * s);
+		float pad = Mathf.Round(14.0f * s);
 		_minimapSize = new Vector2(side, side);
 
 		if (_minimapPanel != null)
 		{
-			_minimapPanel.Position = new Vector2(vp.X - side - 14.0f, 12.0f);
+			_minimapPanel.Position = new Vector2(vp.X - side - pad, Mathf.Round(12.0f * s));
 			_minimapPanel.Size = _minimapSize;
 		}
 		if (_minimapCanvas != null)
@@ -272,8 +273,8 @@ public partial class MiniMapaRadar : Control
 		}
 		if (_btnBinoculares != null)
 		{
-			Vector2 binSz = new Vector2(68.0f, 48.0f);
-			_btnBinoculares.Position = new Vector2(vp.X - 14.0f - side * 0.5f - binSz.X * 0.5f, 12.0f + side + 4.0f);
+			Vector2 binSz = new Vector2(Mathf.Round(68.0f * s), Mathf.Round(48.0f * s));
+			_btnBinoculares.Position = new Vector2(vp.X - pad - side * 0.5f - binSz.X * 0.5f, Mathf.Round(12.0f * s) + side + Mathf.Round(4.0f * s));
 			_btnBinoculares.Size = binSz;
 			if (_btnBinocCanvas != null)
 			{
@@ -437,57 +438,59 @@ public partial class MiniMapaRadar : Control
 	{
 		if (_btnBinocCanvas == null) return;
 		Vector2 sz = _btnBinocCanvas.Size;
-		Vector2 c = new Vector2(sz.X * 0.5f, sz.Y * 0.40f);
+		float k = Mathf.Clamp(sz.Y / 48.0f, 0.45f, 1.40f);
+		Vector2 c = new Vector2(sz.X * 0.5f, sz.Y * 0.36f);
 		Color cuerpoCol = _hoverBinoculares ? ColBandoBlue : ColWhiteNeon;
 
 		if (_hoverBinoculares)
 		{
-			_btnBinocCanvas.DrawRect(new Rect2(Vector2.One * 2.0f, sz - Vector2.One * 4.0f), ColOutlineSentinel, false, 3.0f);
-			_btnBinocCanvas.DrawRect(new Rect2(Vector2.One * 2.0f, sz - Vector2.One * 4.0f), ColBandoBlue, false, 1.5f);
+			_btnBinocCanvas.DrawRect(new Rect2(Vector2.One * (2.0f * k), sz - Vector2.One * (4.0f * k)), ColOutlineSentinel, false, Mathf.Max(1.8f, 3.0f * k));
+			_btnBinocCanvas.DrawRect(new Rect2(Vector2.One * (2.0f * k), sz - Vector2.One * (4.0f * k)), ColBandoBlue, false, Mathf.Max(1.0f, 1.5f * k));
 		}
 
-		// Silueta doble de binoculares (oculares superiores, cuerpo/puente central y lentes frontales grandes)
-		Vector2 eyeL = c + new Vector2(-7.5f, -7.5f);
-		Vector2 eyeR = c + new Vector2(7.5f, -7.5f);
-		Vector2 objL = c + new Vector2(-10.0f, 5.5f);
-		Vector2 objR = c + new Vector2(10.0f, 5.5f);
-		Vector2 bridgeC = c + new Vector2(0.0f, -1.0f);
+		// Silueta doble de binoculares escalada proporcionalmente a sz (oculares, puente y lentes frontales)
+		Vector2 eyeL = c + new Vector2(-7.5f, -7.2f) * k;
+		Vector2 eyeR = c + new Vector2(7.5f, -7.2f) * k;
+		Vector2 objL = c + new Vector2(-10.0f, 5.2f) * k;
+		Vector2 objR = c + new Vector2(10.0f, 5.2f) * k;
+		Vector2 bridgeC = c + new Vector2(0.0f, -1.0f) * k;
 
 		// Pass 1: contorno centinela para contraste dinámico sobre cualquier fondo
-		_btnBinocCanvas.DrawLine(eyeL, objL, ColOutlineSentinel, 9.5f, true);
-		_btnBinocCanvas.DrawLine(eyeR, objR, ColOutlineSentinel, 9.5f, true);
-		_btnBinocCanvas.DrawLine(c + new Vector2(-7.5f, -1.5f), c + new Vector2(7.5f, -1.5f), ColOutlineSentinel, 7.0f, true);
-		_btnBinocCanvas.DrawCircle(bridgeC, 4.8f, ColOutlineSentinel);
-		_btnBinocCanvas.DrawCircle(eyeL, 5.6f, ColOutlineSentinel);
-		_btnBinocCanvas.DrawCircle(eyeR, 5.6f, ColOutlineSentinel);
-		_btnBinocCanvas.DrawCircle(objL, 8.6f, ColOutlineSentinel);
-		_btnBinocCanvas.DrawCircle(objR, 8.6f, ColOutlineSentinel);
+		_btnBinocCanvas.DrawLine(eyeL, objL, ColOutlineSentinel, 9.2f * k, true);
+		_btnBinocCanvas.DrawLine(eyeR, objR, ColOutlineSentinel, 9.2f * k, true);
+		_btnBinocCanvas.DrawLine(c + new Vector2(-7.5f, -1.5f) * k, c + new Vector2(7.5f, -1.5f) * k, ColOutlineSentinel, 6.8f * k, true);
+		_btnBinocCanvas.DrawCircle(bridgeC, 4.6f * k, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(eyeL, 5.4f * k, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(eyeR, 5.4f * k, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(objL, 8.2f * k, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(objR, 8.2f * k, ColOutlineSentinel);
 
 		// Pass 2: cuerpo metálico claro + puente + lentes ópticos cian
-		_btnBinocCanvas.DrawLine(eyeL, objL, cuerpoCol, 6.2f, true);
-		_btnBinocCanvas.DrawLine(eyeR, objR, cuerpoCol, 6.2f, true);
-		_btnBinocCanvas.DrawLine(c + new Vector2(-7.5f, -1.5f), c + new Vector2(7.5f, -1.5f), cuerpoCol, 4.0f, true);
-		_btnBinocCanvas.DrawCircle(bridgeC, 3.0f, cuerpoCol);
-		_btnBinocCanvas.DrawCircle(eyeL, 4.0f, cuerpoCol);
-		_btnBinocCanvas.DrawCircle(eyeR, 4.0f, cuerpoCol);
-		_btnBinocCanvas.DrawCircle(objL, 6.8f, cuerpoCol);
-		_btnBinocCanvas.DrawCircle(objR, 6.8f, cuerpoCol);
+		_btnBinocCanvas.DrawLine(eyeL, objL, cuerpoCol, 6.0f * k, true);
+		_btnBinocCanvas.DrawLine(eyeR, objR, cuerpoCol, 6.0f * k, true);
+		_btnBinocCanvas.DrawLine(c + new Vector2(-7.5f, -1.5f) * k, c + new Vector2(7.5f, -1.5f) * k, cuerpoCol, 3.8f * k, true);
+		_btnBinocCanvas.DrawCircle(bridgeC, 2.9f * k, cuerpoCol);
+		_btnBinocCanvas.DrawCircle(eyeL, 3.8f * k, cuerpoCol);
+		_btnBinocCanvas.DrawCircle(eyeR, 3.8f * k, cuerpoCol);
+		_btnBinocCanvas.DrawCircle(objL, 6.5f * k, cuerpoCol);
+		_btnBinocCanvas.DrawCircle(objR, 6.5f * k, cuerpoCol);
 
 		// Cristales frontales + reflejo óptico
-		_btnBinocCanvas.DrawCircle(objL, 4.5f, ColOutlineSentinel);
-		_btnBinocCanvas.DrawCircle(objR, 4.5f, ColOutlineSentinel);
-		_btnBinocCanvas.DrawCircle(objL, 3.6f, ColBandoBlue);
-		_btnBinocCanvas.DrawCircle(objR, 3.6f, ColBandoBlue);
-		_btnBinocCanvas.DrawCircle(objL + new Vector2(-1.1f, -1.1f), 1.1f, ColWhiteBright);
-		_btnBinocCanvas.DrawCircle(objR + new Vector2(-1.1f, -1.1f), 1.1f, ColWhiteBright);
+		_btnBinocCanvas.DrawCircle(objL, 4.3f * k, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(objR, 4.3f * k, ColOutlineSentinel);
+		_btnBinocCanvas.DrawCircle(objL, 3.4f * k, ColBandoBlue);
+		_btnBinocCanvas.DrawCircle(objR, 3.4f * k, ColBandoBlue);
+		_btnBinocCanvas.DrawCircle(objL + new Vector2(-1.1f, -1.1f) * k, Mathf.Max(0.8f, 1.1f * k), ColWhiteBright);
+		_btnBinocCanvas.DrawCircle(objR + new Vector2(-1.1f, -1.1f) * k, Mathf.Max(0.8f, 1.1f * k), ColWhiteBright);
 
 		Font font = ThemeDB.FallbackFont;
 		if (font != null)
 		{
 			string tag = "[F8]";
-			int fs = 11;
+			int fs = Mathf.Max(8, Mathf.RoundToInt(11.0f * k));
+			int outPx = Mathf.Max(2, Mathf.RoundToInt(3.0f * k));
 			Vector2 ts = font.GetStringSize(tag, HorizontalAlignment.Left, -1, fs);
-			DibujarTextoContraste(_btnBinocCanvas, font, new Vector2((sz.X - ts.X) * 0.5f, sz.Y - 3.0f), tag, fs, cuerpoCol, 3);
+			DibujarTextoContraste(_btnBinocCanvas, font, new Vector2((sz.X - ts.X) * 0.5f, sz.Y - Mathf.Max(1.0f, 2.0f * k)), tag, fs, cuerpoCol, outPx);
 		}
 	}
 
@@ -496,7 +499,8 @@ public partial class MiniMapaRadar : Control
 		if (_minimapCanvas == null || _mundo == null || _jugador == null) return;
 		Vector2 sz = _minimapCanvas.Size;
 		Vector2 center = sz * 0.5f;
-		Rect2 bounds = new Rect2(new Vector2(14, 14), sz - new Vector2(28, 28));
+		float m = _esMovil ? 14.0f : Mathf.Round(12.0f * Mathf.Clamp(sz.Y / 152.0f, 0.55f, 1.0f));
+		Rect2 bounds = new Rect2(new Vector2(m, m), sz - new Vector2(m * 2.0f, m * 2.0f));
 		float scalePx = (Mathf.Min(bounds.Size.X, bounds.Size.Y) * 0.5f) / MinimapRange;
 
 		Vector3 pPos = _jugador.GlobalPosition;
@@ -504,7 +508,9 @@ public partial class MiniMapaRadar : Control
 
 		// Minimapa sin fondo, sin marco y sin círculos (idéntico a O_S_S_VR)
 		DibujarContenidoMapa(_minimapCanvas, bounds, center, pPos, pYaw, scalePx, esGrande: false);
-		DibujarBrujulaRotada(_minimapCanvas, center, new Vector2(sz.X * 0.5f - 7.0f, sz.Y * 0.5f - 7.0f), pYaw, _esMovil ? 12 : 9);
+		int fsBruj = _esMovil ? 12 : Mathf.Max(7, Mathf.RoundToInt(9.0f * Mathf.Clamp(sz.Y / 152.0f, 0.68f, 1.0f)));
+		float offBruj = _esMovil ? 7.0f : m * 0.55f;
+		DibujarBrujulaRotada(_minimapCanvas, center, new Vector2(sz.X * 0.5f - offBruj, sz.Y * 0.5f - offBruj), pYaw, fsBruj);
 	}
 
 	private void DibujarMapaGrande()

@@ -36,8 +36,8 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		new("gles",          "OPENGLES 3",         "MOBILE GPU",      new Color(0.22f, 0.78f, 0.96f), new Color(0.045f, 0.125f, 0.165f)),
 		new("sdfgi",         "SDFGI / HDR",        "FORWARD+ GI",     new Color(1.00f, 0.74f, 0.24f), new Color(0.165f, 0.105f, 0.035f)),
 		new("shaders",       "GLSL SHADERS",       "WATER · SKY",     new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
-		// Fila 1 — Óptica PiP, Física, Móvil, Red y Servidor Dedicado
-		new("pip_scope",     "PIP FISHEYE",        "DUAL-CAM SCOPE",  new Color(0.18f, 0.96f, 0.84f), new Color(0.035f, 0.145f, 0.135f)),
+		// Fila 1 — Óptica PiP + Mira 3D ADS, Física, Móvil, Red y Servidor Dedicado
+		new("pip_scope",     "PIP FISHEYE",        "OPTICS · 3D ADS", new Color(0.18f, 0.96f, 0.84f), new Color(0.035f, 0.145f, 0.135f)),
 		new("jolt",          "JOLT PHYSICS",       "MASS · IMPACT",   new Color(0.96f, 0.52f, 0.14f), new Color(0.165f, 0.085f, 0.035f)),
 		new("android",       "ANDROID NDK",        "ARM64 APK",       new Color(0.24f, 0.86f, 0.52f), new Color(0.045f, 0.140f, 0.080f)),
 		new("enet",          "ENET UDP",           "MULTIPLAYER",     new Color(1.00f, 0.72f, 0.16f), new Color(0.155f, 0.105f, 0.040f)),
@@ -83,7 +83,7 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 	private float _tiempo = 0.0f;
 	private bool _cargaIniciada = false;
 	private bool _cambiandoEscena = false;
-	private const float DuracionMinimaSeg = 1.65f;
+	private const float DuracionMinimaSeg = 0.55f;
 
 	public void Iniciar(string escenaDestino)
 	{
@@ -99,6 +99,10 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		_lienzo.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		_lienzo.Draw += DibujarMosaico;
 		AddChild(_lienzo);
+
+		// Parsear el JSON del mapa (4 MB) en segundo plano mientras corre la animación (ahorra segundos en Android)
+		try { Mundo.IniciarPrecargaMapa(); }
+		catch (Exception ex) { GD.PushWarning($"[Transicion] Precarga de mapa falló: {ex.Message}"); }
 
 		var err = ResourceLoader.LoadThreadedRequest(_escenaDestino, "", true);
 		_cargaIniciada = (err == Error.Ok);
