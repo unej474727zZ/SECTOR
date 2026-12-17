@@ -1,6 +1,6 @@
 {
-  "bin_version": 126,
-  "bin_version_name": "1.125",
-  "pck_version": 125,
-  "changelog": "Expansion Este hasta Av. Ayacucho (3,303 edificios, 108 chunks): Estadio Jose Perez Colmenares 3D, Estadio Olimpico Hermanos Ghersi Paez 3D con pista atletica, Mercado Libre de Maracay, Av. Campo Elias, Calle Rio Guey, Av. Ayacucho y canales subterraneos intactos."
+  "bin_version": 127,
+  "bin_version_name": "1.126",
+  "pck_version": 126,
+  "changelog": "Fix escala/zoom y nitidez en PC GPU integrada (restaurado Expand+factor igual que Android, eliminada distorsion 960x500 y HUD balistico gigante)."
 }

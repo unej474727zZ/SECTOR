@@ -173,7 +173,7 @@ public sealed class GestorGraficosMaracay
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
 				vp.MeshLodThreshold = (EsMovil || !EsGpuDedicada) ? 2.6f : 1.0f;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.45f : (EsGpuDedicada ? 0.95f : 0.62f), maxCortoIntegrada: 500);
+				AplicarEscalaResolucion(vp, EsMovil ? 0.45f : (EsGpuDedicada ? 0.95f : 0.62f));
 			}
 			AplicarEfectosForwardPlus(env, ssao: false, ssil: false, sdfgi: false, glow: false, volFog: false, radSize: Sky.RadianceSizeEnum.Size64);
 		}
@@ -199,7 +199,7 @@ public sealed class GestorGraficosMaracay
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
 				vp.MeshLodThreshold = (EsMovil || !EsGpuDedicada) ? 2.0f : 1.0f;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 1.0f : 0.74f), maxCortoIntegrada: 580);
+				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 1.0f : 0.84f));
 			}
 			AplicarEfectosForwardPlus(env,
 				ssao: EsForwardPlus,
@@ -285,20 +285,18 @@ public sealed class GestorGraficosMaracay
 	}
 
 	private float _ultimoFactorEscala = 1.0f;
-	private int _ultimoMaxCortoIntegrada = 0;
 	private bool _resizeHookConectado = false;
 	private Vector2I _ultimaVentanaFisica = Vector2I.Zero;
 
-	private void AplicarEscalaResolucion(Viewport vp, float factor, int maxCortoIntegrada = 0)
+	private void AplicarEscalaResolucion(Viewport vp, float factor)
 	{
 		if (vp == null) return;
 		_ultimoFactorEscala = factor;
-		_ultimoMaxCortoIntegrada = maxCortoIntegrada;
 		vp.Scaling3DScale = factor;
 
-		// En Godot 4 gl_compatibility (GLES3/ANGLE), Scaling3DScale se ignora y tanto móvil como Intel HD 4600
-		// rasterizan el 100% nativo. ContentScaleMode=Viewport con ContentScaleFactor=factor reduce el framebuffer real
-		// manteniendo intactas las coordenadas lógicas del HUD, ratón y controles táctiles!
+		// En Godot 4 gl_compatibility (GLES3/ANGLE), tanto en Android como en PC (GPU integrada) usamos
+		// ContentScaleMode=Viewport + Expand + ContentScaleFactor=f para jamás distorsionar el aspecto ni
+		// agrandar 2x el HUD, la mira balística, menús ni pixelar la imagen en PC.
 		if ((EsMovil || !EsGpuDedicada) && !EsForwardPlus && vp is Window win)
 		{
 			if (!_resizeHookConectado)
@@ -309,7 +307,7 @@ public sealed class GestorGraficosMaracay
 					Vector2I cur = DisplayServer.WindowGetSize();
 					if (cur != _ultimaVentanaFisica && cur.X > 320 && cur.Y > 240)
 					{
-						AplicarEscalaResolucion(win, _ultimoFactorEscala, _ultimoMaxCortoIntegrada);
+						AplicarEscalaResolucion(win, _ultimoFactorEscala);
 					}
 				};
 			}
@@ -317,17 +315,11 @@ public sealed class GestorGraficosMaracay
 			_ultimaVentanaFisica = phys;
 			if (phys.X > 320 && phys.Y > 240)
 			{
-				float minScale = EsMovil ? 0.45f : 0.42f;
+				float minScale = EsMovil ? 0.45f : 0.58f;
 				float f = Mathf.Clamp(factor, minScale, 1.0f);
-				int ejeCorto = Math.Min(phys.X, phys.Y);
-				// En pantallas 1080p maximizadas con GPU integrada (Intel HD 4600), topar el eje corto (480p en BAJO / 540p en MEDIO)
-				// evita rasterizar 1190x620 (740k px -> 16 FPS) y entrega ~920x480 fluido a 28-35+ FPS sin perder nitidez!
-				if (!EsMovil && maxCortoIntegrada > 0 && ejeCorto * f > maxCortoIntegrada)
-				{
-					f = Mathf.Clamp(maxCortoIntegrada / (float)ejeCorto, minScale, f);
-				}
 				// Piso mínimo en el eje corto para mantener texto y miras siempre nítidos
-				int minCorto = 460;
+				int minCorto = EsMovil ? 460 : 480;
+				int ejeCorto = Math.Min(phys.X, phys.Y);
 				if (ejeCorto * f < minCorto && ejeCorto > minCorto) f = minCorto / (float)ejeCorto;
 
 				if (f < 0.99f)
@@ -335,24 +327,11 @@ public sealed class GestorGraficosMaracay
 					int w = Math.Max(320, Mathf.RoundToInt(phys.X * f));
 					int h = Math.Max(240, Mathf.RoundToInt(phys.Y * f));
 					win.ContentScaleMode = Window.ContentScaleModeEnum.Viewport;
+					win.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
 					win.ContentScaleStretch = Window.ContentScaleStretchEnum.Fractional;
 					win.ContentScaleSize = new Vector2I(w, h);
-					if (EsMovil)
-					{
-						// ANDROID: configuración ORIGINAL intacta (Expand + factor=f). Todo el HUD táctil, botones y textos
-						// están diseñados en coordenadas de pantalla completa; NO tocar o el HUD queda gigante.
-						win.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
-						win.ContentScaleFactor = f;
-						TelemetriaLive.Info("GFX", $"Framebuffer móvil escalado a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
-					}
-					else
-					{
-						// PC GPU integrada: ContentScaleFactor = 1.0f + Ignore -> framebuffer real w x h (~960x500 en 1920x1000).
-						// El HUD PC se reescala aparte en Jugador.ActualizarEscalaHudPc().
-						win.ContentScaleAspect = Window.ContentScaleAspectEnum.Ignore;
-						win.ContentScaleFactor = 1.0f;
-						TelemetriaLive.Info("GFX", $"Framebuffer GPU integrada escalado REAL a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
-					}
+					win.ContentScaleFactor = f;
+					TelemetriaLive.Info("GFX", $"Framebuffer {(EsMovil ? "móvil" : "GPU integrada")} escalado a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
 				}
 				else
 				{

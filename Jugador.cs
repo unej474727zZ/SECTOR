@@ -7164,101 +7164,10 @@ public partial class Jugador : CharacterBody3D
 
 	private ulong _ultimoHudMs = 0;
 
-	private float _ultimoAnchoHudPc = -1.0f;
-
-	private void ActualizarEscalaHudPc()
-	{
-		if (_esMovil) return;
-		Vector2 vp = GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280.0f, 720.0f);
-		if (Mathf.Abs(vp.X - _ultimoAnchoHudPc) < 4.0f) return;
-		_ultimoAnchoHudPc = vp.X;
-
-		// Proporción real respecto a 1920px: en 960x500 (GPU integrada 0.5x) cada texto mide exactamente igual físicamente en 1080p
-		float esc = Mathf.Clamp(vp.X / 1920.0f, 0.48f, 1.0f);
-		int outSz = esc < 0.64f ? 2 : (esc < 0.86f ? 3 : 4);
-		if (_contenedorEtiquetasPc != null)
-		{
-			_contenedorEtiquetasPc.Position = new Vector2(Mathf.Round(16.0f * esc), Mathf.Round(10.0f * esc));
-		}
-		if (_lblInfoPc != null)
-		{
-			_lblInfoPc.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(20.0f * esc)));
-			_lblInfoPc.AddThemeConstantOverride("outline_size", outSz);
-		}
-		if (_lblAtajosPc != null)
-		{
-			_lblAtajosPc.AddThemeFontSizeOverride("font_size", Mathf.Max(9, Mathf.RoundToInt(18.0f * esc)));
-			_lblAtajosPc.AddThemeConstantOverride("outline_size", outSz);
-		}
-		if (_lblFpsPc != null)
-		{
-			_lblFpsPc.AddThemeFontSizeOverride("font_size", Mathf.Max(11, Mathf.RoundToInt(22.0f * esc)));
-			_lblFpsPc.AddThemeConstantOverride("outline_size", outSz);
-			_lblFpsPc.OffsetTop = Mathf.Round(8.0f * esc);
-			_lblFpsPc.OffsetBottom = Mathf.Round(38.0f * esc);
-		}
-		if (_panelArma != null)
-		{
-			_panelArma.OffsetRight = -Mathf.Round(18.0f * esc);
-			_panelArma.OffsetBottom = -Mathf.Round(14.0f * esc);
-		}
-		if (_armaLabel != null)
-		{
-			_armaLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(20.0f * esc)));
-			_armaLabel.AddThemeConstantOverride("outline_size", outSz);
-		}
-		if (_objetivoLabel != null)
-		{
-			_objetivoLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(21.0f * esc)));
-			_objetivoLabel.AddThemeConstantOverride("outline_size", outSz);
-			_objetivoLabel.OffsetTop = Mathf.Round(26.0f * esc);
-			_objetivoLabel.OffsetBottom = Mathf.Round(74.0f * esc);
-		}
-		if (_zoomLabel != null)
-		{
-			_zoomLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(19.0f * esc)));
-			_zoomLabel.AddThemeConstantOverride("outline_size", outSz);
-			_zoomLabel.OffsetTop = -Mathf.Round(50.0f * esc);
-			_zoomLabel.OffsetBottom = -Mathf.Round(18.0f * esc);
-		}
-		if (_visorCambioArmaPc != null)
-		{
-			_visorCambioArmaPc.PivotOffset = new Vector2(476.0f, 174.0f);
-			_visorCambioArmaPc.Scale = Vector2.One * esc;
-			_visorCambioArmaPc.OffsetRight = -Mathf.Round(20.0f * esc);
-			_visorCambioArmaPc.OffsetLeft = _visorCambioArmaPc.OffsetRight - 476.0f;
-			_visorCambioArmaPc.OffsetBottom = -Mathf.Round(70.0f * esc);
-			_visorCambioArmaPc.OffsetTop = _visorCambioArmaPc.OffsetBottom - 174.0f;
-		}
-		if (_barraSaludContenedor != null)
-		{
-			float anchoB = Mathf.Round(280.0f * esc);
-			float altoB = Mathf.Max(6.0f, Mathf.Round(10.0f * esc));
-			_barraSaludContenedor.OffsetLeft = -anchoB * 0.5f;
-			_barraSaludContenedor.OffsetRight = anchoB * 0.5f;
-			_barraSaludContenedor.OffsetTop = Mathf.Round(60.0f * esc);
-			_barraSaludContenedor.OffsetBottom = _barraSaludContenedor.OffsetTop + altoB;
-			if (_barraEstaminaContenedor != null)
-			{
-				float altoE = Mathf.Max(4.0f, Mathf.Round(6.0f * esc));
-				_barraEstaminaContenedor.OffsetLeft = -anchoB * 0.5f;
-				_barraEstaminaContenedor.OffsetRight = anchoB * 0.5f;
-				_barraEstaminaContenedor.OffsetTop = _barraSaludContenedor.OffsetBottom + Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
-				_barraEstaminaContenedor.OffsetBottom = _barraEstaminaContenedor.OffsetTop + altoE;
-			}
-		}
-		if (_panelAlerta != null && _alertaLabel != null)
-		{
-			_panelAlerta.OffsetTop = Mathf.Round(76.0f * esc);
-			_alertaLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(13, Mathf.RoundToInt(26.0f * esc)));
-		}
-	}
-
 	private void ActualizarHud()
 	{
 		if (_mundo == null) return;
 		if (_esMovil && _hudLabel == null) return;
-		ActualizarEscalaHudPc();
 
 		// Limitar refresco del HUD + raycast de identificación (~7-12 Hz) para ahorrar HarfBuzz + Jolt CPU en móvil e integrada
 		ulong nowHudMs = Time.GetTicksMsec();
@@ -7332,15 +7241,12 @@ public partial class Jugador : CharacterBody3D
 				_lblInfoPc.Text = infoLineaUnica;
 				if (fHud != null)
 				{
-					float escHudPc = Mathf.Clamp(vpW / 1920.0f, 0.48f, 1.0f);
-					int baseInfo = Mathf.Max(10, Mathf.RoundToInt(20.0f * escHudPc));
-					int baseFps = Mathf.Max(11, Mathf.RoundToInt(22.0f * escHudPc));
-					float fpsW = fHud.GetStringSize(fpsTxt, HorizontalAlignment.Left, -1, baseFps).X;
-					float maxInfoW = Mathf.Max(180.0f, vpW * 0.5f - fpsW * 0.5f - Mathf.Round(36.0f * escHudPc));
-					float wBase = fHud.GetStringSize(infoLineaUnica, HorizontalAlignment.Left, -1, baseInfo).X;
-					int fsInfo = wBase > maxInfoW && wBase > 1.0f
-						? Mathf.Clamp(Mathf.FloorToInt(baseInfo * (maxInfoW / wBase)), 8, baseInfo)
-						: baseInfo;
+					float fpsW = fHud.GetStringSize(fpsTxt, HorizontalAlignment.Left, -1, 22).X;
+					float maxInfoW = Mathf.Max(260.0f, vpW * 0.5f - fpsW * 0.5f - 36.0f);
+					float w20 = fHud.GetStringSize(infoLineaUnica, HorizontalAlignment.Left, -1, 20).X;
+					int fsInfo = w20 > maxInfoW && w20 > 1.0f
+						? Mathf.Clamp(Mathf.FloorToInt(20.0f * (maxInfoW / w20)), 13, 20)
+						: 20;
 					_lblInfoPc.AddThemeFontSizeOverride("font_size", fsInfo);
 				}
 			}
@@ -7514,18 +7420,16 @@ public partial class Jugador : CharacterBody3D
 				if (fArma != null)
 				{
 					float vpW = GetViewport()?.GetVisibleRect().Size.X ?? 1280.0f;
-					float escHudPc = Mathf.Clamp(vpW / 1920.0f, 0.48f, 1.0f);
-					int baseArma = Mathf.Max(11, Mathf.RoundToInt(22.0f * escHudPc));
-					float maxW = Mathf.Max(260.0f, vpW - Mathf.Round(36.0f * escHudPc));
+					float maxW = Mathf.Max(420.0f, vpW - 36.0f);
 					float maxLineW = 0.0f;
 					foreach (string ln in _armaLabel.Text.Split('\n'))
 					{
-						float lw = fArma.GetStringSize(ln, HorizontalAlignment.Left, -1, baseArma).X;
+						float lw = fArma.GetStringSize(ln, HorizontalAlignment.Left, -1, 22).X;
 						if (lw > maxLineW) maxLineW = lw;
 					}
 					int fsArma = maxLineW > maxW && maxLineW > 1.0f
-						? Mathf.Clamp(Mathf.FloorToInt(baseArma * (maxW / maxLineW)), 9, baseArma)
-						: baseArma;
+						? Mathf.Clamp(Mathf.FloorToInt(22.0f * (maxW / maxLineW)), 14, 22)
+						: 22;
 					_armaLabel.AddThemeFontSizeOverride("font_size", fsArma);
 				}
 			}
@@ -7910,13 +7814,11 @@ public partial class Jugador : CharacterBody3D
 			if (fAtj != null)
 			{
 				float vpW = GetViewport()?.GetVisibleRect().Size.X ?? 1280.0f;
-				float escHudPc = Mathf.Clamp(vpW / 1920.0f, 0.48f, 1.0f);
-				int baseAtj = Mathf.Max(9, Mathf.RoundToInt(18.0f * escHudPc));
-				float maxAtjW = Mathf.Max(260.0f, vpW - Mathf.Round(196.0f * escHudPc));
-				float wAtj = fAtj.GetStringSize(txtAtajos, HorizontalAlignment.Left, -1, baseAtj).X;
-				int fsAtj = wAtj > maxAtjW && wAtj > 1.0f
-					? Mathf.Clamp(Mathf.FloorToInt(baseAtj * (maxAtjW / wAtj)), 8, baseAtj)
-					: baseAtj;
+				float maxAtjW = Mathf.Max(400.0f, vpW - 196.0f);
+				float w18 = fAtj.GetStringSize(txtAtajos, HorizontalAlignment.Left, -1, 18).X;
+				int fsAtj = w18 > maxAtjW && w18 > 1.0f
+					? Mathf.Clamp(Mathf.FloorToInt(18.0f * (maxAtjW / w18)), 13, 18)
+					: 18;
 				_lblAtajosPc.AddThemeFontSizeOverride("font_size", fsAtj);
 			}
 		}
