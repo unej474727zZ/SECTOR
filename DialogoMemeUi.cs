@@ -154,8 +154,37 @@ public partial class DialogoMemeUi : CanvasLayer
 		}
 	}
 
+	private void AplicarEscalaPcSiCorresponde()
+	{
+		if (_esMovil) return;
+		float esc = GestorGraficosMaracay.FactorEscalaUiPc;
+		_lblHablante?.AddThemeFontSizeOverride("font_size", Mathf.Max(7, Mathf.RoundToInt(14.0f * esc)));
+		_lblIngles?.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(22.0f * esc)));
+		_lblEspanol?.AddThemeFontSizeOverride("font_size", Mathf.Max(8, Mathf.RoundToInt(16.0f * esc)));
+		if (_btnCerrar != null)
+		{
+			_btnCerrar.CustomMinimumSize = new Vector2(132.0f * esc, 28.0f * esc);
+			_btnCerrar.AddThemeFontSizeOverride("font_size", Mathf.Max(6, Mathf.RoundToInt(12.0f * esc)));
+		}
+		int fsBtn = Mathf.Max(8, Mathf.RoundToInt(15.0f * esc));
+		for (int i = 0; i < 3; i++)
+		{
+			if (_botones[i] == null) continue;
+			_botones[i].CustomMinimumSize = new Vector2(0.0f, 34.0f * esc);
+			_botones[i].AddThemeFontSizeOverride("font_size", fsBtn);
+		}
+		if (_panel?.GetThemeStylebox("panel") is StyleBoxFlat sb)
+		{
+			sb.ContentMarginLeft = 16.0f * esc;
+			sb.ContentMarginRight = 16.0f * esc;
+			sb.ContentMarginTop = 10.0f * esc;
+			sb.ContentMarginBottom = 10.0f * esc;
+		}
+	}
+
 	public void MostrarPaso(string hablante, string ingles, string espanol, string[] opciones, Action<int> onElegir, Action onCerrar)
 	{
+		AplicarEscalaPcSiCorresponde();
 		_lblHablante.Text = hablante;
 		_lblIngles.Text = $"\"{ingles}\"";
 		_lblEspanol.Text = $"ES: {espanol}";
@@ -186,6 +215,7 @@ public partial class DialogoMemeUi : CanvasLayer
 
 	public void MostrarSubtituloSolo(string hablante, string ingles, string espanol)
 	{
+		AplicarEscalaPcSiCorresponde();
 		_lblHablante.Text = hablante;
 		_lblIngles.Text = $"\"{ingles}\"";
 		_lblEspanol.Text = $"ES: {espanol}";

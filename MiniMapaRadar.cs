@@ -51,6 +51,7 @@ public partial class MiniMapaRadar : Control
 	private Vector2 _minimapSize = new Vector2(156.0f, 156.0f);
 	private Vector2 _lastVpSize = Vector2.Zero;
 	private Vector2 _lastBigVpSize = Vector2.Zero;
+	private float _lastPcScale = -1.0f;
 
 	// Inercia flotante 3D para el mapa grande al caminar y girar
 	private Vector2 _swayOffset = Vector2.Zero;
@@ -253,10 +254,12 @@ public partial class MiniMapaRadar : Control
 	{
 		Vector2 vp = GetViewportRect().Size;
 		if (vp.X < 100 || vp.Y < 100) return;
-		if (vp == _lastVpSize) return;
+		float pcSc = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
+		if (vp == _lastVpSize && Mathf.Abs(pcSc - _lastPcScale) < 0.005f) return;
 		_lastVpSize = vp;
+		_lastPcScale = pcSc;
 
-		float s = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 0.72f, 1.55f) : 1.0f;
+		float s = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 0.72f, 1.55f) : pcSc;
 		float side = Mathf.Round(152.0f * s);
 		float pad = Mathf.Round(14.0f * s);
 		_minimapSize = new Vector2(side, side);
@@ -295,12 +298,13 @@ public partial class MiniMapaRadar : Control
 		Vector2 vp = GetViewportRect().Size;
 		if (vp.X < 100 || vp.Y < 100) vp = new Vector2(1280, 720);
 
-		float marginX = _esMovil ? 22.0f : 32.0f;
-		float topMargin = _esMovil ? 66.0f : 32.0f;
-		float botMargin = _esMovil ? 56.0f : 32.0f;
+		float s = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
+		float marginX = _esMovil ? 22.0f : Mathf.Round(32.0f * s);
+		float topMargin = _esMovil ? 66.0f : Mathf.Round(32.0f * s);
+		float botMargin = _esMovil ? 56.0f : Mathf.Round(32.0f * s);
 		Vector2 mapSz = new Vector2(
-			Mathf.Max(360.0f, vp.X - marginX * 2.0f),
-			Mathf.Max(260.0f, vp.Y - topMargin - botMargin)
+			Mathf.Max(300.0f, vp.X - marginX * 2.0f),
+			Mathf.Max(220.0f, vp.Y - topMargin - botMargin)
 		);
 
 		if (vp != _lastBigVpSize || _bigMapPanel.Size != mapSz)
@@ -518,10 +522,13 @@ public partial class MiniMapaRadar : Control
 		if (_bigMapCanvas == null || _mundo == null || _jugador == null) return;
 		Vector2 sz = _bigMapCanvas.Size;
 		Vector2 center = sz * 0.5f;
-		float fsScale = _esMovil ? Mathf.Clamp(GetViewportRect().Size.Y / 720.0f, 1.15f, 1.75f) : 1.0f;
+		float fsScale = _esMovil
+			? Mathf.Clamp(GetViewportRect().Size.Y / 720.0f, 1.15f, 1.75f)
+			: GestorGraficosMaracay.FactorEscalaUiPc;
 		float topPad = 52.0f * fsScale;
 		float botPad = 30.0f * fsScale;
-		Rect2 bounds = new Rect2(new Vector2(18, topPad), sz - new Vector2(36, topPad + botPad));
+		float sidePad = 18.0f * Mathf.Clamp(fsScale, 0.5f, 1.0f);
+		Rect2 bounds = new Rect2(new Vector2(sidePad, topPad), sz - new Vector2(sidePad * 2.0f, topPad + botPad));
 		float scalePx = (bounds.Size.Y * 0.5f) / BigMapRange;
 
 		Vector3 pPos = _jugador.GlobalPosition;
@@ -531,25 +538,27 @@ public partial class MiniMapaRadar : Control
 		_bigMapCanvas.DrawLine(center, new Vector2(center.X, bounds.Position.Y), new Color(0.95f, 0.98f, 1.0f, 0.24f), 1.2f);
 
 		int npcCount = DibujarContenidoMapa(_bigMapCanvas, bounds, center, pPos, pYaw, scalePx, esGrande: true);
-		DibujarBrujulaRotada(_bigMapCanvas, center, new Vector2(sz.X * 0.5f - 18.0f * fsScale, sz.Y * 0.5f - 24.0f * fsScale), pYaw, Mathf.RoundToInt(14 * fsScale));
+		DibujarBrujulaRotada(_bigMapCanvas, center, new Vector2(sz.X * 0.5f - 18.0f * fsScale, sz.Y * 0.5f - 24.0f * fsScale), pYaw, Mathf.Max(8, Mathf.RoundToInt(14 * fsScale)));
 
 		Font font = ThemeDB.FallbackFont;
 		if (font != null)
 		{
-			int fsHdr = Mathf.RoundToInt(14 * fsScale);
-			int fsSub = Mathf.RoundToInt(12 * fsScale);
-			int fsFoot = Mathf.RoundToInt(12 * fsScale);
+			int fsHdr = Mathf.Max(8, Mathf.RoundToInt(14 * fsScale));
+			int fsSub = Mathf.Max(7, Mathf.RoundToInt(12 * fsScale));
+			int fsFoot = Mathf.Max(7, Mathf.RoundToInt(12 * fsScale));
+			int outHdr = fsScale < 0.72f ? 2 : 4;
+			int outSub = fsScale < 0.72f ? 2 : 3;
 
 			// Centrado arriba para no pisar ni las etiquetas superiores izquierdas del HUD ni el minimapa derecho
 			int deg = Mathf.PosMod(Mathf.RoundToInt(Mathf.RadToDeg(pYaw)), 360);
 			string dirLbl = ObtenerEtiquetaRumbo(deg);
 			string hdrTxt = $"MAPA TÁCTICO LA COROMOTO  //  RUMBO {deg:D3}° {dirLbl}";
 			float hdrW = font.GetStringSize(hdrTxt, HorizontalAlignment.Left, -1, fsHdr).X;
-			DibujarTextoContraste(_bigMapCanvas, font, new Vector2((sz.X - hdrW) * 0.5f, 20.0f * fsScale), hdrTxt, fsHdr, ColWhiteNeon, 4);
+			DibujarTextoContraste(_bigMapCanvas, font, new Vector2((sz.X - hdrW) * 0.5f, 20.0f * fsScale), hdrTxt, fsHdr, ColWhiteNeon, outHdr);
 
 			string infoDer = $"NPCs: {npcCount}   |   DERRUMBES: {_mundo.EdificiosDerrumbados}   |   CARROS VOLADOS: {_mundo.Ambientacion?.CarrosExplotados ?? 0}";
 			float infoW = font.GetStringSize(infoDer, HorizontalAlignment.Left, -1, fsSub).X;
-			DibujarTextoContraste(_bigMapCanvas, font, new Vector2((sz.X - infoW) * 0.5f, 38.0f * fsScale), infoDer, fsSub, ColSilver, 3);
+			DibujarTextoContraste(_bigMapCanvas, font, new Vector2((sz.X - infoW) * 0.5f, 38.0f * fsScale), infoDer, fsSub, ColSilver, outSub);
 
 			// Telemetría GPS en tiempo real del Autobús Único SECTOR ZERO LA COROMOTO
 			var busInfo = _mundo.Vehiculos?.Autobus;
@@ -567,34 +576,36 @@ public partial class MiniMapaRadar : Control
 					? new Color(1.0f, 0.88f, 0.24f, 0.98f)
 					: new Color(1.0f, 0.35f, 0.26f, 0.96f);
 				float busW = font.GetStringSize(busTxt, HorizontalAlignment.Left, -1, fsSub).X;
-				DibujarTextoContraste(_bigMapCanvas, font, new Vector2((sz.X - busW) * 0.5f, sz.Y - 10.0f), busTxt, fsSub, colBusHdr, 3);
+				DibujarTextoContraste(_bigMapCanvas, font, new Vector2((sz.X - busW) * 0.5f, sz.Y - 10.0f * fsScale), busTxt, fsSub, colBusHdr, outSub);
 			}
 
 			// Barra de escala 50m abajo-izquierda con respaldo de contraste
 			float barM = 50.0f;
 			float barPx = barM * scalePx;
-			float bx = 18.0f;
-			float by = sz.Y - 12.0f;
+			float bx = 18.0f * Mathf.Clamp(fsScale, 0.5f, 1.0f);
+			float by = sz.Y - 12.0f * fsScale;
 			_bigMapCanvas.DrawLine(new Vector2(bx - 1.0f, by), new Vector2(bx + barPx + 1.0f, by), ColOutlineSentinel, 4.2f);
 			_bigMapCanvas.DrawLine(new Vector2(bx, by - 6.0f), new Vector2(bx, by + 3.0f), ColOutlineSentinel, 4.0f);
 			_bigMapCanvas.DrawLine(new Vector2(bx + barPx, by - 6.0f), new Vector2(bx + barPx, by + 3.0f), ColOutlineSentinel, 4.0f);
 			_bigMapCanvas.DrawLine(new Vector2(bx, by), new Vector2(bx + barPx, by), ColWhiteNeon, 2.0f);
 			_bigMapCanvas.DrawLine(new Vector2(bx, by - 5.0f), new Vector2(bx, by + 2.0f), ColWhiteNeon, 1.8f);
 			_bigMapCanvas.DrawLine(new Vector2(bx + barPx, by - 5.0f), new Vector2(bx + barPx, by + 2.0f), ColWhiteNeon, 1.8f);
-			DibujarTextoContraste(_bigMapCanvas, font, new Vector2(bx, by - 9.0f), $"{barM:F0}m", fsFoot, ColWhiteNeon, 3);
+			DibujarTextoContraste(_bigMapCanvas, font, new Vector2(bx, by - 9.0f * fsScale), $"{barM:F0}m", fsFoot, ColWhiteNeon, outSub);
 
 			// Coordenadas abajo-derecha
 			float msnm = _mundo.AltitudBaseMsnm + pPos.Y;
 			string coordTxt = $"X:{(int)pPos.X}  Z:{(int)pPos.Z}  ALT:{msnm:F0}m";
 			float coordW = font.GetStringSize(coordTxt, HorizontalAlignment.Left, -1, fsFoot).X;
-			DibujarTextoContraste(_bigMapCanvas, font, new Vector2(sz.X - 18.0f - coordW, sz.Y - 10.0f), coordTxt, fsFoot, ColWhiteNeon, 3);
+			DibujarTextoContraste(_bigMapCanvas, font, new Vector2(sz.X - sidePad - coordW, sz.Y - 10.0f * fsScale), coordTxt, fsFoot, ColWhiteNeon, outSub);
 		}
 	}
 
 	private int DibujarContenidoMapa(Control canvas, Rect2 bounds, Vector2 center, Vector3 pPos, float pYaw, float scalePx, bool esGrande)
 	{
 		Font font = esGrande ? ThemeDB.FallbackFont : null;
-		int fsLbl = _esMovil ? Mathf.RoundToInt(12 * Mathf.Clamp(GetViewportRect().Size.Y / 720.0f, 1.15f, 1.65f)) : 12;
+		int fsLbl = _esMovil
+			? Mathf.RoundToInt(12 * Mathf.Clamp(GetViewportRect().Size.Y / 720.0f, 1.15f, 1.65f))
+			: Mathf.Max(7, Mathf.RoundToInt(12 * GestorGraficosMaracay.FactorEscalaUiPc));
 		float rotAngle = -pYaw;
 		float rotC = Mathf.Cos(rotAngle);
 		float rotS = Mathf.Sin(rotAngle);

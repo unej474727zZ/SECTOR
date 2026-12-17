@@ -177,11 +177,15 @@ public partial class SelectorTransmisionUi : Control
 		if (vp.X < 100.0f || vp.Y < 100.0f) return;
 		Position = Vector2.Zero;
 		Size = vp;
+		float esc = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
 		Vector2 minSz = _panel.GetCombinedMinimumSize();
 		_panel.Size = minSz;
-		float px = Mathf.Clamp((vp.X - minSz.X) * 0.5f, 12.0f, Mathf.Max(12.0f, vp.X - minSz.X - 12.0f));
+		_panel.PivotOffset = Vector2.Zero;
+		_panel.Scale = Vector2.One * esc;
+		Vector2 visSz = minSz * esc;
+		float px = Mathf.Clamp((vp.X - visSz.X) * 0.5f, 12.0f * esc, Mathf.Max(12.0f * esc, vp.X - visSz.X - 12.0f * esc));
 		// Zona superior-central limpia (debajo del borde superior, arriba del visor VR/avatar, nunca cortada en esquina!)
-		float py = Mathf.Clamp(vp.Y * (_esMovil ? 0.14f : 0.12f), 16.0f, Mathf.Max(16.0f, vp.Y - minSz.Y - 24.0f));
+		float py = Mathf.Clamp(vp.Y * (_esMovil ? 0.14f : 0.12f), 16.0f * esc, Mathf.Max(16.0f * esc, vp.Y - visSz.Y - 24.0f * esc));
 		_panel.Position = new Vector2(px, py);
 	}
 

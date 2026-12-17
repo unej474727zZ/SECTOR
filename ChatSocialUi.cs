@@ -115,6 +115,12 @@ public partial class ChatSocialUi : CanvasLayer
 		if (!string.IsNullOrEmpty(salaDestino)) _salaActiva = salaDestino;
 		EstaAbierto = true;
 		_panelChat.Visible = true;
+		if (!_esMovil && _panelChat != null)
+		{
+			Vector2 sz = _panelChat.Size.X > 10.0f ? _panelChat.Size : new Vector2(720.0f, 570.0f);
+			_panelChat.PivotOffset = sz * 0.5f;
+			_panelChat.Scale = Vector2.One * GestorGraficosMaracay.FactorEscalaUiPc;
+		}
 		_miniFeed.Visible = false;
 		ChatSocialManager.Instancia?.EstablecerEstadoUi(true, _salaActiva);
 
@@ -193,6 +199,13 @@ public partial class ChatSocialUi : CanvasLayer
 			_badgeVoz.Visible = mostrarVoz;
 			if (mostrarVoz)
 			{
+				if (!_esMovil)
+				{
+					float esc = GestorGraficosMaracay.FactorEscalaUiPc;
+					_badgeVoz.PivotOffset = new Vector2(_badgeVoz.Size.X > 10.0f ? _badgeVoz.Size.X * 0.5f : 150.0f, 0.0f);
+					_badgeVoz.Scale = Vector2.One * esc;
+					_badgeVoz.OffsetTop = 62.0f * esc;
+				}
 				_lblBadgeVoz.Text = vm.GrabandoNotaVoz
 					? $"🔴 GRABANDO NOTA DE VOZ ({vm.DuracionNotaSeg:F1}s)"
 					: (vm.CanalGlobal ? "📡 AL AIRE · RADIO GLOBAL" : "🎙 AL AIRE · PROXIMIDAD 3D");
@@ -271,6 +284,14 @@ public partial class ChatSocialUi : CanvasLayer
 		if (cuerpo.Length > 72) cuerpo = cuerpo.Substring(0, 72) + "...";
 
 		var p = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+		float escPc = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
+		if (!_esMovil && _miniFeed != null)
+		{
+			_miniFeed.OffsetLeft = 16.0f * escPc;
+			_miniFeed.OffsetRight = 420.0f * escPc;
+			_miniFeed.OffsetBottom = -24.0f * escPc;
+			_miniFeed.AddThemeConstantOverride("separation", Mathf.Max(2, Mathf.RoundToInt(4.0f * escPc)));
+		}
 		p.AddThemeStyleboxOverride("panel", new StyleBoxFlat
 		{
 			BgColor = m.RoomId.StartsWith("priv_")
@@ -281,16 +302,16 @@ public partial class ChatSocialUi : CanvasLayer
 				: new Color(0.24f, 0.84f, 1.0f, 0.55f),
 			BorderWidthLeft = 2,
 			CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6,
-			ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 4, ContentMarginBottom = 4
+			ContentMarginLeft = 8.0f * escPc, ContentMarginRight = 8.0f * escPc, ContentMarginTop = 4.0f * escPc, ContentMarginBottom = 4.0f * escPc
 		});
 		var lbl = new Label
 		{
 			Text = $"{prefSala} {m.SenderName}: {cuerpo}",
 			AutowrapMode = TextServer.AutowrapMode.WordSmart,
-			CustomMinimumSize = new Vector2(260, 0),
+			CustomMinimumSize = new Vector2(_esMovil ? 260.0f : 260.0f * escPc, 0.0f),
 			MouseFilter = Control.MouseFilterEnum.Ignore
 		};
-		lbl.AddThemeFontSizeOverride("font_size", _esMovil ? 15 : 14);
+		lbl.AddThemeFontSizeOverride("font_size", _esMovil ? 15 : Mathf.Max(7, Mathf.RoundToInt(14.0f * escPc)));
 		lbl.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.0f));
 		p.AddChild(lbl);
 		_miniFeed.AddChild(p);

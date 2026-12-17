@@ -116,9 +116,12 @@ public partial class MarcadoresHud : Control
 		Vector2 tamPant = GetViewportRect().Size;
 		if (tamPant.X < 10.0f || tamPant.Y < 10.0f) return;
 
-		float escala = Mathf.Clamp(tamPant.Y / 720.0f, 1.0f, 1.65f);
-		int fsLugar = Mathf.RoundToInt(18.0f * escala);
-		int fsCalle = Mathf.RoundToInt(15.0f * escala);
+		float escala = _esMovil
+			? Mathf.Clamp(tamPant.Y / 720.0f, 1.0f, 1.65f)
+			: GestorGraficosMaracay.FactorEscalaUiPc;
+		float sPad = Mathf.Clamp(escala, 0.45f, 1.0f);
+		int fsLugar = Mathf.Max(10, Mathf.RoundToInt(18.0f * escala));
+		int fsCalle = Mathf.Max(9, Mathf.RoundToInt(15.0f * escala));
 
 		Vector3 camPos = camActiva.GlobalPosition;
 		Vector3 camFwd = -camActiva.GlobalTransform.Basis.Z;
@@ -136,7 +139,9 @@ public partial class MarcadoresHud : Control
 				Vector3 posE = en.GlobalPosition + Vector3.Up * 2.15f;
 				if (camActiva.IsPositionBehind(posE)) continue;
 				Vector2 sp = camActiva.UnprojectPosition(posE);
-				if (sp.X < 20 || sp.X > tamPant.X - 20 || sp.Y < 45 || sp.Y > tamPant.Y - 45) continue;
+				float mX = 20.0f * sPad;
+				float mY = 45.0f * sPad;
+				if (sp.X < mX || sp.X > tamPant.X - mX || sp.Y < mY || sp.Y > tamPant.Y - mY) continue;
 
 				float distE = camPos.DistanceTo(en.GlobalPosition);
 				float sueloE = _mundo.ObtenerAlturaSuelo(en.GlobalPosition.X, en.GlobalPosition.Z);
@@ -157,9 +162,9 @@ public partial class MarcadoresHud : Control
 					sp + new Vector2(-r, 0),
 					sp + new Vector2(0, -r)
 				};
-				DrawPolyline(rombo, colEco, 2.0f);
+				DrawPolyline(rombo, colEco, Mathf.Max(1.1f, 2.0f * sPad));
 				string rol = en.EsSniper ? "SNIPER" : (en.EsPesado ? "PESADO" : "HOSTIL");
-				DibujarEtiquetaLimpia(font, sp + new Vector2(0, -r - 12.0f), $"◈ {rol} · {nivel} · {distE:F0}m", fsSonar, colEco, new Color(0.02f, 0.08f, 0.14f, 0.42f * fade), ocupados);
+				DibujarEtiquetaLimpia(font, sp + new Vector2(0, -r - 12.0f * sPad), $"◈ {rol} · {nivel} · {distE:F0}m", fsSonar, colEco, new Color(0.02f, 0.08f, 0.14f, 0.42f * fade), ocupados, sPad);
 			}
 		}
 
@@ -175,10 +180,11 @@ public partial class MarcadoresHud : Control
 					Vector3 posT = t.GlobalPosition + Vector3.Up * 3.4f;
 					if (camActiva.IsPositionBehind(posT)) continue;
 					Vector2 sp = camActiva.UnprojectPosition(posT);
-					if (sp.X < 25 || sp.X > tamPant.X - 25 || sp.Y < 50 || sp.Y > tamPant.Y - 50) continue;
+					float mXT = 25.0f * sPad, mYT = 50.0f * sPad;
+					if (sp.X < mXT || sp.X > tamPant.X - mXT || sp.Y < mYT || sp.Y > tamPant.Y - mYT) continue;
 					float distT = camPos.DistanceTo(t.GlobalPosition);
 					Color colT = new Color(1.0f, 0.24f, 0.20f, 0.96f);
-					DibujarEtiquetaLimpia(font, sp, $"◈ T-90M BLINDADO (SONAR) · {distT:F0}m", Mathf.RoundToInt(15.0f * escala), colT, new Color(0.14f, 0.02f, 0.02f, 0.46f), ocupados);
+					DibujarEtiquetaLimpia(font, sp, $"◈ T-90M BLINDADO (SONAR) · {distT:F0}m", Mathf.Max(9, Mathf.RoundToInt(15.0f * escala)), colT, new Color(0.14f, 0.02f, 0.02f, 0.46f), ocupados, sPad);
 				}
 			}
 		}
@@ -195,7 +201,8 @@ public partial class MarcadoresHud : Control
 				Vector3 posP = poi.Posicion + Vector3.Up * (poi.Tipo == SistemaTacticoMaracay.TipoPoi.AntenaSuperRadar ? 6.2f : 3.2f);
 				if (camActiva.IsPositionBehind(posP)) continue;
 				Vector2 sp = camActiva.UnprojectPosition(posP);
-				if (sp.X < 25 || sp.X > tamPant.X - 25 || sp.Y < 55 || sp.Y > tamPant.Y - 55) continue;
+				float mXP = 25.0f * sPad, mYP = 55.0f * sPad;
+				if (sp.X < mXP || sp.X > tamPant.X - mXP || sp.Y < mYP || sp.Y > tamPant.Y - mYP) continue;
 
 				Color colP = poi.Tipo switch
 				{
@@ -212,7 +219,7 @@ public partial class MarcadoresHud : Control
 					_ => "✦ "
 				};
 				string extra = poi.ProgresoCaptura > 0.02f ? $" [{poi.ProgresoCaptura * 100.0f:F0}%]" : "";
-				DibujarEtiquetaLimpia(font, sp, $"{pref}{poi.NombreCorto}{extra} ({distP:F0} m)", fsPoi, colP, new Color(0.03f, 0.06f, 0.12f, 0.34f), ocupados);
+				DibujarEtiquetaLimpia(font, sp, $"{pref}{poi.NombreCorto}{extra} ({distP:F0} m)", Mathf.Max(9, fsPoi), colP, new Color(0.03f, 0.06f, 0.12f, 0.34f), ocupados, sPad);
 			}
 		}
 
@@ -266,7 +273,8 @@ public partial class MarcadoresHud : Control
 				if (camActiva.IsPositionBehind(posMundo)) continue;
 
 				Vector2 sp = camActiva.UnprojectPosition(posMundo);
-				if (sp.X < 25 || sp.X > tamPant.X - 25 || sp.Y < 60 || sp.Y > tamPant.Y - 65) continue;
+				float mXL = 25.0f * sPad, mYLTop = 60.0f * sPad, mYLBot = 65.0f * sPad;
+				if (sp.X < mXL || sp.X > tamPant.X - mXL || sp.Y < mYLTop || sp.Y > tamPant.Y - mYLBot) continue;
 
 				string prefijo = lm.Tipo == "home" ? "★ " : (lm.Tipo == "primary" ? "◆ " : "● ");
 				Color col = lm.Tipo == "home"
@@ -274,7 +282,7 @@ public partial class MarcadoresHud : Control
 					: (lm.Tipo == "primary" ? new Color(0.52f, 0.94f, 1.0f, 0.92f) : new Color(1.0f, 0.90f, 0.45f, 0.92f));
 
 				string texto = $"{prefijo}{lm.Nombre} ({item.dist:F0} m)";
-				DibujarEtiquetaLimpia(font, sp, texto, fsLugar, col, new Color(0.03f, 0.05f, 0.09f, 0.24f), ocupados);
+				DibujarEtiquetaLimpia(font, sp, texto, fsLugar, col, new Color(0.03f, 0.05f, 0.09f, 0.24f), ocupados, sPad);
 			}
 		}
 
@@ -293,7 +301,8 @@ public partial class MarcadoresHud : Control
 				if (!EstaFrenteYVisible(t.GetInstanceId(), camPos, camFwd, t.GlobalPosition + Vector3.Up * 1.4f, maxDistT, minDot: 0.78f, toleranciaEdificioPropio: 7.5f, space)) continue;
 
 				Vector2 sp = camActiva.UnprojectPosition(posT);
-				if (sp.X < 25 || sp.X > tamPant.X - 25 || sp.Y < 60 || sp.Y > tamPant.Y - 65) continue;
+				float mXTq = 25.0f * sPad, mYTqTop = 60.0f * sPad, mYTqBot = 65.0f * sPad;
+				if (sp.X < mXTq || sp.X > tamPant.X - mXTq || sp.Y < mYTqTop || sp.Y > tamPant.Y - mYTqBot) continue;
 
 				string txtT = t.EsHostil
 					? $"▼ T-90M HOSTIL [{t.ObtenerResumenEstado()}] ({distT:F0} m)"
@@ -301,7 +310,7 @@ public partial class MarcadoresHud : Control
 				Color colT = t.EsHostil
 					? new Color(1.0f, 0.28f, 0.22f, 0.98f)
 					: new Color(1.0f, 0.86f, 0.26f, 0.96f);
-				DibujarEtiquetaLimpia(font, sp, txtT, fsLugar, colT, new Color(0.08f, 0.03f, 0.02f, 0.34f), ocupados);
+				DibujarEtiquetaLimpia(font, sp, txtT, fsLugar, colT, new Color(0.08f, 0.03f, 0.02f, 0.34f), ocupados, sPad);
 			}
 		}
 
@@ -319,7 +328,8 @@ public partial class MarcadoresHud : Control
 				if (!EstaFrenteYVisible(m.GetInstanceId(), camPos, camFwd, m.GlobalPosition + Vector3.Up * 0.9f, 22.0f, minDot: 0.78f, toleranciaEdificioPropio: 5.5f, space)) continue;
 
 				Vector2 sp = camActiva.UnprojectPosition(posM);
-				if (sp.X < 25 || sp.X > tamPant.X - 25 || sp.Y < 60 || sp.Y > tamPant.Y - 65) continue;
+				float mXMt = 25.0f * sPad, mYMtTop = 60.0f * sPad, mYMtBot = 65.0f * sPad;
+				if (sp.X < mXMt || sp.X > tamPant.X - mXMt || sp.Y < mYMtTop || sp.Y > tamPant.Y - mYMtBot) continue;
 
 				int hpPct = Mathf.RoundToInt(m.SaludPorcentaje * 100.0f);
 				string hpStr = hpPct < 100 ? $" [{hpPct}% HP]" : "";
@@ -332,7 +342,7 @@ public partial class MarcadoresHud : Control
 				Color colMoto = m.DemasiadoCalienteParaSubir
 					? new Color(1.0f, 0.36f, 0.14f, 0.98f)
 					: (m.EstaSobrecalentada ? new Color(1.0f, 0.72f, 0.24f, 0.96f) : new Color(0.32f, 0.94f, 1.0f, 0.96f));
-				DibujarEtiquetaLimpia(font, sp, txtM, fsLugar, colMoto, new Color(0.02f, 0.08f, 0.12f, 0.34f), ocupados);
+				DibujarEtiquetaLimpia(font, sp, txtM, fsLugar, colMoto, new Color(0.02f, 0.08f, 0.12f, 0.34f), ocupados, sPad);
 			}
 		}
 
@@ -353,7 +363,8 @@ public partial class MarcadoresHud : Control
 				if (!EstaFrenteYVisible(rKey, camPos, camFwd, posCalle, 26.0f, minDot: 0.76f, toleranciaEdificioPropio: 5.0f, space)) continue;
 
 				Vector2 sp = camActiva.UnprojectPosition(posCalle);
-				if (sp.X < 40 || sp.X > tamPant.X - 40 || sp.Y < 80 || sp.Y > tamPant.Y - 75) continue;
+				float mXCal = 40.0f * sPad, mYCalTop = 80.0f * sPad, mYCalBot = 75.0f * sPad;
+				if (sp.X < mXCal || sp.X > tamPant.X - mXCal || sp.Y < mYCalTop || sp.Y > tamPant.Y - mYCalBot) continue;
 
 				candidatos.Add((distSq, r, sp));
 			}
@@ -370,7 +381,7 @@ public partial class MarcadoresHud : Control
 				Color col = c.rotulo.EsAvenida
 					? new Color(1.0f, 0.94f, 0.44f, 0.92f)
 					: new Color(0.97f, 0.99f, 1.0f, 0.90f);
-				DibujarEtiquetaLimpia(font, c.sp, c.rotulo.Nombre.ToUpperInvariant(), fsCalle, col, new Color(0.04f, 0.07f, 0.14f, 0.22f), ocupados);
+				DibujarEtiquetaLimpia(font, c.sp, c.rotulo.Nombre.ToUpperInvariant(), fsCalle, col, new Color(0.04f, 0.07f, 0.14f, 0.22f), ocupados, sPad);
 				dibujados++;
 			}
 		}
@@ -383,11 +394,12 @@ public partial class MarcadoresHud : Control
 		int fontSize,
 		Color colorTexto,
 		Color colorFondo,
-		List<Rect2> ocupados)
+		List<Rect2> ocupados,
+		float sPad = 1.0f)
 	{
 		Vector2 tamTxt = font.GetStringSize(texto, HorizontalAlignment.Left, -1, fontSize);
-		float padX = 10.0f;
-		float padY = 5.0f;
+		float padX = 10.0f * sPad;
+		float padY = 5.0f * sPad;
 		float w = tamTxt.X + padX * 2.0f;
 		float h = tamTxt.Y + padY * 2.0f;
 
@@ -401,7 +413,7 @@ public partial class MarcadoresHud : Control
 			{
 				if (rect.Intersects(r))
 				{
-					rect.Position = new Vector2(rect.Position.X, r.Position.Y - h - 4.0f);
+					rect.Position = new Vector2(rect.Position.X, r.Position.Y - h - 4.0f * sPad);
 					choca = true;
 					break;
 				}
@@ -415,7 +427,8 @@ public partial class MarcadoresHud : Control
 
 		// Sombra nítida para máxima legibilidad sobre cielo o edificios
 		Vector2 posTxt = new Vector2(rect.Position.X + padX, rect.Position.Y + padY + tamTxt.Y * 0.78f);
-		DrawString(font, posTxt + new Vector2(1.5f, 1.5f), texto, HorizontalAlignment.Left, -1, fontSize, new Color(0.0f, 0.0f, 0.0f, 0.68f));
+		float sh = Mathf.Max(0.9f, 1.5f * sPad);
+		DrawString(font, posTxt + new Vector2(sh, sh), texto, HorizontalAlignment.Left, -1, fontSize, new Color(0.0f, 0.0f, 0.0f, 0.68f));
 		DrawString(font, posTxt, texto, HorizontalAlignment.Left, -1, fontSize, colorTexto);
 	}
 }

@@ -81,6 +81,25 @@ public partial class MiraBalisticaAvanzada : Control
 	private Label _lblL3;
 	private Label _lblL4;
 	private Vector2 _anclaTexto2D = Vector2.Zero;
+	private float _ultimaEscalaPc = -1.0f;
+
+	private void AplicarEscalaPc(float esc)
+	{
+		if (_esMovil || _contenedorTexto == null) return;
+		if (Mathf.Abs(esc - _ultimaEscalaPc) <= 0.005f) return;
+		_ultimaEscalaPc = esc;
+
+		int outSz = esc < 0.64f ? 2 : (esc < 0.86f ? 3 : 4);
+		_contenedorTexto.AddThemeConstantOverride("separation", Math.Max(1, Mathf.RoundToInt(2.0f * esc)));
+		_lblL1?.AddThemeFontSizeOverride("font_size", Math.Max(10, Mathf.RoundToInt(22.0f * esc)));
+		_lblL2?.AddThemeFontSizeOverride("font_size", Math.Max(9, Mathf.RoundToInt(19.0f * esc)));
+		_lblL3?.AddThemeFontSizeOverride("font_size", Math.Max(10, Mathf.RoundToInt(20.0f * esc)));
+		_lblL4?.AddThemeFontSizeOverride("font_size", Math.Max(9, Mathf.RoundToInt(19.0f * esc)));
+		_lblL1?.AddThemeConstantOverride("outline_size", outSz);
+		_lblL2?.AddThemeConstantOverride("outline_size", outSz);
+		_lblL3?.AddThemeConstantOverride("outline_size", outSz);
+		_lblL4?.AddThemeConstantOverride("outline_size", outSz);
+	}
 
 	public void Configurar(Jugador jugador, Mundo mundo, GestorCombate combate, GestorDestruccion gestor, bool esMovil)
 	{
@@ -285,6 +304,9 @@ public partial class MiraBalisticaAvanzada : Control
 			return;
 		}
 
+		float esc = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
+		AplicarEscalaPc(esc);
+
 		Vector2 centroPantalla = vp * 0.5f;
 		if (_impactoEnPantalla && !_impactoDetras)
 		{
@@ -295,8 +317,8 @@ public partial class MiraBalisticaAvanzada : Control
 			Vector2 dirFuera = _impactoDetras ? Vector2.Down : (_posImpacto2D - centroPantalla);
 			if (dirFuera.LengthSquared() < 1.0f) dirFuera = Vector2.Down;
 			dirFuera = dirFuera.Normalized();
-			float mX = _esMovil ? 150.0f : 64.0f;
-			float mY = _esMovil ? 130.0f : 72.0f;
+			float mX = _esMovil ? 150.0f : 64.0f * esc;
+			float mY = _esMovil ? 130.0f : 72.0f * esc;
 			_anclaTexto2D = new Vector2(
 				Mathf.Clamp(centroPantalla.X + dirFuera.X * (vp.X * 0.42f), mX, vp.X - mX),
 				Mathf.Clamp(centroPantalla.Y + dirFuera.Y * (vp.Y * 0.42f), mY, vp.Y - mY)
@@ -337,19 +359,20 @@ public partial class MiraBalisticaAvanzada : Control
 		_lblL4.AddThemeColorOverride("font_color", colBlanco);
 
 		Vector2 tam = _contenedorTexto.GetCombinedMinimumSize();
-		float boxW = Mathf.Max(220.0f, tam.X);
-		float boxH = Mathf.Max(88.0f, tam.Y);
+		float boxW = Mathf.Max(220.0f * esc, tam.X);
+		float boxH = Mathf.Max(88.0f * esc, tam.Y);
 
 		bool ponerAIzquierda = _anclaTexto2D.X > vp.X * 0.54f;
-		float ox = ponerAIzquierda ? (_anclaTexto2D.X - boxW - 24.0f) : (_anclaTexto2D.X + 24.0f);
+		float sepX = 24.0f * esc;
+		float ox = ponerAIzquierda ? (_anclaTexto2D.X - boxW - sepX) : (_anclaTexto2D.X + sepX);
 		float oy = _anclaTexto2D.Y - boxH * 0.44f;
 
-		float minX = _esMovil ? 150.0f : 18.0f;
-		float maxX = vp.X - boxW - (_esMovil ? 150.0f : 18.0f);
-		float minY = _esMovil ? 116.0f : 120.0f;
-		float maxY = vp.Y - boxH - (_esMovil ? 142.0f : 70.0f);
-		if (maxX < minX) { minX = 12.0f; maxX = Mathf.Max(12.0f, vp.X - boxW - 12.0f); }
-		if (maxY < minY) { minY = 64.0f; maxY = Mathf.Max(64.0f, vp.Y - boxH - 20.0f); }
+		float minX = _esMovil ? 150.0f : 18.0f * esc;
+		float maxX = vp.X - boxW - (_esMovil ? 150.0f : 18.0f * esc);
+		float minY = _esMovil ? 116.0f : 120.0f * esc;
+		float maxY = vp.Y - boxH - (_esMovil ? 142.0f : 70.0f * esc);
+		if (maxX < minX) { minX = 12.0f * esc; maxX = Mathf.Max(12.0f * esc, vp.X - boxW - 12.0f * esc); }
+		if (maxY < minY) { minY = 64.0f * esc; maxY = Mathf.Max(64.0f * esc, vp.Y - boxH - 20.0f * esc); }
 
 		_contenedorTexto.Position = new Vector2(Mathf.Clamp(ox, minX, maxX), Mathf.Clamp(oy, minY, maxY));
 		_contenedorTexto.Visible = true;
@@ -968,6 +991,7 @@ public partial class MiraBalisticaAvanzada : Control
 		Vector2 vp = GetViewportRect().Size;
 		if (vp.X < 80.0f || vp.Y < 80.0f) return;
 
+		float esc = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
 		Vector2 centroPantalla = vp * 0.5f;
 		Color col = ObtenerColorTactico();
 		Color sombra = new Color(0.0f, 0.0f, 0.0f, 0.78f);
@@ -979,21 +1003,23 @@ public partial class MiraBalisticaAvanzada : Control
 			float distCentro = centroPantalla.DistanceTo(p);
 
 			// Línea guía punteada desde la mira central hacia el punto real de caída cuando hay desvío/caída
-			if (distCentro > 12.0f)
+			if (distCentro > 12.0f * esc)
 			{
 				Vector2 dirLine = (p - centroPantalla) / distCentro;
-				float paso = 9.0f;
-				for (float d = 11.0f; d < distCentro - 13.0f; d += paso)
+				float paso = 9.0f * esc;
+				float seg = 4.5f * esc;
+				float fin = distCentro - 13.0f * esc;
+				for (float d = 11.0f * esc; d < fin; d += paso)
 				{
 					Vector2 s0 = centroPantalla + dirLine * d;
-					Vector2 s1 = centroPantalla + dirLine * Mathf.Min(d + 4.5f, distCentro - 13.0f);
-					DrawLine(s0 + Vector2.One, s1 + Vector2.One, sombra, 2.0f);
-					DrawLine(s0, s1, new Color(col.R, col.G, col.B, 0.65f), 1.4f);
+					Vector2 s1 = centroPantalla + dirLine * Mathf.Min(d + seg, fin);
+					DrawLine(s0 + Vector2.One, s1 + Vector2.One, sombra, Mathf.Max(1.3f, 2.0f * esc));
+					DrawLine(s0, s1, new Color(col.R, col.G, col.B, 0.65f), Mathf.Max(1.0f, 1.4f * esc));
 				}
 			}
 
 			// Rombo táctico balístico + mira interior en el punto REAL de impacto
-			float r = _esMovil ? 13.0f : 10.5f;
+			float r = _esMovil ? 13.0f : 10.5f * esc;
 			Vector2[] rombo =
 			{
 				p + new Vector2(0, -r),
@@ -1006,17 +1032,18 @@ public partial class MiraBalisticaAvanzada : Control
 			{
 				rombo[0] + Vector2.One, rombo[1] + Vector2.One, rombo[2] + Vector2.One, rombo[3] + Vector2.One, rombo[4] + Vector2.One
 			};
-			DrawPolyline(romboSombra, sombra, _esMovil ? 3.2f : 2.6f);
-			DrawPolyline(rombo, col, _esMovil ? 2.2f : 1.8f);
+			DrawPolyline(romboSombra, sombra, _esMovil ? 3.2f : Mathf.Max(1.5f, 2.6f * esc));
+			DrawPolyline(rombo, col, _esMovil ? 2.2f : Mathf.Max(1.1f, 1.8f * esc));
 
 			// 4 marcas exteriores de precisión y punto central exacto
-			float tickA = r + 3.0f;
-			float tickB = r + (_esMovil ? 8.5f : 6.5f);
-			DrawLine(p + new Vector2(-tickA, 0), p + new Vector2(-tickB, 0), col, 1.8f);
-			DrawLine(p + new Vector2(tickA, 0), p + new Vector2(tickB, 0), col, 1.8f);
-			DrawLine(p + new Vector2(0, -tickA), p + new Vector2(0, -tickB), col, 1.8f);
-			DrawLine(p + new Vector2(0, tickA), p + new Vector2(0, tickB), col, 1.8f);
-			DrawCircle(p, _esMovil ? 2.8f : 2.3f, col);
+			float tickA = r + 3.0f * esc;
+			float tickB = r + (_esMovil ? 8.5f : 6.5f * esc);
+			float gTick = Mathf.Max(1.1f, 1.8f * esc);
+			DrawLine(p + new Vector2(-tickA, 0), p + new Vector2(-tickB, 0), col, gTick);
+			DrawLine(p + new Vector2(tickA, 0), p + new Vector2(tickB, 0), col, gTick);
+			DrawLine(p + new Vector2(0, -tickA), p + new Vector2(0, -tickB), col, gTick);
+			DrawLine(p + new Vector2(0, tickA), p + new Vector2(0, tickB), col, gTick);
+			DrawCircle(p, _esMovil ? 2.8f : Mathf.Max(1.3f, 2.3f * esc), col);
 		}
 		else
 		{
@@ -1028,8 +1055,8 @@ public partial class MiraBalisticaAvanzada : Control
 			if (dirFuera.LengthSquared() < 1.0f) dirFuera = Vector2.Down;
 			dirFuera = dirFuera.Normalized();
 
-			float margenX = _esMovil ? 150.0f : 64.0f;
-			float margenY = _esMovil ? 130.0f : 72.0f;
+			float margenX = _esMovil ? 150.0f : 64.0f * esc;
+			float margenY = _esMovil ? 130.0f : 72.0f * esc;
 			Vector2 borde = new Vector2(
 				Mathf.Clamp(centroPantalla.X + dirFuera.X * (vp.X * 0.42f), margenX, vp.X - margenX),
 				Mathf.Clamp(centroPantalla.Y + dirFuera.Y * (vp.Y * 0.42f), margenY, vp.Y - margenY)
@@ -1037,16 +1064,17 @@ public partial class MiraBalisticaAvanzada : Control
 
 			// Flecha direccional de advertencia
 			Vector2 perp = new Vector2(-dirFuera.Y, dirFuera.X);
-			Vector2 punta = borde + dirFuera * 12.0f;
-			Vector2 izq = borde - dirFuera * 6.0f + perp * 9.0f;
-			Vector2 der = borde - dirFuera * 6.0f - perp * 9.0f;
+			Vector2 punta = borde + dirFuera * (12.0f * esc);
+			Vector2 izq = borde - dirFuera * (6.0f * esc) + perp * (9.0f * esc);
+			Vector2 der = borde - dirFuera * (6.0f * esc) - perp * (9.0f * esc);
 			DrawColoredPolygon(new[] { punta + Vector2.One, izq + Vector2.One, der + Vector2.One }, sombra);
 			DrawColoredPolygon(new[] { punta, izq, der }, col);
 
 			string aviso = dirFuera.Y > 0.35f ? "▼ IMPACTO ABAJO (ELEVA MIRA)" : "▲ IMPACTO FUERA DE ZOOM";
-			int fsAviso = _esMovil ? 22 : 20;
-			DrawStringOutline(_fuente, borde + new Vector2(-155, -18), aviso, HorizontalAlignment.Left, -1, fsAviso, 4, sombra);
-			DrawString(_fuente, borde + new Vector2(-155, -18), aviso, HorizontalAlignment.Left, -1, fsAviso, col);
+			int fsAviso = _esMovil ? 22 : Mathf.Max(10, Mathf.RoundToInt(20.0f * esc));
+			Vector2 offAviso = new Vector2(-155.0f * esc, -18.0f * esc);
+			DrawStringOutline(_fuente, borde + offAviso, aviso, HorizontalAlignment.Left, -1, fsAviso, Math.Max(2, Mathf.RoundToInt(4.0f * esc)), sombra);
+			DrawString(_fuente, borde + offAviso, aviso, HorizontalAlignment.Left, -1, fsAviso, col);
 		}
 	}
 }

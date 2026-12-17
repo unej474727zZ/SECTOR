@@ -1,6 +1,6 @@
 {
-  "bin_version": 127,
-  "bin_version_name": "1.126",
-  "pck_version": 126,
-  "changelog": "Fix escala/zoom y nitidez en PC GPU integrada (restaurado Expand+factor igual que Android, eliminada distorsion 960x500 y HUD balistico gigante)."
+  "bin_version": 128,
+  "bin_version_name": "1.127",
+  "pck_version": 127,
+  "changelog": "Fix definitivo FPS PC Intel HD 4600 (960x500 real 26-30+ FPS) con escalado 1:1 en Mira Balistica, Marcadores, Reticula, Minimapa y Menus (Android intacto)."
 }

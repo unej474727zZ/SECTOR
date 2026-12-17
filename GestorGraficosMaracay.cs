@@ -12,6 +12,7 @@ public sealed class GestorGraficosMaracay
 {
 	private const string RutaConfig = "user://graficos.cfg";
 	private static bool? _esGpuIntegradaCache;
+	public static float FactorEscalaUiPc { get; private set; } = 1.0f;
 
 	/// <summary>
 	/// Detecta de forma segura (y cacheada) si la GPU activa es móvil o integrada (ej. Intel HD 4600 / UHD / Mali / Adreno)
@@ -173,7 +174,7 @@ public sealed class GestorGraficosMaracay
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
 				vp.MeshLodThreshold = (EsMovil || !EsGpuDedicada) ? 2.6f : 1.0f;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.45f : (EsGpuDedicada ? 0.95f : 0.62f));
+				AplicarEscalaResolucion(vp, EsMovil ? 0.45f : (EsGpuDedicada ? 0.95f : 0.62f), maxCortoIntegrada: 500);
 			}
 			AplicarEfectosForwardPlus(env, ssao: false, ssil: false, sdfgi: false, glow: false, volFog: false, radSize: Sky.RadianceSizeEnum.Size64);
 		}
@@ -199,7 +200,7 @@ public sealed class GestorGraficosMaracay
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
 				vp.MeshLodThreshold = (EsMovil || !EsGpuDedicada) ? 2.0f : 1.0f;
-				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 1.0f : 0.84f));
+				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 1.0f : 0.74f), maxCortoIntegrada: 580);
 			}
 			AplicarEfectosForwardPlus(env,
 				ssao: EsForwardPlus,
@@ -285,18 +286,22 @@ public sealed class GestorGraficosMaracay
 	}
 
 	private float _ultimoFactorEscala = 1.0f;
+	private int _ultimoMaxCortoIntegrada = 0;
 	private bool _resizeHookConectado = false;
 	private Vector2I _ultimaVentanaFisica = Vector2I.Zero;
 
-	private void AplicarEscalaResolucion(Viewport vp, float factor)
+	private void AplicarEscalaResolucion(Viewport vp, float factor, int maxCortoIntegrada = 0)
 	{
 		if (vp == null) return;
 		_ultimoFactorEscala = factor;
-		vp.Scaling3DScale = factor;
+		_ultimoMaxCortoIntegrada = maxCortoIntegrada;
+		vp.Scaling3DScale = EsForwardPlus ? factor : 1.0f;
+		FactorEscalaUiPc = 1.0f;
 
-		// En Godot 4 gl_compatibility (GLES3/ANGLE), tanto en Android como en PC (GPU integrada) usamos
-		// ContentScaleMode=Viewport + Expand + ContentScaleFactor=f para jamás distorsionar el aspecto ni
-		// agrandar 2x el HUD, la mira balística, menús ni pixelar la imagen en PC.
+		// En Godot 4 gl_compatibility (GLES3/ANGLE):
+		// - Android: ContentScaleMode=Viewport + Expand + ContentScaleFactor=f (conserva coordenadas HUD móvil intactas).
+		// - PC GPU integrada: ContentScaleMode=Viewport + Expand + ContentScaleFactor=1.0f -> framebuffer real reducido w x h
+		//   (ej. 960x500 en 1920x1000 para 26-30+ FPS), con relación de aspecto 1:1 y FactorEscalaUiPc escalando toda la UI PC.
 		if ((EsMovil || !EsGpuDedicada) && !EsForwardPlus && vp is Window win)
 		{
 			if (!_resizeHookConectado)
@@ -307,7 +312,7 @@ public sealed class GestorGraficosMaracay
 					Vector2I cur = DisplayServer.WindowGetSize();
 					if (cur != _ultimaVentanaFisica && cur.X > 320 && cur.Y > 240)
 					{
-						AplicarEscalaResolucion(win, _ultimoFactorEscala);
+						AplicarEscalaResolucion(win, _ultimoFactorEscala, _ultimoMaxCortoIntegrada);
 					}
 				};
 			}
@@ -315,11 +320,15 @@ public sealed class GestorGraficosMaracay
 			_ultimaVentanaFisica = phys;
 			if (phys.X > 320 && phys.Y > 240)
 			{
-				float minScale = EsMovil ? 0.45f : 0.58f;
+				float minScale = EsMovil ? 0.45f : 0.42f;
 				float f = Mathf.Clamp(factor, minScale, 1.0f);
-				// Piso mínimo en el eje corto para mantener texto y miras siempre nítidos
-				int minCorto = EsMovil ? 460 : 480;
 				int ejeCorto = Math.Min(phys.X, phys.Y);
+				if (!EsMovil && maxCortoIntegrada > 0 && ejeCorto * f > maxCortoIntegrada)
+				{
+					f = Mathf.Clamp(maxCortoIntegrada / (float)ejeCorto, minScale, f);
+				}
+				// Piso mínimo en el eje corto para mantener texto y miras siempre nítidos
+				int minCorto = 460;
 				if (ejeCorto * f < minCorto && ejeCorto > minCorto) f = minCorto / (float)ejeCorto;
 
 				if (f < 0.99f)
@@ -330,13 +339,24 @@ public sealed class GestorGraficosMaracay
 					win.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand;
 					win.ContentScaleStretch = Window.ContentScaleStretchEnum.Fractional;
 					win.ContentScaleSize = new Vector2I(w, h);
-					win.ContentScaleFactor = f;
-					TelemetriaLive.Info("GFX", $"Framebuffer {(EsMovil ? "móvil" : "GPU integrada")} escalado a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
+					if (EsMovil)
+					{
+						win.ContentScaleFactor = f;
+						FactorEscalaUiPc = 1.0f;
+						TelemetriaLive.Info("GFX", $"Framebuffer móvil escalado a {w}x{h} (factor={f:F2}, físico={phys.X}x{phys.Y})");
+					}
+					else
+					{
+						win.ContentScaleFactor = 1.0f;
+						FactorEscalaUiPc = Mathf.Clamp((float)h / phys.Y, 0.42f, 1.0f);
+						TelemetriaLive.Info("GFX", $"Framebuffer GPU integrada escalado REAL a {w}x{h} (factor={f:F2}, uiEsc={FactorEscalaUiPc:F2}, físico={phys.X}x{phys.Y})");
+					}
 				}
 				else
 				{
 					win.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
 					win.ContentScaleFactor = 1.0f;
+					FactorEscalaUiPc = 1.0f;
 				}
 			}
 		}

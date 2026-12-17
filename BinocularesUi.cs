@@ -115,6 +115,14 @@ public partial class BinocularesUi : CanvasLayer
 		if (activo)
 		{
 			FovBinocular = 10.0f;
+			if (!_esMovil && _barraBotones != null)
+			{
+				float esc = GestorGraficosMaracay.FactorEscalaUiPc;
+				_barraBotones.PivotOffset = new Vector2(_barraBotones.Size.X > 1.0f ? _barraBotones.Size.X : 442.0f, 0.0f);
+				_barraBotones.Scale = Vector2.One * esc;
+				_barraBotones.OffsetRight = -18.0f * esc;
+				_barraBotones.OffsetTop = 16.0f * esc;
+			}
 		}
 		_lienzo?.QueueRedraw();
 	}
@@ -155,10 +163,12 @@ public partial class BinocularesUi : CanvasLayer
 		_lienzo.DrawArc(cDer, rLente, -Mathf.Pi + angInter, Mathf.Pi - angInter, 48, cian, 2.2f);
 
 		Vector2 mid = vp * 0.5f;
-		_lienzo.DrawLine(mid + new Vector2(-38, 0), mid + new Vector2(-10, 0), cian, 1.4f);
-		_lienzo.DrawLine(mid + new Vector2(10, 0), mid + new Vector2(38, 0), cian, 1.4f);
-		_lienzo.DrawLine(mid + new Vector2(0, -32), mid + new Vector2(0, -10), cian, 1.4f);
-		_lienzo.DrawLine(mid + new Vector2(0, 10), mid + new Vector2(0, 32), cian, 1.4f);
+		float uiSc = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 1.0f, 1.65f) : Mathf.Clamp(vp.Y / 720.0f, 0.45f, 1.65f);
+		float cGros = Mathf.Max(1.0f, 1.4f * Mathf.Clamp(uiSc, 0.5f, 1.0f));
+		_lienzo.DrawLine(mid + new Vector2(-38.0f * uiSc, 0), mid + new Vector2(-10.0f * uiSc, 0), cian, cGros);
+		_lienzo.DrawLine(mid + new Vector2(10.0f * uiSc, 0), mid + new Vector2(38.0f * uiSc, 0), cian, cGros);
+		_lienzo.DrawLine(mid + new Vector2(0, -32.0f * uiSc), mid + new Vector2(0, -10.0f * uiSc), cian, cGros);
+		_lienzo.DrawLine(mid + new Vector2(0, 10.0f * uiSc), mid + new Vector2(0, 32.0f * uiSc), cian, cGros);
 
 		// Zoom actual y dirección de cámara
 		float aumento = 75.0f / Mathf.Max(1.5f, FovBinocular);
@@ -172,7 +182,7 @@ public partial class BinocularesUi : CanvasLayer
 			if (camAz < 0.0f) camAz += 360.0f;
 		}
 
-		float uiSc = Mathf.Clamp(vp.Y / 720.0f, 1.0f, 1.65f);
+		int fsMinAdj = _esMovil ? 13 : Mathf.Max(7, Mathf.RoundToInt(13.0f * uiSc));
 		int AjustarFuente(string txt, int fsBase, float maxAncho)
 		{
 			if (font == null) return fsBase;
@@ -180,18 +190,19 @@ public partial class BinocularesUi : CanvasLayer
 			Vector2 sz = font.GetStringSize(txt, HorizontalAlignment.Left, -1, fsOut);
 			if (sz.X > maxAncho && sz.X > 1.0f)
 			{
-				fsOut = Mathf.Max(13, Mathf.FloorToInt(fsOut * (maxAncho / sz.X)));
+				fsOut = Mathf.Max(fsMinAdj, Mathf.FloorToInt(fsOut * (maxAncho / sz.X)));
 			}
 			return fsOut;
 		}
 
 		if (font != null)
 		{
+			float padSc = _esMovil ? 1.0f : Mathf.Clamp(uiSc, 0.45f, 1.2f);
 			string hdr = $"BINOCULARES ÓPTICOS  ·  ZOOM {aumento:F0}x  ·  AZ {camAz:F0}°  ·  ELEV {camEl:F0}°";
 			int fs = AjustarFuente(hdr, Mathf.RoundToInt(22.0f * uiSc), vp.X * 0.62f);
 			Vector2 szH = font.GetStringSize(hdr, HorizontalAlignment.Left, -1, fs);
 			float yHdr = 34.0f * uiSc;
-			_lienzo.DrawRect(new Rect2((vp.X - szH.X) * 0.5f - 14, yHdr - fs - 4, szH.X + 28, fs + 12), new Color(0.01f, 0.03f, 0.07f, 0.82f), true);
+			_lienzo.DrawRect(new Rect2((vp.X - szH.X) * 0.5f - 14.0f * padSc, yHdr - fs - 4.0f * padSc, szH.X + 28.0f * padSc, fs + 12.0f * padSc), new Color(0.01f, 0.03f, 0.07f, 0.82f), true);
 			_lienzo.DrawString(font, new Vector2((vp.X - szH.X) * 0.5f, yHdr), hdr, HorizontalAlignment.Left, -1, fs, new Color(0.42f, 0.96f, 1.0f));
 
 			// Guía clara de planetas y Luna visibles en tiempo real sobre Maracay ahora mismo
@@ -200,8 +211,8 @@ public partial class BinocularesUi : CanvasLayer
 				string vis = _cielo.ResumenVisiblesAhora;
 				int fsV = AjustarFuente(vis, Mathf.RoundToInt(17.5f * uiSc), vp.X * 0.88f);
 				Vector2 szV = font.GetStringSize(vis, HorizontalAlignment.Left, -1, fsV);
-				float yVis = yHdr + (fsV + 14.0f);
-				_lienzo.DrawRect(new Rect2((vp.X - szV.X) * 0.5f - 12, yVis - fsV - 3, szV.X + 24, fsV + 10), new Color(0.01f, 0.03f, 0.07f, 0.78f), true);
+				float yVis = yHdr + (fsV + 14.0f * padSc);
+				_lienzo.DrawRect(new Rect2((vp.X - szV.X) * 0.5f - 12.0f * padSc, yVis - fsV - 3.0f * padSc, szV.X + 24.0f * padSc, fsV + 10.0f * padSc), new Color(0.01f, 0.03f, 0.07f, 0.78f), true);
 				_lienzo.DrawString(font, new Vector2((vp.X - szV.X) * 0.5f, yVis), vis, HorizontalAlignment.Left, -1, fsV, new Color(0.92f, 0.97f, 1.0f, 0.96f));
 			}
 		}
@@ -221,12 +232,13 @@ public partial class BinocularesUi : CanvasLayer
 					_lienzo.DrawArc(scrA, rBox, 0.0f, Mathf.Tau, 24, astro.ColorUi, 2.2f);
 					if (font != null)
 					{
+						float padScA = _esMovil ? 1.0f : Mathf.Clamp(uiSc, 0.45f, 1.2f);
 						string icono = astro.Tipo == "Planeta" ? "[PLANETA]" : (astro.Tipo == "Luna" ? "[LUNA]" : (astro.Tipo == "Estrella" ? "★" : "[CIELO PROFUNDO]"));
 						string tagA = $"{icono} {astro.Nombre.ToUpperInvariant()} ({astro.Constelacion}) · Mag {astro.Magnitud:+0.0;-0.0} · {astro.DetalleExtra}";
 						int fsA = AjustarFuente(tagA, Mathf.RoundToInt(20.0f * uiSc), vp.X - 40.0f);
 						Vector2 szA = font.GetStringSize(tagA, HorizontalAlignment.Left, -1, fsA);
 						float yAstro = vp.Y - (58.0f * uiSc);
-						_lienzo.DrawRect(new Rect2((vp.X - szA.X) * 0.5f - 14, yAstro - fsA - 4, szA.X + 28, fsA + 12), new Color(0.02f, 0.04f, 0.09f, 0.88f), true);
+						_lienzo.DrawRect(new Rect2((vp.X - szA.X) * 0.5f - 14.0f * padScA, yAstro - fsA - 4.0f * padScA, szA.X + 28.0f * padScA, fsA + 12.0f * padScA), new Color(0.02f, 0.04f, 0.09f, 0.88f), true);
 						_lienzo.DrawString(font, new Vector2((vp.X - szA.X) * 0.5f, yAstro), tagA, HorizontalAlignment.Left, -1, fsA, astro.ColorUi);
 					}
 				}
@@ -295,10 +307,11 @@ public partial class BinocularesUi : CanvasLayer
 
 		if (font != null)
 		{
+			float padScB = _esMovil ? 1.0f : Mathf.Clamp(uiSc, 0.45f, 1.2f);
 			int fsB = AjustarFuente(estadoIss, Mathf.RoundToInt(18.0f * uiSc), vp.X - 36.0f);
 			Vector2 szB = font.GetStringSize(estadoIss, HorizontalAlignment.Left, -1, fsB);
 			float yInfo = vp.Y - (20.0f * uiSc);
-			_lienzo.DrawRect(new Rect2((vp.X - szB.X) * 0.5f - 14, yInfo - fsB - 4, szB.X + 28, fsB + 12), new Color(0.02f, 0.04f, 0.08f, 0.88f), true);
+			_lienzo.DrawRect(new Rect2((vp.X - szB.X) * 0.5f - 14.0f * padScB, yInfo - fsB - 4.0f * padScB, szB.X + 28.0f * padScB, fsB + 12.0f * padScB), new Color(0.02f, 0.04f, 0.08f, 0.88f), true);
 			_lienzo.DrawString(font, new Vector2((vp.X - szB.X) * 0.5f, yInfo), estadoIss, HorizontalAlignment.Left, -1, fsB, colEstado);
 		}
 	}

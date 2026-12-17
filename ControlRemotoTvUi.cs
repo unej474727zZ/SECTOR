@@ -55,6 +55,12 @@ public partial class ControlRemotoTvUi : CanvasLayer
 		if (_jugador != null && (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox)) return;
 		EstaAbierto = true;
 		_panel.Visible = true;
+		if (!_esMovil && _panel != null)
+		{
+			Vector2 minSz = _panel.GetCombinedMinimumSize();
+			_panel.PivotOffset = minSz * 0.5f;
+			_panel.Scale = Vector2.One * GestorGraficosMaracay.FactorEscalaUiPc;
+		}
 		TvStreamingManager.Instancia?.RefrescarEstadoCasa70();
 		RefrescarEstado();
 		if (!_esMovil)

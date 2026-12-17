@@ -82,9 +82,13 @@ public partial class ReticulaTactica : Control
 		};
 		Color sombra = new Color(0.0f, 0.0f, 0.0f, 0.65f);
 
-		float gap = (_tipo == TipoObjetivoMira.Hostil ? 5.0f : 6.5f) + _dispersion * 9.0f;
-		float largo = _tipo == TipoObjetivoMira.Hostil ? 9.5f : 8.0f;
-		float grosor = 2.0f;
+		bool esMovil = OS.GetName().Equals("Android", System.StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		float s = esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
+
+		float gap = ((_tipo == TipoObjetivoMira.Hostil ? 5.0f : 6.5f) + _dispersion * 9.0f) * s;
+		float largo = (_tipo == TipoObjetivoMira.Hostil ? 9.5f : 8.0f) * s;
+		float grosor = Mathf.Max(1.2f, 2.0f * s);
+		float gSec = Mathf.Max(1.0f, 1.8f * s);
 
 		// 4 brazos de la mira con sombra fina para contraste total en cielo o sombra
 		Vector2[] dirs = { Vector2.Left, Vector2.Right, Vector2.Up, Vector2.Down };
@@ -97,26 +101,27 @@ public partial class ReticulaTactica : Control
 		}
 
 		// Punto central
-		DrawCircle(c, 1.7f, col);
+		DrawCircle(c, Mathf.Max(1.0f, 1.7f * s), col);
 
 		// Indicador geométrico inteligente según tipo de objetivo
 		if (_tipo == TipoObjetivoMira.Hostil)
 		{
 			// Corchetes tácticos [ ] cerrando sobre el blanco
-			float bx = gap + largo + 5.5f;
-			float by = 8.0f;
-			DrawLine(c + new Vector2(-bx, -by), c + new Vector2(-bx, by), col, 1.8f);
-			DrawLine(c + new Vector2(-bx, -by), c + new Vector2(-bx + 4, -by), col, 1.8f);
-			DrawLine(c + new Vector2(-bx, by), c + new Vector2(-bx + 4, by), col, 1.8f);
+			float bx = gap + largo + 5.5f * s;
+			float by = 8.0f * s;
+			float tip = 4.0f * s;
+			DrawLine(c + new Vector2(-bx, -by), c + new Vector2(-bx, by), col, gSec);
+			DrawLine(c + new Vector2(-bx, -by), c + new Vector2(-bx + tip, -by), col, gSec);
+			DrawLine(c + new Vector2(-bx, by), c + new Vector2(-bx + tip, by), col, gSec);
 
-			DrawLine(c + new Vector2(bx, -by), c + new Vector2(bx, by), col, 1.8f);
-			DrawLine(c + new Vector2(bx, -by), c + new Vector2(bx - 4, -by), col, 1.8f);
-			DrawLine(c + new Vector2(bx, by), c + new Vector2(bx - 4, by), col, 1.8f);
+			DrawLine(c + new Vector2(bx, -by), c + new Vector2(bx, by), col, gSec);
+			DrawLine(c + new Vector2(bx, -by), c + new Vector2(bx - tip, -by), col, gSec);
+			DrawLine(c + new Vector2(bx, by), c + new Vector2(bx - tip, by), col, gSec);
 		}
 		else if (_tipo == TipoObjetivoMira.Explosivo)
 		{
 			// Rombo naranja de advertencia explosiva
-			float r = gap + 7.5f;
+			float r = gap + 7.5f * s;
 			Vector2[] pts =
 			{
 				c + new Vector2(0, -r),
@@ -125,24 +130,25 @@ public partial class ReticulaTactica : Control
 				c + new Vector2(-r, 0),
 				c + new Vector2(0, -r)
 			};
-			DrawPolyline(pts, col, 1.7f);
+			DrawPolyline(pts, col, Mathf.Max(1.0f, 1.7f * s));
 		}
 		else if (_tipo == TipoObjetivoMira.Interactuable)
 		{
 			// Anillo cian sutil de interacción lista
-			DrawArc(c, gap + 5.0f, 0, Mathf.Tau, 24, new Color(col.R, col.G, col.B, 0.72f), 1.6f);
+			DrawArc(c, gap + 5.0f * s, 0, Mathf.Tau, 24, new Color(col.R, col.G, col.B, 0.72f), Mathf.Max(1.0f, 1.6f * s));
 		}
 
 		// Hitmarker en X al impactar o abatir objetivo
 		if (_hitmarkerTimer > 0.0f)
 		{
 			Color colHit = _hitmarkerCritico ? new Color(1.0f, 0.20f, 0.14f, 0.98f) : new Color(1.0f, 0.92f, 0.30f, 0.95f);
-			float d1 = 4.5f;
-			float d2 = _hitmarkerCritico ? 14.0f : 11.0f;
-			DrawLine(c + new Vector2(-d1, -d1), c + new Vector2(-d2, -d2), colHit, 2.4f);
-			DrawLine(c + new Vector2(d1, -d1), c + new Vector2(d2, -d2), colHit, 2.4f);
-			DrawLine(c + new Vector2(-d1, d1), c + new Vector2(-d2, d2), colHit, 2.4f);
-			DrawLine(c + new Vector2(d1, d1), c + new Vector2(d2, d2), colHit, 2.4f);
+			float d1 = 4.5f * s;
+			float d2 = (_hitmarkerCritico ? 14.0f : 11.0f) * s;
+			float gHit = Mathf.Max(1.4f, 2.4f * s);
+			DrawLine(c + new Vector2(-d1, -d1), c + new Vector2(-d2, -d2), colHit, gHit);
+			DrawLine(c + new Vector2(d1, -d1), c + new Vector2(d2, -d2), colHit, gHit);
+			DrawLine(c + new Vector2(-d1, d1), c + new Vector2(-d2, d2), colHit, gHit);
+			DrawLine(c + new Vector2(d1, d1), c + new Vector2(d2, d2), colHit, gHit);
 		}
 	}
 }

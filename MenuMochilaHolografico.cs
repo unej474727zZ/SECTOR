@@ -216,7 +216,7 @@ public partial class MenuMochilaHolografico : Control
 			// En PC mantener proporción equilibrada y limpia (~50% de pantalla, sin tapar el HUD superior ni inferior)
 			float maxW = vp.X * 0.52f;
 			float maxH = vp.Y * 0.50f;
-			_panelScale = Mathf.Clamp(Mathf.Min(maxW / PanelBaseSize.X, maxH / PanelBaseSize.Y), 0.72f, 1.05f);
+			_panelScale = Mathf.Clamp(Mathf.Min(maxW / PanelBaseSize.X, maxH / PanelBaseSize.Y), 0.36f, 1.05f);
 		}
 		_panel.Scale = new Vector2(_panelScale, _panelScale);
 		Vector2 scaled = PanelBaseSize * _panelScale;

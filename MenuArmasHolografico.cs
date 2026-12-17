@@ -101,6 +101,7 @@ public partial class MenuArmasHolografico : Control
 	private float _carouselSlide = 0.0f;
 	private double _redrawAccum = 0.0;
 	private Vector2 _lastVpSize = Vector2.Zero;
+	private float _lastPcScale = -1.0f;
 	private float _panelScale = 1.0f;
 	private int _lastEquippedIdx = -1;
 
@@ -397,21 +398,23 @@ public partial class MenuArmasHolografico : Control
 	{
 		Vector2 vp = GetViewportRect().Size;
 		if (vp.X <= 0.0f || vp.Y <= 0.0f) vp = new Vector2(1280.0f, 720.0f);
-		if (vp == _lastVpSize) return;
+		float escPc = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
+		if (vp == _lastVpSize && Mathf.Abs(escPc - _lastPcScale) < 0.005f) return;
 		_lastVpSize = vp;
+		_lastPcScale = escPc;
 		Position = Vector2.Zero;
 		Size = vp;
 
-		// En PC aprovechar gran parte de la pantalla para que todas las 16 armas y siluetas se reconozcan al instante; en móvil conservar proporción táctil
-		float uiScale = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 1.0f, 2.25f) : 1.0f;
+		// En PC aprovechar gran parte de la pantalla manteniendo proporción 1:1 incluso en framebuffer escalado (960x500); en móvil conservar proporción táctil
+		float uiScale = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 1.0f, 2.25f) : escPc;
 		float availW = _esMovil
 			? Mathf.Max(360.0f, vp.X - 360.0f * uiScale)
-			: Mathf.Max(520.0f, vp.X - 88.0f);
+			: Mathf.Max(300.0f, vp.X - 88.0f * escPc);
 		float availH = _esMovil
 			? Mathf.Max(260.0f, vp.Y - 140.0f * uiScale)
-			: Mathf.Max(360.0f, vp.Y - 118.0f);
-		float maxScale = _esMovil ? (1.18f * uiScale) : 1.72f;
-		_panelScale = Mathf.Clamp(Mathf.Min(availW / PanelBaseSize.X, availH / PanelBaseSize.Y), _esMovil ? 0.72f : 1.08f, maxScale);
+			: Mathf.Max(220.0f, vp.Y - 118.0f * escPc);
+		float maxScale = _esMovil ? (1.18f * uiScale) : Mathf.Max(0.45f, 1.72f * escPc);
+		_panelScale = Mathf.Clamp(Mathf.Min(availW / PanelBaseSize.X, availH / PanelBaseSize.Y), _esMovil ? 0.72f : 0.42f, maxScale);
 
 		if (_menuPanel != null)
 		{
@@ -430,18 +433,18 @@ public partial class MenuArmasHolografico : Control
 	{
 		if (_menuPanel == null) return;
 		Vector2 vp = _lastVpSize.X > 0.0f ? _lastVpSize : new Vector2(1280.0f, 720.0f);
-		float uiScale = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 1.0f, 2.25f) : 1.0f;
+		float uiScale = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 1.0f, 2.25f) : GestorGraficosMaracay.FactorEscalaUiPc;
 		Vector2 visualSz = PanelBaseSize * _panelScale;
 		float centroCorredorX = (vp.X - visualSz.X) * 0.5f;
 		float baseY = _esMovil
 			? (vp.Y - visualSz.Y) * 0.5f + 28.0f * uiScale
-			: (vp.Y - visualSz.Y) * 0.5f + 8.0f;
+			: (vp.Y - visualSz.Y) * 0.5f + 8.0f * uiScale;
 		float topMin = _esMovil
 			? 114.0f * uiScale
-			: 64.0f;
+			: 64.0f * uiScale;
 		float maxY = Mathf.Max(topMin, vp.Y - visualSz.Y - 18.0f * uiScale);
 		Vector2 basePos = new Vector2(centroCorredorX, Mathf.Clamp(baseY, topMin, maxY));
-		_menuPanel.Position = basePos + (_esMovil ? _swayOffset : (_swayOffset * 0.25f));
+		_menuPanel.Position = basePos + (_esMovil ? _swayOffset : (_swayOffset * 0.25f * uiScale));
 	}
 
 	public override void _Process(double delta)

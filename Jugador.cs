@@ -362,6 +362,7 @@ public partial class Jugador : CharacterBody3D
 	// Letrero táctico persistente de despliegue inicial (no se quita hasta pulsar tecla o tocar pantalla)
 	private CanvasLayer _capaCartelSpawn;
 	private PanelContainer _panelCartelSpawn;
+	private Label _lblCartelSpawnHeader;
 	private Label _lblCartelSpawnTitulo;
 	private Label _lblCartelSpawnUbicacion;
 	private Label _lblCartelSpawnDetalle;
@@ -1889,6 +1890,7 @@ public partial class Jugador : CharacterBody3D
 			lblHeader.AddThemeFontSizeOverride("font_size", _esMovil ? 15 : 14);
 			lblHeader.AddThemeColorOverride("font_color", new Color(0.96f, 0.76f, 0.22f));
 			vbox.AddChild(lblHeader);
+			_lblCartelSpawnHeader = lblHeader;
 
 			_lblCartelSpawnTitulo = new Label { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
 			_lblCartelSpawnTitulo.AddThemeFontSizeOverride("font_size", _esMovil ? 28 : 30);
@@ -1925,6 +1927,23 @@ public partial class Jugador : CharacterBody3D
 		_lblCartelSpawnTitulo.Text = tituloModo;
 		_lblCartelSpawnUbicacion.Text = $"📍 {ubicTxt}";
 		_lblCartelSpawnDetalle.Text = $"{subtituloModo}  |  {lat:F5}°N, {Math.Abs(lon):F5}°W";
+		if (!_esMovil && _panelCartelSpawn != null)
+		{
+			float esc = GestorGraficosMaracay.FactorEscalaUiPc;
+			_panelCartelSpawn.CustomMinimumSize = new Vector2(Mathf.Round(650.0f * esc), 0.0f);
+			if (_panelCartelSpawn.GetThemeStylebox("panel") is StyleBoxFlat sbSp)
+			{
+				sbSp.ContentMarginLeft = Mathf.Round(26.0f * esc);
+				sbSp.ContentMarginRight = Mathf.Round(26.0f * esc);
+				sbSp.ContentMarginTop = Mathf.Round(18.0f * esc);
+				sbSp.ContentMarginBottom = Mathf.Round(18.0f * esc);
+			}
+			_lblCartelSpawnHeader?.AddThemeFontSizeOverride("font_size", Mathf.Max(8, Mathf.RoundToInt(14.0f * esc)));
+			_lblCartelSpawnTitulo?.AddThemeFontSizeOverride("font_size", Mathf.Max(14, Mathf.RoundToInt(30.0f * esc)));
+			_lblCartelSpawnUbicacion?.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(19.0f * esc)));
+			_lblCartelSpawnDetalle?.AddThemeFontSizeOverride("font_size", Mathf.Max(8, Mathf.RoundToInt(14.0f * esc)));
+			_lblCartelSpawnPrompt?.AddThemeFontSizeOverride("font_size", Mathf.Max(8, Mathf.RoundToInt(15.0f * esc)));
+		}
 		_capaCartelSpawn.Visible = true;
 		_cartelSpawnActivo = true;
 		_cartelSpawnTiempo = 0.0f;
@@ -7163,11 +7182,141 @@ public partial class Jugador : CharacterBody3D
 	}
 
 	private ulong _ultimoHudMs = 0;
+	private float _ultimoAnchoHudPc = -1.0f;
+	private float _ultimaEscalaHudPc = -1.0f;
+
+	private void ActualizarEscalaHudPc()
+	{
+		if (_esMovil) return;
+		Vector2 vp = GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280.0f, 720.0f);
+		float esc = GestorGraficosMaracay.FactorEscalaUiPc;
+		if (Mathf.Abs(vp.X - _ultimoAnchoHudPc) < 4.0f && Mathf.Abs(esc - _ultimaEscalaHudPc) < 0.005f) return;
+		_ultimoAnchoHudPc = vp.X;
+		_ultimaEscalaHudPc = esc;
+
+		int outSz = esc < 0.64f ? 2 : (esc < 0.86f ? 3 : 4);
+		if (_contenedorEtiquetasPc != null)
+		{
+			_contenedorEtiquetasPc.Position = new Vector2(Mathf.Round(16.0f * esc), Mathf.Round(10.0f * esc));
+		}
+		if (_lblInfoPc != null)
+		{
+			_lblInfoPc.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(20.0f * esc)));
+			_lblInfoPc.AddThemeConstantOverride("outline_size", outSz);
+		}
+		if (_lblAtajosPc != null)
+		{
+			_lblAtajosPc.AddThemeFontSizeOverride("font_size", Mathf.Max(9, Mathf.RoundToInt(18.0f * esc)));
+			_lblAtajosPc.AddThemeConstantOverride("outline_size", outSz);
+		}
+		if (_lblFpsPc != null)
+		{
+			_lblFpsPc.AddThemeFontSizeOverride("font_size", Mathf.Max(11, Mathf.RoundToInt(22.0f * esc)));
+			_lblFpsPc.AddThemeConstantOverride("outline_size", outSz);
+			_lblFpsPc.OffsetTop = Mathf.Round(8.0f * esc);
+			_lblFpsPc.OffsetBottom = Mathf.Round(38.0f * esc);
+		}
+		if (_panelArma != null)
+		{
+			_panelArma.OffsetRight = -Mathf.Round(18.0f * esc);
+			_panelArma.OffsetBottom = -Mathf.Round(14.0f * esc);
+		}
+		if (_armaLabel != null)
+		{
+			_armaLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(22.0f * esc)));
+			_armaLabel.AddThemeConstantOverride("outline_size", outSz);
+		}
+		if (_objetivoLabel != null)
+		{
+			_objetivoLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(11, Mathf.RoundToInt(22.0f * esc)));
+			_objetivoLabel.AddThemeConstantOverride("outline_size", outSz);
+			_objetivoLabel.OffsetTop = Mathf.Round(26.0f * esc);
+			_objetivoLabel.OffsetBottom = Mathf.Round(74.0f * esc);
+		}
+		if (_zoomLabel != null)
+		{
+			_zoomLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(19.0f * esc)));
+			_zoomLabel.AddThemeConstantOverride("outline_size", outSz);
+			_zoomLabel.OffsetTop = -Mathf.Round(50.0f * esc);
+			_zoomLabel.OffsetBottom = -Mathf.Round(18.0f * esc);
+		}
+		if (_visorCambioArmaPc != null)
+		{
+			_visorCambioArmaPc.PivotOffset = new Vector2(476.0f, 174.0f);
+			_visorCambioArmaPc.Scale = Vector2.One * esc;
+			_visorCambioArmaPc.OffsetRight = -Mathf.Round(20.0f * esc);
+			_visorCambioArmaPc.OffsetLeft = _visorCambioArmaPc.OffsetRight - 476.0f;
+			_visorCambioArmaPc.OffsetBottom = -Mathf.Round(72.0f * esc);
+			_visorCambioArmaPc.OffsetTop = _visorCambioArmaPc.OffsetBottom - 174.0f;
+		}
+		if (_barraSaludContenedor != null)
+		{
+			float anchoB = Mathf.Round(280.0f * esc);
+			float altoB = Mathf.Max(6.0f, Mathf.Round(10.0f * esc));
+			_barraSaludContenedor.OffsetLeft = -anchoB * 0.5f;
+			_barraSaludContenedor.OffsetRight = anchoB * 0.5f;
+			_barraSaludContenedor.OffsetTop = Mathf.Round(60.0f * esc);
+			_barraSaludContenedor.OffsetBottom = _barraSaludContenedor.OffsetTop + altoB;
+			if (_barraEstaminaContenedor != null)
+			{
+				float altoE = Mathf.Max(4.0f, Mathf.Round(6.0f * esc));
+				_barraEstaminaContenedor.OffsetLeft = -anchoB * 0.5f;
+				_barraEstaminaContenedor.OffsetRight = anchoB * 0.5f;
+				_barraEstaminaContenedor.OffsetTop = _barraSaludContenedor.OffsetBottom + Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
+				_barraEstaminaContenedor.OffsetBottom = _barraEstaminaContenedor.OffsetTop + altoE;
+			}
+		}
+		if (_panelEstadoFisico != null && _lblEstadoFisico != null)
+		{
+			float topRef = _barraEstaminaContenedor != null ? _barraEstaminaContenedor.OffsetBottom : Mathf.Round(74.0f * esc);
+			_panelEstadoFisico.OffsetTop = topRef + Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
+			_lblEstadoFisico.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(19.0f * esc)));
+			_lblEstadoFisico.AddThemeConstantOverride("outline_size", Mathf.Max(2, outSz - 1));
+			if (_panelEstadoFisico.GetThemeStylebox("panel") is StyleBoxFlat sbEf)
+			{
+				sbEf.ContentMarginLeft = Mathf.Round(14.0f * esc);
+				sbEf.ContentMarginRight = Mathf.Round(14.0f * esc);
+				sbEf.ContentMarginTop = Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
+				sbEf.ContentMarginBottom = Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
+			}
+		}
+		if (_panelAlerta != null && _alertaLabel != null)
+		{
+			_panelAlerta.OffsetTop = Mathf.Round(76.0f * esc);
+			_alertaLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(13, Mathf.RoundToInt(26.0f * esc)));
+			_alertaLabel.AddThemeConstantOverride("outline_size", Mathf.Max(2, outSz - 1));
+			if (_panelAlerta.GetThemeStylebox("panel") is StyleBoxFlat sbAl)
+			{
+				sbAl.ContentMarginLeft = Mathf.Round(20.0f * esc);
+				sbAl.ContentMarginRight = Mathf.Round(20.0f * esc);
+				sbAl.ContentMarginTop = Mathf.Max(4.0f, Mathf.Round(8.0f * esc));
+				sbAl.ContentMarginBottom = Mathf.Max(4.0f, Mathf.Round(8.0f * esc));
+			}
+		}
+		if (_panelEnfermeria != null && _lblEnfermeria != null)
+		{
+			_panelEnfermeria.OffsetTop = Mathf.Round(74.0f * esc);
+			_lblEnfermeria.AddThemeFontSizeOverride("font_size", Mathf.Max(9, Mathf.RoundToInt(18.0f * esc)));
+			_lblEnfermeria.AddThemeConstantOverride("outline_size", Mathf.Max(2, outSz - 1));
+		}
+		if (_panelMuerte != null && _lblMuerte != null)
+		{
+			_lblMuerte.AddThemeFontSizeOverride("font_size", Mathf.Max(11, Mathf.RoundToInt(22.0f * esc)));
+			if (_panelMuerte.GetThemeStylebox("panel") is StyleBoxFlat sbMu)
+			{
+				sbMu.ContentMarginLeft = Mathf.Round(14.0f * esc);
+				sbMu.ContentMarginRight = Mathf.Round(14.0f * esc);
+				sbMu.ContentMarginTop = Mathf.Round(10.0f * esc);
+				sbMu.ContentMarginBottom = Mathf.Round(10.0f * esc);
+			}
+		}
+	}
 
 	private void ActualizarHud()
 	{
 		if (_mundo == null) return;
 		if (_esMovil && _hudLabel == null) return;
+		ActualizarEscalaHudPc();
 
 		// Limitar refresco del HUD + raycast de identificación (~7-12 Hz) para ahorrar HarfBuzz + Jolt CPU en móvil e integrada
 		ulong nowHudMs = Time.GetTicksMsec();
@@ -7241,12 +7390,15 @@ public partial class Jugador : CharacterBody3D
 				_lblInfoPc.Text = infoLineaUnica;
 				if (fHud != null)
 				{
-					float fpsW = fHud.GetStringSize(fpsTxt, HorizontalAlignment.Left, -1, 22).X;
-					float maxInfoW = Mathf.Max(260.0f, vpW * 0.5f - fpsW * 0.5f - 36.0f);
-					float w20 = fHud.GetStringSize(infoLineaUnica, HorizontalAlignment.Left, -1, 20).X;
-					int fsInfo = w20 > maxInfoW && w20 > 1.0f
-						? Mathf.Clamp(Mathf.FloorToInt(20.0f * (maxInfoW / w20)), 13, 20)
-						: 20;
+					float escHudPc = GestorGraficosMaracay.FactorEscalaUiPc;
+					int baseInfo = Mathf.Max(10, Mathf.RoundToInt(20.0f * escHudPc));
+					int baseFps = Mathf.Max(11, Mathf.RoundToInt(22.0f * escHudPc));
+					float fpsW = fHud.GetStringSize(fpsTxt, HorizontalAlignment.Left, -1, baseFps).X;
+					float maxInfoW = Mathf.Max(180.0f, vpW * 0.5f - fpsW * 0.5f - Mathf.Round(36.0f * escHudPc));
+					float wBase = fHud.GetStringSize(infoLineaUnica, HorizontalAlignment.Left, -1, baseInfo).X;
+					int fsInfo = wBase > maxInfoW && wBase > 1.0f
+						? Mathf.Clamp(Mathf.FloorToInt(baseInfo * (maxInfoW / wBase)), 8, baseInfo)
+						: baseInfo;
 					_lblInfoPc.AddThemeFontSizeOverride("font_size", fsInfo);
 				}
 			}
@@ -7420,16 +7572,18 @@ public partial class Jugador : CharacterBody3D
 				if (fArma != null)
 				{
 					float vpW = GetViewport()?.GetVisibleRect().Size.X ?? 1280.0f;
-					float maxW = Mathf.Max(420.0f, vpW - 36.0f);
+					float escHudPc = GestorGraficosMaracay.FactorEscalaUiPc;
+					int baseArma = Mathf.Max(11, Mathf.RoundToInt(22.0f * escHudPc));
+					float maxW = Mathf.Max(240.0f, vpW - Mathf.Round(36.0f * escHudPc));
 					float maxLineW = 0.0f;
 					foreach (string ln in _armaLabel.Text.Split('\n'))
 					{
-						float lw = fArma.GetStringSize(ln, HorizontalAlignment.Left, -1, 22).X;
+						float lw = fArma.GetStringSize(ln, HorizontalAlignment.Left, -1, baseArma).X;
 						if (lw > maxLineW) maxLineW = lw;
 					}
 					int fsArma = maxLineW > maxW && maxLineW > 1.0f
-						? Mathf.Clamp(Mathf.FloorToInt(22.0f * (maxW / maxLineW)), 14, 22)
-						: 22;
+						? Mathf.Clamp(Mathf.FloorToInt(baseArma * (maxW / maxLineW)), 9, baseArma)
+						: baseArma;
 					_armaLabel.AddThemeFontSizeOverride("font_size", fsArma);
 				}
 			}
@@ -7814,11 +7968,13 @@ public partial class Jugador : CharacterBody3D
 			if (fAtj != null)
 			{
 				float vpW = GetViewport()?.GetVisibleRect().Size.X ?? 1280.0f;
-				float maxAtjW = Mathf.Max(400.0f, vpW - 196.0f);
-				float w18 = fAtj.GetStringSize(txtAtajos, HorizontalAlignment.Left, -1, 18).X;
-				int fsAtj = w18 > maxAtjW && w18 > 1.0f
-					? Mathf.Clamp(Mathf.FloorToInt(18.0f * (maxAtjW / w18)), 13, 18)
-					: 18;
+				float escHudPc = GestorGraficosMaracay.FactorEscalaUiPc;
+				int baseAtj = Mathf.Max(9, Mathf.RoundToInt(18.0f * escHudPc));
+				float maxAtjW = Mathf.Max(220.0f, vpW - Mathf.Round(196.0f * escHudPc));
+				float wAtj = fAtj.GetStringSize(txtAtajos, HorizontalAlignment.Left, -1, baseAtj).X;
+				int fsAtj = wAtj > maxAtjW && wAtj > 1.0f
+					? Mathf.Clamp(Mathf.FloorToInt(baseAtj * (maxAtjW / wAtj)), 8, baseAtj)
+					: baseAtj;
 				_lblAtajosPc.AddThemeFontSizeOverride("font_size", fsAtj);
 			}
 		}
