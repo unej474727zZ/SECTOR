@@ -73,6 +73,7 @@ public partial class ModoGeneralSatelite : Node3D
 	private ColorRect _overlayHolo;
 	private ShaderMaterial _matHolo;
 	private Control _hudSat;
+	private HBoxContainer _barraComandos;
 	private Button _btnBajar;
 	private Button _btnAtaque;
 	private Button _btnSuministro;
@@ -133,6 +134,7 @@ public partial class ModoGeneralSatelite : Node3D
 
 		// Barra inferior de comandos tácticos + botón de regreso rápido a la calle
 		var barra = new HBoxContainer { Name = "BarraComandosSatelite", Alignment = BoxContainer.AlignmentMode.Center };
+		_barraComandos = barra;
 		barra.SetAnchorsPreset(Control.LayoutPreset.CenterBottom);
 		barra.GrowHorizontal = Control.GrowDirection.Both;
 		barra.GrowVertical = Control.GrowDirection.Begin;
@@ -231,6 +233,20 @@ public partial class ModoGeneralSatelite : Node3D
 		_camSatelite.GlobalTransform = _xfOrigen;
 		_camSatelite.Current = true;
 		_capaUi.Visible = true;
+		if (!_esMovil && _barraComandos != null)
+		{
+			float esc = GestorGraficosMaracay.FactorEscalaUiPc;
+			_barraComandos.OffsetBottom = -Mathf.Round(22.0f * esc);
+			_barraComandos.AddThemeConstantOverride("separation", Math.Max(4, Mathf.RoundToInt(12.0f * esc)));
+			Vector2 minBtn = new Vector2(Mathf.Round(185.0f * esc), Mathf.Round(42.0f * esc));
+			int fsBtn = Math.Max(8, Mathf.RoundToInt(14.0f * esc));
+			foreach (Button btn in new[] { _btnAtaque, _btnSuministro, _btnSonarSat, _btnBajar })
+			{
+				if (btn == null) continue;
+				btn.CustomMinimumSize = minBtn;
+				btn.AddThemeFontSizeOverride("font_size", fsBtn);
+			}
+		}
 		if (!_esMovil) Input.MouseMode = Input.MouseModeEnum.Visible;
 
 		_dedosSat.Clear();
@@ -631,20 +647,24 @@ public partial class ModoGeneralSatelite : Node3D
 		if (font == null) return;
 
 		Vector2 vp = GetViewport().GetVisibleRect().Size;
-		int fs = _esMovil ? 17 : 13;
+		float esc = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
+		int fs = _esMovil ? 17 : Math.Max(8, Mathf.RoundToInt(13.0f * esc));
+		int fsHdr = _esMovil ? 19 : Math.Max(9, Mathf.RoundToInt(15.0f * esc));
 
 		// Encabezado orbital superior
 		string hdr = $"SATÉLITE TÁCTICO · LA COROMOTO  |  ALT: {_alturaOrbital:F0} m  |  OBJETIVO: {(_tienePuntoApuntado ? _calleApuntada : "—")}";
-		Vector2 ts = font.GetStringSize(hdr, HorizontalAlignment.Left, -1, fs + 2);
-		Rect2 rHdr = new Rect2((vp.X - ts.X) * 0.5f - 16.0f, 14.0f, ts.X + 32.0f, ts.Y + 14.0f);
+		Vector2 ts = font.GetStringSize(hdr, HorizontalAlignment.Left, -1, fsHdr);
+		float padHdrX = 16.0f * esc;
+		float padHdrY = 14.0f * esc;
+		Rect2 rHdr = new Rect2((vp.X - ts.X) * 0.5f - padHdrX, 14.0f * esc, ts.X + padHdrX * 2.0f, ts.Y + padHdrY);
 		_hudSat.DrawRect(rHdr, new Color(0.02f, 0.10f, 0.20f, 0.72f), true);
-		_hudSat.DrawRect(rHdr, new Color(0.32f, 0.88f, 1.0f, 0.75f), false, 1.6f);
-		_hudSat.DrawString(font, new Vector2(rHdr.Position.X + 16.0f, rHdr.Position.Y + ts.Y + 3.0f), hdr, HorizontalAlignment.Left, -1, fs + 2, new Color(0.76f, 0.96f, 1.0f));
+		_hudSat.DrawRect(rHdr, new Color(0.32f, 0.88f, 1.0f, 0.75f), false, Mathf.Max(1.0f, 1.6f * esc));
+		_hudSat.DrawString(font, new Vector2(rHdr.Position.X + padHdrX, rHdr.Position.Y + ts.Y + 3.0f * esc), hdr, HorizontalAlignment.Left, -1, fsHdr, new Color(0.76f, 0.96f, 1.0f));
 
 		// Proyectar tu posición actual en la calle
 		if (_jugador != null)
 		{
-			DibujarMarcadorOrbital(font, _jugador.GlobalPosition + Vector3.Up * 2.0f, "★ TU POSICIÓN", new Color(0.28f, 1.0f, 0.56f), 7.5f, fs);
+			DibujarMarcadorOrbital(font, _jugador.GlobalPosition + Vector3.Up * 2.0f, "★ TU POSICIÓN", new Color(0.28f, 1.0f, 0.56f), 7.5f, fs, esc);
 		}
 
 		// Proyectar POIs interactivos
@@ -667,7 +687,7 @@ public partial class ModoGeneralSatelite : Node3D
 					_ => "✦ "
 				};
 				string est = p.Cooldown > 0.05f ? $" ({p.Cooldown:F0}s)" : "";
-				DibujarMarcadorOrbital(font, p.Posicion + Vector3.Up * 2.0f, $"{pref}{p.NombreCorto}{est}", col, 5.5f, fs - 1);
+				DibujarMarcadorOrbital(font, p.Posicion + Vector3.Up * 2.0f, $"{pref}{p.NombreCorto}{est}", col, 5.5f, Math.Max(7, fs - 1), esc);
 			}
 		}
 
@@ -681,7 +701,7 @@ public partial class ModoGeneralSatelite : Node3D
 					? new Color(1.0f, 0.34f, 0.90f)
 					: (e.Bando == 0 ? new Color(1.0f, 0.24f, 0.20f) : new Color(0.28f, 0.78f, 1.0f));
 				string lblE = e.EsSniper ? "▲ SNIPER (AZOTEA)" : (e.EsPesado ? "◆ PESADO" : "● HOSTIL");
-				DibujarMarcadorOrbital(font, e.GlobalPosition + Vector3.Up * 2.0f, lblE, colE, e.EsSniper ? 6.5f : 4.5f, fs - 1);
+				DibujarMarcadorOrbital(font, e.GlobalPosition + Vector3.Up * 2.0f, lblE, colE, e.EsSniper ? 6.5f : 4.5f, Math.Max(7, fs - 1), esc);
 			}
 		}
 
@@ -689,27 +709,33 @@ public partial class ModoGeneralSatelite : Node3D
 		if (_estado == EstadoSat.Activo && _tienePuntoApuntado && !_camSatelite.IsPositionBehind(_puntoApuntado))
 		{
 			Vector2 sp = _camSatelite.UnprojectPosition(_puntoApuntado);
-			float r = 22.0f + 3.0f * Mathf.Sin(_tiempoAnim * 6.0f);
+			float r = (22.0f + 3.0f * Mathf.Sin(_tiempoAnim * 6.0f)) * esc;
 			Color colAim = new Color(1.0f, 0.38f, 0.26f, 0.92f);
-			_hudSat.DrawArc(sp, r, 0, Mathf.Tau, 32, colAim, 2.0f);
-			_hudSat.DrawLine(sp + new Vector2(-r - 8, 0), sp + new Vector2(-6, 0), colAim, 1.8f);
-			_hudSat.DrawLine(sp + new Vector2(6, 0), sp + new Vector2(r + 8, 0), colAim, 1.8f);
-			_hudSat.DrawLine(sp + new Vector2(0, -r - 8), sp + new Vector2(0, -6), colAim, 1.8f);
-			_hudSat.DrawLine(sp + new Vector2(0, 6), sp + new Vector2(0, r + 8), colAim, 1.8f);
+			float gRet = Mathf.Max(1.1f, 1.8f * esc);
+			float arm = 8.0f * esc;
+			float gap = 6.0f * esc;
+			_hudSat.DrawArc(sp, r, 0, Mathf.Tau, 32, colAim, Mathf.Max(1.2f, 2.0f * esc));
+			_hudSat.DrawLine(sp + new Vector2(-r - arm, 0), sp + new Vector2(-gap, 0), colAim, gRet);
+			_hudSat.DrawLine(sp + new Vector2(gap, 0), sp + new Vector2(r + arm, 0), colAim, gRet);
+			_hudSat.DrawLine(sp + new Vector2(0, -r - arm), sp + new Vector2(0, -gap), colAim, gRet);
+			_hudSat.DrawLine(sp + new Vector2(0, gap), sp + new Vector2(0, r + arm), colAim, gRet);
 		}
 	}
 
-	private void DibujarMarcadorOrbital(Font font, Vector3 worldPos, string texto, Color col, float radio, int fontSize)
+	private void DibujarMarcadorOrbital(Font font, Vector3 worldPos, string texto, Color col, float radio, int fontSize, float esc = 1.0f)
 	{
 		if (_camSatelite.IsPositionBehind(worldPos)) return;
 		Vector2 sp = _camSatelite.UnprojectPosition(worldPos);
 		Vector2 vp = GetViewport().GetVisibleRect().Size;
-		if (sp.X < 20 || sp.X > vp.X - 20 || sp.Y < 45 || sp.Y > vp.Y - 85) return;
+		float mX = 20.0f * esc, mTop = 45.0f * esc, mBot = 85.0f * esc;
+		if (sp.X < mX || sp.X > vp.X - mX || sp.Y < mTop || sp.Y > vp.Y - mBot) return;
 
-		_hudSat.DrawCircle(sp, radio, col);
-		_hudSat.DrawArc(sp, radio + 3.0f, 0, Mathf.Tau, 18, new Color(col.R, col.G, col.B, 0.55f), 1.4f);
-		Vector2 posTxt = sp + new Vector2(radio + 7.0f, 4.0f);
-		_hudSat.DrawString(font, posTxt + new Vector2(1.2f, 1.2f), texto, HorizontalAlignment.Left, -1, fontSize, new Color(0, 0, 0, 0.85f));
+		float rEsc = radio * esc;
+		_hudSat.DrawCircle(sp, rEsc, col);
+		_hudSat.DrawArc(sp, rEsc + 3.0f * esc, 0, Mathf.Tau, 18, new Color(col.R, col.G, col.B, 0.55f), Mathf.Max(1.0f, 1.4f * esc));
+		Vector2 posTxt = sp + new Vector2(rEsc + 7.0f * esc, 4.0f * esc);
+		float sh = Mathf.Max(0.8f, 1.2f * esc);
+		_hudSat.DrawString(font, posTxt + new Vector2(sh, sh), texto, HorizontalAlignment.Left, -1, fontSize, new Color(0, 0, 0, 0.85f));
 		_hudSat.DrawString(font, posTxt, texto, HorizontalAlignment.Left, -1, fontSize, col);
 	}
 }

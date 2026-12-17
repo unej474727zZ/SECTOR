@@ -292,7 +292,9 @@ public partial class PanelMotoTactico : Control
 		Vector2 vp = GetViewportRect().Size;
 		if (vp.X < 120.0f || vp.Y < 120.0f) return;
 
-		float sc = Mathf.Clamp(vp.Y / 720.0f, 0.72f, 1.15f);
+		float escPc = _esMovil ? 1.0f : GestorGraficosMaracay.FactorEscalaUiPc;
+		float physY = _esMovil ? vp.Y : (vp.Y / Mathf.Max(0.42f, escPc));
+		float sc = Mathf.Clamp(physY / 720.0f, 0.72f, 1.15f) * escPc;
 		float cx = vp.X * 0.5f;
 		float cy = vp.Y * 0.43f;
 		Vector2 center = new Vector2(cx, cy);

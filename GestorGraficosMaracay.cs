@@ -362,6 +362,16 @@ public sealed class GestorGraficosMaracay
 		}
 	}
 
+	public static void RestaurarVentanaNativa(Viewport vp)
+	{
+		FactorEscalaUiPc = 1.0f;
+		if (vp is Window win)
+		{
+			win.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
+			win.ContentScaleFactor = 1.0f;
+		}
+	}
+
 	private void AplicarEfectosForwardPlus(
 		Godot.Environment env,
 		bool ssao,

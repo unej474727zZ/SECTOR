@@ -259,7 +259,8 @@ public partial class MiniMapaRadar : Control
 		_lastVpSize = vp;
 		_lastPcScale = pcSc;
 
-		float s = _esMovil ? Mathf.Clamp(vp.Y / 720.0f, 0.72f, 1.55f) : pcSc;
+		float physY = _esMovil ? vp.Y : (vp.Y / Mathf.Max(0.42f, pcSc));
+		float s = Mathf.Clamp(physY / 720.0f, 0.72f, 1.55f) * pcSc;
 		float side = Mathf.Round(152.0f * s);
 		float pad = Mathf.Round(14.0f * s);
 		_minimapSize = new Vector2(side, side);

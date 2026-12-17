@@ -57,6 +57,7 @@ public partial class LobbyAvatar : Control
 	public override void _Ready()
 	{
 		Input.MouseMode = Input.MouseModeEnum.Visible;
+		GestorGraficosMaracay.RestaurarVentanaNativa(GetViewport());
 		AvatarCatalog.CargarPerfil();
 
 		if (DisplayServer.GetName() == "headless")

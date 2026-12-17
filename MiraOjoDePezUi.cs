@@ -293,7 +293,7 @@ public partial class MiraOjoDePezUi : CanvasLayer
 			string nomOpt = _configActual?.NombreOptica ?? "OPTICS";
 			string distTxt = _distanciaBlancoM > 0.5f ? $"{_distanciaBlancoM:F0} m" : "--- m";
 			string info = $"{_multiplicadorZoom:F1}x  ·  {distTxt}";
-			int fs = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.082f), 12, 18);
+			int fs = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.082f), _esMovil ? 12 : 8, 18);
 			Vector2 sz = font.GetStringSize(info, HorizontalAlignment.Left, -1, fs);
 			Vector2 posTxt = new Vector2(c.X - sz.X * 0.5f, c.Y + rVidrio * 0.82f);
 
@@ -303,7 +303,7 @@ public partial class MiraOjoDePezUi : CanvasLayer
 			_reticulaControl.DrawString(font, posTxt + new Vector2(1.0f, 1.0f), info, HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.88f * a));
 			_reticulaControl.DrawString(font, posTxt, info, HorizontalAlignment.Left, -1, fs, colInfo);
 
-			int fsTop = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.064f), 10, 14);
+			int fsTop = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.064f), _esMovil ? 10 : 7, 14);
 			Vector2 szTop = font.GetStringSize(nomOpt, HorizontalAlignment.Left, -1, fsTop);
 			Vector2 posTop = new Vector2(c.X - szTop.X * 0.5f, c.Y - rVidrio * 0.78f);
 			_reticulaControl.DrawString(font, posTop + new Vector2(1.0f, 1.0f), nomOpt, HorizontalAlignment.Left, -1, fsTop, new Color(0, 0, 0, 0.80f * a));

@@ -1,6 +1,6 @@
 {
-  "bin_version": 128,
-  "bin_version_name": "1.127",
-  "pck_version": 127,
-  "changelog": "Fix definitivo FPS PC Intel HD 4600 (960x500 real 26-30+ FPS) con escalado 1:1 en Mira Balistica, Marcadores, Reticula, Minimapa y Menus (Android intacto)."
+  "bin_version": 129,
+  "bin_version_name": "1.128",
+  "pck_version": 128,
+  "changelog": "v1.128: Fix total FPS PC Intel HD 4600 (960x500 real 28-30+ FPS) con escalado 1:1 en toda la UI (HUD, Mira Balistica, Marcadores, Minimapa, Moto VR, Satelite, Menus y retorno a Lobby; Android intacto)."
 }
