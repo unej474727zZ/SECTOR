@@ -23,6 +23,7 @@ public partial class ControlesTactiles : Control
 	private const float DoubleTapMaxDistBasePx = 92.0f;
 	private const float SwitchSwipeThresholdBasePx = 28.0f;
 	private const float SwitchHoldFlashlightSec = 2.0f;
+	private const float TurboHoldCasualSec = 2.0f;
 	private const float VistaHoldInspectorSec = 3.0f;
 
 	public bool Activo { get; private set; }
@@ -31,15 +32,14 @@ public partial class ControlesTactiles : Control
 	public bool AutoFireActivo => _autoFireActivo;
 	public bool DisparandoSecundario => _btnSecundarioPresionado;
 	public bool TurboTanque => _btnTurboPresionado || _turboToggle;
-	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr, 3 = Prone, 4 = Guardar arma (Casual).</summary>
+	/// <summary>0 = Caminar, 1 = Trote, 2 = Correr, 3 = Prone (conserva arma en todos los ciclos; mantener 2s entra en Casual sin arma).</summary>
 	public int ModoMarchaMovil { get; private set; } = 0;
 
 	public void EstablecerModoMarcha(int modo)
 	{
-		int clamped = Mathf.PosMod(modo, 5);
+		int clamped = Mathf.PosMod(modo, 4);
 		if (ModoMarchaMovil == clamped) return;
 		ModoMarchaMovil = clamped;
-		if (ModoMarchaMovil == 4) _autoFireActivo = false;
 		QueueRedraw();
 	}
 	public bool FrenandoVehiculo => _btnFrenoPresionado;
@@ -118,6 +118,11 @@ public partial class ControlesTactiles : Control
 	private float _armasHoldSeg = 0.0f;
 	private float _armasSwipeFlashTimer = 0.0f;
 	private Texture2D _armasIconoTex;
+
+	// Gesto del botón marcha/postura a pie (TURBO): toque corto cicla Caminar/Trote/Correr/Prone conservando arma; mantener 2.0s entra a Modo Casual sin arma
+	private int _turboHoldDedo = -1;
+	private float _turboHoldSeg = 0.0f;
+	private bool _turboHoldCasualHecho = false;
 
 	// Gesto secreto del botón VISTA (1ªP ⇄ 3ªP): toque corto cambia perspectiva, mantener 3.0s abre Inspector 360 limpio
 	private int _vistaDedo = -1;
@@ -706,6 +711,9 @@ public partial class ControlesTactiles : Control
 		_vistaBtnId = "";
 		_vistaHoldSeg = 0.0f;
 		_vistaHoldInspectorHecho = false;
+		_turboHoldDedo = -1;
+		_turboHoldSeg = 0.0f;
+		_turboHoldCasualHecho = false;
 		Movimiento = Vector2.Zero;
 		_posStick = _centroPad;
 		foreach (var b in _botones) b.Dedo = -1;
@@ -717,7 +725,7 @@ public partial class ControlesTactiles : Control
 		if (!Activo || _jugador == null) return;
 		if (_jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto)
 		{
-			if (_vistaDedo != -1 || _dedoMovimiento != -1 || _dedosCamara.Count > 0 || _armasDedo != -1 || _btnMicPresionado)
+			if (_vistaDedo != -1 || _turboHoldDedo != -1 || _dedoMovimiento != -1 || _dedosCamara.Count > 0 || _armasDedo != -1 || _btnMicPresionado)
 			{
 				ResetearEstadoTactil();
 			}
@@ -752,6 +760,29 @@ public partial class ControlesTactiles : Control
 				_armasHoldLinternaHecho = true;
 				_jugador.AlternarLinternaMovil();
 				necesitaRedraw = true;
+			}
+		}
+
+		// Mantener botón de marcha/postura (TURBO) a pie durante 2.0s sin soltar -> entra en Modo Casual (sin arma)
+		if (_turboHoldDedo != -1 && !_turboHoldCasualHecho)
+		{
+			if (_jugador.EnVehiculo || _jugador.EnModoDron)
+			{
+				_turboHoldDedo = -1;
+				_turboHoldSeg = 0.0f;
+				_turboHoldCasualHecho = false;
+			}
+			else
+			{
+				_turboHoldSeg += dt;
+				if (_turboHoldSeg >= 0.20f) necesitaRedraw = true;
+				if (_turboHoldSeg >= TurboHoldCasualSec)
+				{
+					_turboHoldCasualHecho = true;
+					_autoFireActivo = false;
+					_jugador.EntrarModoCasualMovil();
+					necesitaRedraw = true;
+				}
 			}
 		}
 
@@ -816,7 +847,7 @@ public partial class ControlesTactiles : Control
 		{
 			if (_dedoMovimiento != -1 || _dedosCamara.Count > 0 || _toquesPantalla.Count > 0 ||
 				_autoFireActivo || _dedoDisparoPantalla != -1 || _btnSecundarioPresionado ||
-				_btnTurboPresionado || _btnFrenoPresionado || _btnMicPresionado || _turboToggle || _armasDedo != -1 || _vistaDedo != -1)
+				_btnTurboPresionado || _btnFrenoPresionado || _btnMicPresionado || _turboToggle || _armasDedo != -1 || _vistaDedo != -1 || _turboHoldDedo != -1)
 			{
 				ResetearEstadoTactil();
 			}
@@ -928,6 +959,12 @@ public partial class ControlesTactiles : Control
 					_vistaBtnId = btn.Id;
 					_vistaHoldSeg = 0.0f;
 					_vistaHoldInspectorHecho = false;
+				}
+				else if (btn.Id == "TURBO" && !_jugador.EnVehiculo && !_jugador.EnModoDron)
+				{
+					_turboHoldDedo = touch.Index;
+					_turboHoldSeg = 0.0f;
+					_turboHoldCasualHecho = false;
 				}
 				else
 				{
@@ -1123,6 +1160,21 @@ public partial class ControlesTactiles : Control
 			}
 		}
 
+		if (touch.Index == _turboHoldDedo)
+		{
+			bool yaEntroCasual = _turboHoldCasualHecho;
+			_turboHoldDedo = -1;
+			_turboHoldSeg = 0.0f;
+			_turboHoldCasualHecho = false;
+			if (!yaEntroCasual && _jugador != null && !_jugador.EnVehiculo && !_jugador.EnModoDron)
+			{
+				// Toque corto: cicla siempre Caminar(0) -> Trote(1) -> Correr(2) -> Prone(3) -> Caminar(0) conservando el arma equipada!
+				ModoMarchaMovil = (ModoMarchaMovil + 1) % 4;
+				_jugador.NotificarCambioMarchaMovil(ModoMarchaMovil);
+			}
+			QueueRedraw();
+		}
+
 		_dedosUiBloqueados.Remove(touch.Index);
 
 		foreach (var btn in _botones)
@@ -1130,7 +1182,7 @@ public partial class ControlesTactiles : Control
 			if (btn.Dedo == touch.Index)
 			{
 				btn.Dedo = -1;
-				if (btn.Id != "ARMAS" && btn.Id != "VISTA" && !(btn.Id == "DRON" && _jugador.EnMoto))
+				if (btn.Id != "ARMAS" && btn.Id != "VISTA" && !(btn.Id == "DRON" && _jugador.EnMoto) && !(btn.Id == "TURBO" && !_jugador.EnVehiculo && !_jugador.EnModoDron))
 				{
 					ManejarAccionBoton(btn.Id, false);
 				}
@@ -1307,17 +1359,8 @@ public partial class ControlesTactiles : Control
 			}
 			else
 			{
-				if (_jugador != null && _jugador.EnModoCasual)
-				{
-					// Casual: Caminar(0) -> Trote(1) -> Correr(2) -> Prone sin armas(3)
-					ModoMarchaMovil = (ModoMarchaMovil + 1) % 4;
-				}
-				else
-				{
-					// Armado: Caminar(0) -> Trote(1) -> Correr(2) -> Prone con arma(3) -> Casual(4)
-					ModoMarchaMovil = (ModoMarchaMovil + 1) % 5;
-					if (ModoMarchaMovil == 4) _autoFireActivo = false;
-				}
+				// Fallback seguro (normalmente manejado por toque corto / mantener 2s)
+				ModoMarchaMovil = (ModoMarchaMovil + 1) % 4;
 				_jugador?.NotificarCambioMarchaMovil(ModoMarchaMovil);
 			}
 			QueueRedraw();
@@ -1615,6 +1658,15 @@ public partial class ControlesTactiles : Control
 
 			DrawRect(btn.Rect, fondo, true);
 			DrawRect(btn.Rect, borde, false, 2.2f);
+
+			// Barra visual discreta de progreso al mantener 2s el botón de marcha para guardar arma (Modo Casual)
+			if (btn.Id == "TURBO" && _turboHoldDedo != -1 && !_turboHoldCasualHecho && _turboHoldSeg > 0.22f && !enVeh && !enDron)
+			{
+				float fracHold = Mathf.Clamp(_turboHoldSeg / TurboHoldCasualSec, 0.0f, 1.0f);
+				float hBar = Mathf.Max(4.0f, 5.0f * _escala);
+				var rBar = new Rect2(btn.Rect.Position.X + 2.0f, btn.Rect.Position.Y + btn.Rect.Size.Y - hBar - 2.0f, (btn.Rect.Size.X - 4.0f) * fracHold, hBar);
+				DrawRect(rBar, new Color(0.32f, 0.98f, 0.82f, 0.95f), true);
+			}
 
 			if (font != null)
 			{

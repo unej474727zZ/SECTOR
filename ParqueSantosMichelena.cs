@@ -30,10 +30,12 @@ public partial class ParqueSantosMichelena : Node3D
 	private bool _portonManualAbierto = false;
 	private bool _targetPortonAbierto = false;
 
-	// Reja perimetral (exactamente los 3 tramos reales: Av. Ramón Narváez, Av. David Concepción y pedacito Av. Bolívar)
+	// Reja perimetral del parque (3 frentes hasta la canal) + Muro perimetral del Complejo de Estadios (después de la canal dando la vuelta)
 	private sealed class TramoRejaEstado
 	{
 		public int Indice;
+		public int IndiceMm;
+		public bool EsMuroEstadio;
 		public string Sector;
 		public Vector3 Centro;
 		public float Yaw;
@@ -48,7 +50,12 @@ public partial class ParqueSantosMichelena : Node3D
 	private readonly List<TramoRejaEstado> _tramosReja = new();
 	private MultiMesh _mmRejaZocalo;
 	private MultiMesh _mmRejaMetal;
+	private MultiMesh _mmRejaPostes;
+	private MultiMesh _mmMuroEstadioCuerpo;
+	private MultiMesh _mmMuroEstadioCornisa;
+	private MultiMesh _mmMuroEstadioPilar;
 	private StandardMaterial3D _matRejaEscombro;
+	private StandardMaterial3D _matMuroEstadioEscombro;
 
 	// Mobiliario destructible del parque (Sombrillas/Quioscos, Farolas/Postes y Bancas)
 	private enum TipoMobiliarioParque
@@ -688,7 +695,7 @@ public partial class ParqueSantosMichelena : Node3D
 			Mesh = stConcreto.Commit(),
 			MaterialOverride = matConcretoCanal,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = _esMovil ? 175.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 240.0f : 480.0f)
+			VisibilityRangeEnd = 0.0f // Malla de ~900m: jamás aplicar VisibilityRangeEnd por centro AABB (ocultaba los extremos al pararse al lado!)
 		});
 
 		if (carasCol.Count >= 3)
@@ -713,7 +720,7 @@ public partial class ParqueSantosMichelena : Node3D
 			Mesh = stAgua.Commit(),
 			MaterialOverride = matAguaCanal,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			VisibilityRangeEnd = _esMovil ? 155.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 200.0f : 420.0f)
+			VisibilityRangeEnd = 0.0f
 		});
 
 		// Luces de sodio industriales dentro de los 3 túneles (1 draw call en MultiMesh)
@@ -978,45 +985,80 @@ public partial class ParqueSantosMichelena : Node3D
 	}
 
 	// -------------------------------------------------------------------------
-	// 3. EXACTAMENTE LOS 3 TRAMOS REALES DE REJA (DESTRUCTIBLES POR SECCIONES)
+	// 3. REJA DEL PARQUE (3 FRENTES HASTA LA CANAL RÍO GÜEY) + MURO PERIMETRAL
+	//    LARGO DEL COMPLEJO DE ESTADIOS (DESPUÉS DE LA CANAL DANDO LA VUELTA)
 	//    + GARITA AV. RAMÓN NARVÁEZ + PORTÓN BUSES AV. DAVID CONCEPCIÓN
 	// -------------------------------------------------------------------------
 	private void ConstruirRejaPerimetralYAccesos()
 	{
 		_tramosReja.Clear();
 
-		// 3 frentes reales del Parque Santos Michelena:
-		// 1) Borde Oeste: Av. Ramón Narváez (NW -> SW esquina Av. Bolívar)
-		// 2) Borde Norte: Av. David Concepción (NW -> borde Canal Río Güey)
+		// 3 frentes reales de REJA del Parque Santos Michelena (terminando al borde oeste del Canal Río Güey):
+		// 1) Borde Oeste: Av. Ramón Narváez (SW esquina Av. Bolívar -> NW)
+		// 2) Borde Norte: Av. David Concepción (NW -> borde oeste Canal Río Güey)
 		// 3) Pedacito Sur: Av. Bolívar (SW esquina -> inicio El Tiuna)
 		Vector2 pNW = new Vector2(350.0f, -304.0f);
-		Vector2 pNE = new Vector2(670.0f, -231.0f);
+		Vector2 pNE = new Vector2(684.5f, -228.8f); // Llega exactamente hasta la orilla oeste del Canal Río Güey
 		Vector2 pSW = new Vector2(180.0f, 464.5f);
 		Vector2 pBolivarFin = new Vector2(268.0f, 484.5f);
 
-		var segmentosReja = new (string nombre, Vector2 a, Vector2 b)[]
+		// Muro perimetral largo y CONTINUO del Complejo de Estadios (José Pérez Colmenares + Olímpico Hermanos Ghersi Páez):
+		// Arranca inmediatamente donde termina la reja del parque en la canal por Av. David Concepción,
+		// sigue sin interrupciones hasta la esquina de Av. Campo Elías, da la vuelta al Sur bordeando ambos estadios
+		// y cierra al Sur hasta la orilla este del Canal Río Güey.
+		Vector2 pEstNW = new Vector2(685.5f, -228.5f); // Empalma continuo justo al terminar la reja del parque en la canal
+		Vector2 pEstNE = new Vector2(903.5f, -176.2f); // Esquina Av. David Concepción con Av. Campo Elías (detrás de la acera)
+		Vector2 pEstMidE = new Vector2(868.5f, -8.0f); // Av. Campo Elías entre José Pérez Colmenares y Hermanos Ghersi
+		Vector2 pEstSE = new Vector2(821.5f, 217.0f);  // Esquina Sur-Este del Estadio Olímpico (Av. Campo Elías / C. Río Güey)
+		Vector2 pEstSMid = new Vector2(750.0f, 216.0f);
+		Vector2 pEstSW = new Vector2(590.0f, 198.0f);  // Cierre Sur hasta orilla este del Canal Río Güey
+
+		var segmentos = new (string nombre, Vector2 a, Vector2 b, bool esMuroEstadio)[]
 		{
-			("Av. Ramón Narváez", pSW, pNW),
-			("Av. David Concepción", pNW, pNE),
-			("Av. Bolívar (Parque)", pSW, pBolivarFin),
+			("Av. Ramón Narváez", pSW, pNW, false),
+			("Av. David Concepción", pNW, pNE, false),
+			("Av. Bolívar (Parque)", pSW, pBolivarFin, false),
+
+			("Av. David Concepción (Estadio)", pEstNW, pEstNE, true),
+			("Av. Campo Elías (Estadio Béisbol)", pEstNE, pEstMidE, true),
+			("Av. Campo Elías (Estadio Olímpico)", pEstMidE, pEstSE, true),
+			("Sur Estadio Olímpico", pEstSE, pEstSMid, true),
+			("Sur Estadio Olímpico (Canal)", pEstSMid, pEstSW, true),
 		};
 
 		Vector2 garitaXZ = new Vector2(323.5f, -162.5f);
 		Vector2 portonBusXZ = new Vector2(627.0f, -240.8f);
 		Vector2 peatSW = XzGps(10.25725, -67.61678);
 
+		// Portones de acceso al Complejo de Estadios (Av. David Concepción es 100% muro continuo sin huecos!)
+		Vector2 portonEstBeisbol = new Vector2(884.0f, -82.0f);  // Acceso Tigres de Aragua (Av. Campo Elías)
+		Vector2 portonEstCruce = new Vector2(868.5f, -8.0f);     // Acceso plazoleta entre ambos estadios (cruce Av. Cajigal)
+		Vector2 portonEstOlimpico = new Vector2(845.5f, 102.0f); // Acceso Estadio Olímpico (Av. Campo Elías)
+		Vector2 portonEstSur = new Vector2(676.0f, 207.0f);      // Acceso Sur Estadio Olímpico
+
 		var aperturas = new (Vector2 centro, float radioHueco)[]
 		{
 			(garitaXZ, 6.2f),
 			(portonBusXZ, 4.6f),
-			(peatSW, 2.4f)
+			(peatSW, 2.4f),
+			(portonEstBeisbol, 5.5f),
+			(portonEstCruce, 6.5f),
+			(portonEstOlimpico, 5.5f),
+			(portonEstSur, 6.0f),
 		};
 
 		var edificiosReja = _mundo.ObtenerTodosEdificiosValidos(14.0f);
 		var contenedorCol = new Node3D { Name = "Colisiones_RejaDestructible" };
 		_nodoBase.AddChild(contenedorCol);
 
-		foreach (var (nombreTramo, a, b) in segmentosReja)
+		var tfsRejaZocalo = new List<Transform3D>(300);
+		var tfsRejaMetal = new List<Transform3D>(300);
+		var tfsRejaPostes = new List<Transform3D>(300);
+		var tfsMuroCuerpo = new List<Transform3D>(220);
+		var tfsMuroCornisa = new List<Transform3D>(220);
+		var tfsMuroPilares = new List<Transform3D>(220);
+
+		foreach (var (nombreTramo, a, b, esMuroEstadio) in segmentos)
 		{
 			Vector2 diff = b - a;
 			float len = diff.Length();
@@ -1026,7 +1068,9 @@ public partial class ParqueSantosMichelena : Node3D
 			float yaw = Mathf.Atan2(dir.X, dir.Y);
 			Basis bRot = Basis.FromEuler(new Vector3(0.0f, yaw, 0.0f));
 
-			const float pasoTramo = 4.2f;
+			float pasoTramo = esMuroEstadio ? 4.5f : 4.2f;
+			float margenEd = esMuroEstadio ? 0.35f : 1.25f;
+
 			for (float s = pasoTramo * 0.5f; s < len - 0.8f; s += pasoTramo)
 			{
 				Vector2 pt = a + dir * s;
@@ -1041,7 +1085,19 @@ public partial class ParqueSantosMichelena : Node3D
 				for (int eb = 0; eb < edificiosReja.Count; eb++)
 				{
 					var ed = edificiosReja[eb];
-					if (pt.X >= ed.MinX - 2.0f && pt.X <= ed.MaxX + 2.0f && pt.Y >= ed.MinZ - 2.0f && pt.Y <= ed.MaxZ + 2.0f)
+					if (pt.X < ed.MinX - margenEd || pt.X > ed.MaxX + margenEd || pt.Y < ed.MinZ - margenEd || pt.Y > ed.MaxZ + margenEd)
+						continue;
+					// Usar polígono real del edificio (no AABB) para que edificios inclinados como Ed#2591 jamás abran huecos fantasma
+					if (ed.Footprint != null && ed.Footprint.Length >= 3)
+					{
+						if (EdificioInterior.PuntoEnPoligono(pt, ed.Footprint) ||
+						    EdificioInterior.DistanciaMinimaAPerimetro(pt, ed.Footprint) < margenEd)
+						{
+							tocaEdificio = true;
+							break;
+						}
+					}
+					else
 					{
 						tocaEdificio = true;
 						break;
@@ -1051,28 +1107,69 @@ public partial class ParqueSantosMichelena : Node3D
 
 				float y = _mundo.ObtenerAlturaSuelo(pt.X, pt.Y);
 				int idx = _tramosReja.Count;
-				var tfZ = new Transform3D(bRot, new Vector3(pt.X, y + 0.30f, pt.Y));
-				var tfR = new Transform3D(bRot, new Vector3(pt.X, y + 1.25f, pt.Y));
+				int idxMm;
+				Transform3D tfZ, tfR;
+				StaticBody3D bodyTramo;
 
-				var bodyTramo = new StaticBody3D
+				if (!esMuroEstadio)
 				{
-					Name = $"RejaTramo_{idx}",
-					Transform = new Transform3D(bRot, new Vector3(pt.X, y + 1.10f, pt.Y))
-				};
-				bodyTramo.SetMeta("is_reja_parque", true);
-				bodyTramo.SetMeta("reja_idx", idx);
-				bodyTramo.SetMeta("reja_sector", nombreTramo);
-				bodyTramo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.32f, 2.2f, pasoTramo) } });
+					idxMm = tfsRejaZocalo.Count;
+					tfZ = new Transform3D(bRot, new Vector3(pt.X, y + 0.30f, pt.Y));
+					tfR = new Transform3D(bRot, new Vector3(pt.X, y + 1.32f, pt.Y));
+					Vector2 ptPoste = pt - dir * (pasoTramo * 0.48f);
+					float yPoste = _mundo.ObtenerAlturaSuelo(ptPoste.X, ptPoste.Y);
+					var tfP = new Transform3D(bRot, new Vector3(ptPoste.X, yPoste + 1.12f, ptPoste.Y));
+					tfsRejaZocalo.Add(tfZ);
+					tfsRejaMetal.Add(tfR);
+					tfsRejaPostes.Add(tfP);
+
+					bodyTramo = new StaticBody3D
+					{
+						Name = $"RejaTramo_{idx}",
+						Transform = new Transform3D(bRot, new Vector3(pt.X, y + 1.12f, pt.Y))
+					};
+					bodyTramo.SetMeta("is_reja_parque", true);
+					bodyTramo.SetMeta("reja_idx", idx);
+					bodyTramo.SetMeta("reja_sector", nombreTramo);
+					bodyTramo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.32f, 2.24f, pasoTramo) } });
+				}
+				else
+				{
+					idxMm = tfsMuroCuerpo.Count;
+					// Muro sólido del estadio: 2.85m alto, 0.42m espesor, con cornisa superior y pilastras estructurales
+					tfZ = new Transform3D(bRot, new Vector3(pt.X, y + 1.35f, pt.Y));
+					tfR = new Transform3D(bRot, new Vector3(pt.X, y + 2.84f, pt.Y));
+					Vector2 ptPilar = pt - dir * (pasoTramo * 0.48f);
+					float yPilar = _mundo.ObtenerAlturaSuelo(ptPilar.X, ptPilar.Y);
+					var tfP = new Transform3D(bRot, new Vector3(ptPilar.X, yPilar + 1.48f, ptPilar.Y));
+					tfsMuroCuerpo.Add(tfZ);
+					tfsMuroCornisa.Add(tfR);
+					tfsMuroPilares.Add(tfP);
+
+					bodyTramo = new StaticBody3D
+					{
+						Name = $"MuroEstadioTramo_{idx}",
+						Transform = new Transform3D(bRot, new Vector3(pt.X, y + 1.45f, pt.Y))
+					};
+					bodyTramo.SetMeta("is_reja_parque", true);
+					bodyTramo.SetMeta("is_muro_estadio", true);
+					bodyTramo.SetMeta("reja_idx", idx);
+					bodyTramo.SetMeta("reja_sector", nombreTramo);
+					bodyTramo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.46f, 2.95f, pasoTramo) } });
+				}
+
 				contenedorCol.AddChild(bodyTramo);
 
 				_tramosReja.Add(new TramoRejaEstado
 				{
 					Indice = idx,
+					IndiceMm = idxMm,
+					EsMuroEstadio = esMuroEstadio,
 					Sector = nombreTramo,
-					Centro = new Vector3(pt.X, y + 1.10f, pt.Y),
+					Centro = bodyTramo.Position,
 					Yaw = yaw,
 					NormalXZ = normalXZ,
-					Vida = 75.0f,
+					Vida = esMuroEstadio ? 145.0f : 75.0f,
 					Destruida = false,
 					ColliderBody = bodyTramo,
 					TfZocalo = tfZ,
@@ -1081,43 +1178,145 @@ public partial class ParqueSantosMichelena : Node3D
 			}
 		}
 
-		_matRejaEscombro = new StandardMaterial3D { AlbedoColor = new Color(0.10f, 0.30f, 0.16f), Metallic = 0.45f, Roughness = 0.55f };
+		_matRejaEscombro = new StandardMaterial3D { AlbedoColor = new Color(0.10f, 0.34f, 0.18f), Metallic = 0.48f, Roughness = 0.50f };
+		_matMuroEstadioEscombro = new StandardMaterial3D { AlbedoColor = new Color(0.84f, 0.81f, 0.74f), Roughness = 0.86f };
 
-		if (_tramosReja.Count > 0)
+		// 1) MultiMesh de Reja del Parque (VisibilityRangeEnd = 0.0f: cubre ~800m, jamás usar culling por centro AABB!)
+		if (tfsRejaZocalo.Count > 0)
 		{
 			_mmRejaZocalo = new MultiMesh
 			{
 				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-				InstanceCount = _tramosReja.Count,
-				Mesh = new BoxMesh { Size = new Vector3(0.28f, 0.60f, 4.18f) }
+				InstanceCount = tfsRejaZocalo.Count,
+				Mesh = new BoxMesh { Size = new Vector3(0.30f, 0.62f, 4.20f) }
 			};
+			// Malla de barrotes metálicos reales por tramo (6 barrotes + travesaño superior/inferior en 1 solo mesh!)
+			var stReja = new SurfaceTool();
+			stReja.Begin(Mesh.PrimitiveType.Triangles);
+			Color cBar = Colors.White;
+			void AddBoxSt(Vector3 cen, Vector3 sz)
+			{
+				Vector3 h = sz * 0.5f;
+				Vector3 p000 = cen + new Vector3(-h.X, -h.Y, -h.Z), p100 = cen + new Vector3(h.X, -h.Y, -h.Z);
+				Vector3 p110 = cen + new Vector3(h.X, h.Y, -h.Z), p010 = cen + new Vector3(-h.X, h.Y, -h.Z);
+				Vector3 p001 = cen + new Vector3(-h.X, -h.Y, h.Z), p101 = cen + new Vector3(h.X, -h.Y, h.Z);
+				Vector3 p111 = cen + new Vector3(h.X, h.Y, h.Z), p011 = cen + new Vector3(-h.X, h.Y, h.Z);
+				EmitQuad(stReja, p011, p111, p101, p001, cBar);
+				EmitQuad(stReja, p110, p010, p000, p100, cBar);
+				EmitQuad(stReja, p111, p110, p100, p101, cBar);
+				EmitQuad(stReja, p010, p011, p001, p000, cBar);
+				EmitQuad(stReja, p010, p110, p111, p011, cBar);
+				EmitQuad(stReja, p001, p101, p100, p000, cBar);
+			}
+			// Travesaño superior, intermedio e inferior
+			AddBoxSt(new Vector3(0.0f, +0.72f, 0.0f), new Vector3(0.08f, 0.07f, 4.10f));
+			AddBoxSt(new Vector3(0.0f, +0.02f, 0.0f), new Vector3(0.07f, 0.06f, 4.10f));
+			AddBoxSt(new Vector3(0.0f, -0.66f, 0.0f), new Vector3(0.08f, 0.07f, 4.10f));
+			// 7 barrotes verticales metálicos visibles a través de la reja
+			for (int b = 0; b < 7; b++)
+			{
+				float bz = Mathf.Lerp(-1.80f, 1.80f, b / 6.0f);
+				AddBoxSt(new Vector3(0.0f, 0.04f, bz), new Vector3(0.055f, 1.56f, 0.055f));
+			}
+			stReja.GenerateNormals();
+
 			_mmRejaMetal = new MultiMesh
 			{
 				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-				InstanceCount = _tramosReja.Count,
-				Mesh = new BoxMesh { Size = new Vector3(0.09f, 1.48f, 4.02f) }
+				InstanceCount = tfsRejaMetal.Count,
+				Mesh = stReja.Commit()
 			};
-			for (int i = 0; i < _tramosReja.Count; i++)
+			_mmRejaPostes = new MultiMesh
 			{
-				_mmRejaZocalo.SetInstanceTransform(i, _tramosReja[i].TfZocalo);
-				_mmRejaMetal.SetInstanceTransform(i, _tramosReja[i].TfReja);
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				InstanceCount = tfsRejaPostes.Count,
+				Mesh = new BoxMesh { Size = new Vector3(0.24f, 2.26f, 0.24f) }
+			};
+			for (int i = 0; i < tfsRejaZocalo.Count; i++)
+			{
+				_mmRejaZocalo.SetInstanceTransform(i, tfsRejaZocalo[i]);
+				_mmRejaMetal.SetInstanceTransform(i, tfsRejaMetal[i]);
+				_mmRejaPostes.SetInstanceTransform(i, tfsRejaPostes[i]);
 			}
-			float visReja = _esMovil ? 145.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 175.0f : 300.0f);
+			var matZocalo = new StandardMaterial3D { AlbedoColor = new Color(0.72f, 0.71f, 0.66f), Roughness = 0.88f };
 			_nodoBase.AddChild(new MultiMeshInstance3D
 			{
 				Name = "Reja_Zocalo_MM",
 				Multimesh = _mmRejaZocalo,
-				MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.67f, 0.63f), Roughness = 0.88f },
-				CastShadow = _esMovil ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
-				VisibilityRangeEnd = visReja
+				MaterialOverride = matZocalo,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = 0.0f
 			});
 			_nodoBase.AddChild(new MultiMeshInstance3D
 			{
 				Name = "Reja_Metalica_MM",
 				Multimesh = _mmRejaMetal,
 				MaterialOverride = _matRejaEscombro,
-				CastShadow = _esMovil ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
-				VisibilityRangeEnd = visReja
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = 0.0f
+			});
+			_nodoBase.AddChild(new MultiMeshInstance3D
+			{
+				Name = "Reja_Postes_MM",
+				Multimesh = _mmRejaPostes,
+				MaterialOverride = matZocalo,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = 0.0f
+			});
+		}
+
+		// 2) MultiMesh del Muro Perimetral Largo del Complejo de Estadios (VisibilityRangeEnd = 0.0f)
+		if (tfsMuroCuerpo.Count > 0)
+		{
+			_mmMuroEstadioCuerpo = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				InstanceCount = tfsMuroCuerpo.Count,
+				Mesh = new BoxMesh { Size = new Vector3(0.40f, 2.90f, 4.52f) }
+			};
+			_mmMuroEstadioCornisa = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				InstanceCount = tfsMuroCornisa.Count,
+				Mesh = new BoxMesh { Size = new Vector3(0.50f, 0.22f, 4.54f) }
+			};
+			_mmMuroEstadioPilar = new MultiMesh
+			{
+				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+				InstanceCount = tfsMuroPilares.Count,
+				Mesh = new BoxMesh { Size = new Vector3(0.54f, 3.06f, 0.44f) }
+			};
+			for (int i = 0; i < tfsMuroCuerpo.Count; i++)
+			{
+				_mmMuroEstadioCuerpo.SetInstanceTransform(i, tfsMuroCuerpo[i]);
+				_mmMuroEstadioCornisa.SetInstanceTransform(i, tfsMuroCornisa[i]);
+				_mmMuroEstadioPilar.SetInstanceTransform(i, tfsMuroPilares[i]);
+			}
+			var matCornisaEst = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.30f, 0.62f), Roughness = 0.72f };
+			var matPilarEst = new StandardMaterial3D { AlbedoColor = new Color(0.74f, 0.72f, 0.66f), Roughness = 0.88f };
+			_nodoBase.AddChild(new MultiMeshInstance3D
+			{
+				Name = "MuroEstadio_Cuerpo_MM",
+				Multimesh = _mmMuroEstadioCuerpo,
+				MaterialOverride = _matMuroEstadioEscombro,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = 0.0f
+			});
+			_nodoBase.AddChild(new MultiMeshInstance3D
+			{
+				Name = "MuroEstadio_Cornisa_MM",
+				Multimesh = _mmMuroEstadioCornisa,
+				MaterialOverride = matCornisaEst,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = 0.0f
+			});
+			_nodoBase.AddChild(new MultiMeshInstance3D
+			{
+				Name = "MuroEstadio_Pilares_MM",
+				Multimesh = _mmMuroEstadioPilar,
+				MaterialOverride = matPilarEst,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = 0.0f
 			});
 		}
 
@@ -1185,12 +1384,27 @@ public partial class ParqueSantosMichelena : Node3D
 		t.Destruida = true;
 		// IMPORTANTE: mantener Origin en el sitio original (escala 0) para jamás deformar el AABB del MultiMesh!
 		var tfOculto = new Transform3D(Basis.FromScale(Vector3.Zero), t.TfReja.Origin);
-		if (_mmRejaMetal != null) _mmRejaMetal.SetInstanceTransform(t.Indice, tfOculto);
-		if (_mmRejaZocalo != null)
+		if (!t.EsMuroEstadio)
 		{
-			// Dejar el zócalo partido/rebajado al ras del suelo para permitir el paso limpio de carros y tanques
-			var tfRoto = new Transform3D(t.TfZocalo.Basis.Scaled(new Vector3(1.0f, 0.22f, 0.90f)), t.TfZocalo.Origin - new Vector3(0.0f, 0.24f, 0.0f));
-			_mmRejaZocalo.SetInstanceTransform(t.Indice, tfRoto);
+			if (_mmRejaMetal != null) _mmRejaMetal.SetInstanceTransform(t.IndiceMm, tfOculto);
+			if (_mmRejaPostes != null) _mmRejaPostes.SetInstanceTransform(t.IndiceMm, new Transform3D(Basis.FromScale(Vector3.Zero), t.TfZocalo.Origin));
+			if (_mmRejaZocalo != null)
+			{
+				// Dejar el zócalo partido/rebajado al ras del suelo para permitir el paso limpio de carros y tanques
+				var tfRoto = new Transform3D(t.TfZocalo.Basis.Scaled(new Vector3(1.0f, 0.22f, 0.90f)), t.TfZocalo.Origin - new Vector3(0.0f, 0.24f, 0.0f));
+				_mmRejaZocalo.SetInstanceTransform(t.IndiceMm, tfRoto);
+			}
+		}
+		else
+		{
+			if (_mmMuroEstadioCornisa != null) _mmMuroEstadioCornisa.SetInstanceTransform(t.IndiceMm, tfOculto);
+			if (_mmMuroEstadioPilar != null) _mmMuroEstadioPilar.SetInstanceTransform(t.IndiceMm, new Transform3D(Basis.FromScale(Vector3.Zero), t.TfZocalo.Origin));
+			if (_mmMuroEstadioCuerpo != null)
+			{
+				// Dejar escombro de base bajo al ras del piso para paso libre de tanques y autos
+				var tfBaseRota = new Transform3D(t.TfZocalo.Basis.Scaled(new Vector3(1.0f, 0.08f, 0.92f)), t.TfZocalo.Origin - new Vector3(0.0f, 1.24f, 0.0f));
+				_mmMuroEstadioCuerpo.SetInstanceTransform(t.IndiceMm, tfBaseRota);
+			}
 		}
 		if (t.ColliderBody != null && IsInstanceValid(t.ColliderBody))
 		{
@@ -1201,21 +1415,22 @@ public partial class ParqueSantosMichelena : Node3D
 		gestor?.Audio?.ReproducirImpacto();
 		gestor?.CrearPuffVfx(t.Centro, Vector3.Up * 2.2f, 0.48f, 1.65f, 0.55f, new Color(0.70f, 0.67f, 0.60f, 0.85f), false);
 
-		// Panel metálico derribado con física real (vuela/cae en la dirección del choque o explosión y se limpia solo en 8s)
+		// Panel derribado con física real (vuela/cae en la dirección del choque o explosión y se limpia solo en 8.5s)
+		Vector3 tamEsc = t.EsMuroEstadio ? new Vector3(0.36f, 2.15f, 4.0f) : new Vector3(0.09f, 1.44f, 3.85f);
 		var escombro = new RigidBody3D
 		{
-			Name = $"EscombroReja_{t.Indice}",
-			Mass = 42.0f,
-			Transform = t.TfReja,
+			Name = t.EsMuroEstadio ? $"EscombroMuroEstadio_{t.Indice}" : $"EscombroReja_{t.Indice}",
+			Mass = t.EsMuroEstadio ? 88.0f : 42.0f,
+			Transform = t.EsMuroEstadio ? t.TfZocalo : t.TfReja,
 			CollisionLayer = 0,
 			CollisionMask = 1
 		};
 		escombro.AddChild(new MeshInstance3D
 		{
-			Mesh = new BoxMesh { Size = new Vector3(0.09f, 1.44f, 3.85f) },
-			MaterialOverride = _matRejaEscombro
+			Mesh = new BoxMesh { Size = tamEsc },
+			MaterialOverride = t.EsMuroEstadio ? _matMuroEstadioEscombro : _matRejaEscombro
 		});
-		escombro.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.18f, 1.35f, 3.65f) } });
+		escombro.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = tamEsc * 0.94f } });
 		AddChild(escombro);
 
 		Vector3 velImp = impulso.LengthSquared() > 0.2f ? impulso : new Vector3(t.NormalXZ.X, 0.35f, t.NormalXZ.Y) * 8.0f;
@@ -1286,8 +1501,8 @@ public partial class ParqueSantosMichelena : Node3D
 
 	private void ImpactarRejaConVehiculo(Vector3 posVeh, Vector3 velVeh, float radioImpacto, float dano)
 	{
-		// Filtro rápido por bounding box general del Parque Santos Michelena (evita iterar si el vehículo está en La Coromoto)
-		if (posVeh.X < 165.0f || posVeh.X > 690.0f || posVeh.Z < -320.0f || posVeh.Z > 505.0f) return;
+		// Filtro rápido por bounding box combinado del Parque Santos Michelena + Complejo de Estadios
+		if (posVeh.X < 165.0f || posVeh.X > 925.0f || posVeh.Z < -320.0f || posVeh.Z > 505.0f) return;
 
 		float rSq = radioImpacto * radioImpacto;
 		for (int i = 0; i < _tramosReja.Count; i++)
@@ -1911,7 +2126,7 @@ public partial class ParqueSantosMichelena : Node3D
 	{
 		var cam = GetViewport()?.GetCamera3D();
 		Vector3 refPos = cam != null ? cam.GlobalPosition : (_jugador != null && IsInstanceValid(_jugador) ? _jugador.GlobalPosition : Vector3.Zero);
-		float maxLod = _esMovil ? 210.0f : 490.0f;
+		float maxLod = _esMovil ? 480.0f : 640.0f;
 		bool verDetalles = (_jugador != null && _jugador.EnModoGeneral) || refPos.DistanceTo(_centroParque) <= maxLod;
 		if (_nodoLodFino != null) _nodoLodFino.Visible = verDetalles;
 

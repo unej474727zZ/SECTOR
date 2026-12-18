@@ -564,7 +564,7 @@ public partial class AutobusSectorZero : Node3D
 		// En móvil: hibernar física del autobús cuando está lejos del jugador (>110m) y avanzarlo sobre el spline sin Jolt ni chunk rebuilds remotos!
 		if (_esMovil && _mundo != null && _rutaSuave.Count >= 4 && !_yendoAGuardar)
 		{
-			var jugBus = _mundo.GetNodeOrNull<Node3D>("Jugador");
+			Node3D jugBus = (Node3D)_combate?.JugadorPrincipal ?? _mundo.GetNodeOrNull<Node3D>("Jugador");
 			if (jugBus != null && IsInstanceValid(jugBus))
 			{
 				float distJugSq = jugBus.GlobalPosition.DistanceSquaredTo(pos);
@@ -842,7 +842,7 @@ public partial class AutobusSectorZero : Node3D
 
 		// 1. Generar curva continua con esquinas redondeadas (Bezier cuadrática dentro de la intersección, nunca sobre aceras)
 		const float velRecta = 7.6f; // ~27.4 km/h crucero urbano realista y estable
-		const float velCurva = 3.5f; // ~12.6 km/h giro amplio y controlado
+		const float velCurva = 3.1f; // ~11.2 km/h giro amplio y ultraestable sin vuelcos
 		var temp = new List<PuntoRutaSuave>(260);
 
 		for (int i = 0; i < n; i++)

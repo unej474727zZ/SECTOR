@@ -300,6 +300,8 @@ public partial class AvatarRigController : Node3D
 	private bool _sentadoHablando = false;
 	private float _timerSitEnter = 0.0f;
 	private float _timerSitExit = 0.0f;
+	private float _timerProneEnter = 0.0f;
+	private float _timerProneExit = 0.0f;
 	public bool ModoKungFu { get; private set; } = false;
 	public bool ModoKatanaFight { get; private set; } = false;
 	public bool BloqueandoKungFu { get; set; } = false;
@@ -672,6 +674,20 @@ public partial class AvatarRigController : Node3D
 		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_strafe_r", "rifle_strafe_right") }, new Vector2(0.45f, 0.0f), -1, "ks_r");
 		bsKatanaMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("kat_strafe_run_r", "rifle_strafe_right") }, new Vector2(1.0f, 0.0f), -1, "ksr_r");
 
+		// 1C. BlendSpace2D direccional 4 vías para Prone/Crawl (Fwd / Bwd / Left / Right sin rifle invisible)
+		var bsProneCrawl = new AnimationNodeBlendSpace2D
+		{
+			BlendMode = AnimationNodeBlendSpace2D.BlendModeEnum.Interpolated,
+			SyncMode = AnimationNodeBlendSpace2D.SyncModeEnum.Independent,
+			MinSpace = new Vector2(-1.1f, -1.1f),
+			MaxSpace = new Vector2(1.1f, 1.1f)
+		};
+		string clipProneFwd = ClipLoc("prone_crawl", "crouch_walk");
+		bsProneCrawl.AddBlendPoint(new AnimationNodeAnimation { Animation = clipProneFwd }, new Vector2(0.0f, 1.0f), -1, "crawl_fwd");
+		bsProneCrawl.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl_bwd", clipProneFwd) }, new Vector2(0.0f, -1.0f), -1, "crawl_bwd");
+		bsProneCrawl.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl_left", clipProneFwd) }, new Vector2(-1.0f, 0.0f), -1, "crawl_l");
+		bsProneCrawl.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl_right", clipProneFwd) }, new Vector2(1.0f, 0.0f), -1, "crawl_r");
+
 		var stateTrans = new AnimationNodeTransition { XfadeTime = 0.06 };
 		stateTrans.AddInput("idle_stand");
 		stateTrans.AddInput("move");
@@ -720,6 +736,8 @@ public partial class AvatarRigController : Node3D
 		stateTrans.AddInput("kat_crouch_block"); // 44
 		stateTrans.AddInput("kat_block_idle_l"); // 45
 		stateTrans.AddInput("ninja_fall_loop");  // 46
+		stateTrans.AddInput("prone_enter");      // 47
+		stateTrans.AddInput("prone_exit");       // 48
 		stateTrans.SetInputReset(2, true); // Reiniciar siempre el salto desde el despegue
 		stateTrans.SetInputReset(5, true); // Reiniciar muerte desde el inicio
 		stateTrans.SetInputReset(6, true);
@@ -728,7 +746,7 @@ public partial class AvatarRigController : Node3D
 		{
 			if (kfReset != 16 && kfReset != 18) stateTrans.SetInputReset(kfReset, true);
 		}
-		foreach (int rIdx in new[] { 27, 28, 29, 30, 31, 33, 34, 35, 37, 38, 40, 41 })
+		foreach (int rIdx in new[] { 27, 28, 29, 30, 31, 33, 34, 35, 37, 38, 40, 41, 47, 48 })
 		{
 			stateTrans.SetInputReset(rIdx, true);
 		}
@@ -813,8 +831,10 @@ public partial class AvatarRigController : Node3D
 		rootTree.AddNode("kf_hit_head", new AnimationNodeAnimation { Animation = ClipKf("kf_hit_head", "hit_reaction") });
 		rootTree.AddNode("kf_knockback", new AnimationNodeAnimation { Animation = ClipKf("kf_knockback", "hit_reaction") });
 		rootTree.AddNode("prone_idle", new AnimationNodeAnimation { Animation = ClipLoc("prone_idle", "crouch_idle") });
-		rootTree.AddNode("prone_crawl_anim", new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl", "crouch_walk") });
+		rootTree.AddNode("prone_crawl_bs", bsProneCrawl);
 		rootTree.AddNode("prone_crawl", new AnimationNodeTimeScale());
+		rootTree.AddNode("prone_enter", new AnimationNodeAnimation { Animation = ClipLoc("prone_enter", ClipLoc("prone_idle", "crouch_idle")) });
+		rootTree.AddNode("prone_exit", new AnimationNodeAnimation { Animation = ClipLoc("prone_exit", ClipLoc("loco_idle", "idle")) });
 		rootTree.AddNode("idle_armed", new AnimationNodeAnimation { Animation = "idle" });
 		_nodeKatIdleDyn = new AnimationNodeAnimation { Animation = ClipKf("kf_katana_idle", ClipKf("kf_idle", "idle")) };
 		rootTree.AddNode("kf_katana_idle", _nodeKatIdleDyn);
@@ -895,7 +915,7 @@ public partial class AvatarRigController : Node3D
 		rootTree.ConnectNode("state", 20, "kf_hit_chest");
 		rootTree.ConnectNode("state", 21, "kf_hit_head");
 		rootTree.ConnectNode("state", 22, "kf_knockback");
-		rootTree.ConnectNode("prone_crawl", 0, "prone_crawl_anim");
+		rootTree.ConnectNode("prone_crawl", 0, "prone_crawl_bs");
 		rootTree.ConnectNode("state", 23, "prone_idle");
 		rootTree.ConnectNode("state", 24, "prone_crawl");
 		rootTree.ConnectNode("state", 25, "idle_armed");
@@ -930,6 +950,8 @@ public partial class AvatarRigController : Node3D
 		rootTree.ConnectNode("state", 44, "kat_crouch_block");
 		rootTree.ConnectNode("state", 45, "kat_block_idle_l");
 		rootTree.ConnectNode("state", 46, "ninja_fall_loop");
+		rootTree.ConnectNode("state", 47, "prone_enter");
+		rootTree.ConnectNode("state", 48, "prone_exit");
 
 		rootTree.ConnectNode("upper_pose", 0, "pose_idle");
 		rootTree.ConnectNode("upper_pose", 1, "pose_tablet");
@@ -1454,7 +1476,22 @@ public partial class AvatarRigController : Node3D
 		EnProne = prone;
 		if (ModoKungFu && ModoKatanaFight && !_muerto && !_enVehiculo)
 		{
+			_timerProneEnter = 0.0f;
+			_timerProneExit = 0.0f;
 			ReproducirAccionKungFu(prone ? "kat_crouch_enter" : "kat_crouch_exit", 0.34f, speedScale: 1.45f, interrumpible: true);
+		}
+		else if (!_muerto && !_enVehiculo && !_enAsiento)
+		{
+			if (prone)
+			{
+				_timerProneExit = 0.0f;
+				_timerProneEnter = 0.45f;
+			}
+			else
+			{
+				_timerProneEnter = 0.0f;
+				_timerProneExit = 0.45f;
+			}
 		}
 		ActualizarVisibilidadArmas();
 	}
@@ -1804,6 +1841,12 @@ public partial class AvatarRigController : Node3D
 		CambiarEstadoAnim("jump");
 	}
 
+	public void ActualizarPitchEnVivo(float aimPitchRad)
+	{
+		float maxPitch = EnPrimeraPersona ? Mathf.DegToRad(72.0f) : Mathf.DegToRad(64.0f);
+		_aimPitchRad = Mathf.Clamp(aimPitchRad, -maxPitch, maxPitch);
+	}
+
 	public void ActualizarMovimiento(Vector2 velLocal, bool enSuelo, bool enVehiculo, bool enModoSatelite, float aimPitchRad, bool muerto, float moveTimeScale = 1.0f)
 	{
 		_enVehiculo = enVehiculo || _enMoto;
@@ -1937,16 +1980,41 @@ public partial class AvatarRigController : Node3D
 		{
 			_corriendoAnim = false;
 			bool gateando = velLocal.LengthSquared() > 0.004f;
+			if (gateando) _timerProneEnter = 0.0f;
+			if (_timerProneEnter > 0.0f)
+			{
+				CambiarEstadoAnim("prone_enter");
+				_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+				return;
+			}
 			CambiarEstadoAnim(gateando ? "prone_crawl" : "prone_idle");
 			if (gateando)
 			{
-				float scProne = velLocal.Y < -0.10f ? -1.0f : Mathf.Clamp(moveTimeScale, 0.70f, 1.35f);
-				_animTree.Set("parameters/prone_crawl/scale", scProne);
+				Vector2 dirCrawl = velLocal.Normalized();
+				_animTree.Set("parameters/prone_crawl_bs/blend_position", new Vector2(
+					Mathf.Clamp(dirCrawl.X, -1.0f, 1.0f),
+					Mathf.Clamp(dirCrawl.Y, -1.0f, 1.0f)
+				));
+				_animTree.Set("parameters/prone_crawl/scale", Mathf.Clamp(moveTimeScale, 0.72f, 1.38f));
 			}
 			bool oneShotProne = (bool)_animTree.Get("parameters/upper_oneshot/active");
 			float curU = (float)_animTree.Get("parameters/upper_blend/blend_amount");
 			_animTree.Set("parameters/upper_blend/blend_amount", Mathf.MoveToward(curU, oneShotProne ? 1.0f : 0.0f, 0.35f));
 			return;
+		}
+		if (!EnProne && enSuelo && _timerProneExit > 0.0f)
+		{
+			if (velLocal.LengthSquared() > 0.05f)
+			{
+				_timerProneExit = 0.0f;
+			}
+			else
+			{
+				_corriendoAnim = false;
+				CambiarEstadoAnim("prone_exit");
+				_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+				return;
+			}
 		}
 
 		if (!enSuelo)
@@ -2357,6 +2425,8 @@ public partial class AvatarRigController : Node3D
 		if (_timerDetonar > 0.0f) _timerDetonar = Mathf.Max(0.0f, _timerDetonar - dt);
 		if (_timerSitEnter > 0.0f) _timerSitEnter = Mathf.Max(0.0f, _timerSitEnter - dt);
 		if (_timerSitExit > 0.0f) _timerSitExit = Mathf.Max(0.0f, _timerSitExit - dt);
+		if (_timerProneEnter > 0.0f) _timerProneEnter = Mathf.Max(0.0f, _timerProneEnter - dt);
+		if (_timerProneExit > 0.0f) _timerProneExit = Mathf.Max(0.0f, _timerProneExit - dt);
 		if (_timerClimb1m > 0.0f)
 		{
 			_timerClimb1m = Mathf.Max(0.0f, _timerClimb1m - dt);
@@ -2678,8 +2748,8 @@ public partial class AvatarRigController : Node3D
 			return;
 		}
 
-		// En Modo Casual, ClimbUp 1m o Kung Fu el avatar combate/trepa sin IK de rifle (en Katana cerramos firme el puño derecho sobre la empuñadura)
-		if (_timerClimb1m > 0.0f) return;
+		// En Modo Casual, ClimbUp 1m, transición Crawl Enter/Exit o Kung Fu el avatar actúa sin IK de rifle (en Katana cerramos firme el puño derecho sobre la empuñadura)
+		if (_timerClimb1m > 0.0f || _timerProneEnter > 0.0f || _timerProneExit > 0.0f) return;
 		if (ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu)
 		{
 			if (KatanaDebeEstarEnMano())

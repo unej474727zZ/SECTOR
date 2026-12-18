@@ -310,9 +310,10 @@ void fragment() {
 		Vector3 rel = GlobalTransform.AffineInverse() * jug.GlobalPosition;
 		float hw = Spec.Dim.X * 0.5f + 0.50f;
 		float hl = Spec.Dim.Z * 0.5f + 0.50f;
+		float yMinEncima = Tipo == TipoVehiculoUrbano.Pickup ? 0.52f : Spec.Dim.Y * 0.44f;
 		return Mathf.Abs(rel.X) <= hw
 			&& Mathf.Abs(rel.Z) <= hl
-			&& rel.Y >= Spec.Dim.Y * 0.50f
+			&& rel.Y >= yMinEncima
 			&& rel.Y <= Spec.Dim.Y + 1.85f;
 	}
 	public int IndiceParqueoOrigen { get; set; } = -1;
@@ -464,39 +465,16 @@ void fragment() {
 		PhysicsMaterialOverride = new PhysicsMaterial { Friction = 0.04f, Bounce = 0.06f };
 
 		CenterOfMassMode = CenterOfMassModeEnum.Custom;
-		CenterOfMass = new Vector3(0.0f, Spec.Dim.Y * (EsAutobus ? 0.34f : 0.28f), 0.0f);
+		CenterOfMass = new Vector3(0.0f, Spec.Dim.Y * (EsAutobus ? 0.21f : 0.27f), 0.0f);
 
 		GlobalPosition = posSpawn;
 		GlobalRotation = new Vector3(0.0f, yawRad, 0.0f);
 		_camYaw = yawRad;
 
-		// Colisionador del chasis biselado en quilla (ConvexPolygonShape3D):
-		// - La panza central despeja brocales y mantiene apoyo realista si se revientan cauchos (sin hundirse en el asfalto).
-		// - Los extremos delantero/trasero y bordes inferiores suben en rampa (~45°) para subir y bajar aceras/brocales
-		//   SIN engancharse ni quedar atrapado contra el filo de ninguna acera!
-		float yLow = EsAutobus ? 0.34f : 0.14f;
-		float yBelt = EsAutobus ? 0.68f : 0.36f;
-		float yTop = Mathf.Max(yBelt + 0.35f, Spec.Dim.Y - 0.04f);
-		float hx = Spec.Dim.X * 0.47f;
-		float hz = Spec.Dim.Z * 0.475f;
-		float hxIn = hx * 0.72f;
-		float hzIn = hz * (EsAutobus ? 0.74f : 0.72f);
-		var hullPts = new Vector3[]
-		{
-			new(-hxIn, yLow,  -hzIn), new( hxIn, yLow,  -hzIn),
-			new(-hxIn, yLow,   hzIn), new( hxIn, yLow,   hzIn),
-			new(-hx,   yBelt, -hz),   new( hx,   yBelt, -hz),
-			new(-hx,   yBelt,  hz),   new( hx,   yBelt,  hz),
-			new(-hx,   yTop,  -hz),   new( hx,   yTop,  -hz),
-			new(-hx,   yTop,   hz),   new( hx,   yTop,   hz),
-		};
-		_colChasis = new CollisionShape3D
-		{
-			Name = "ColChasis",
-			Position = Vector3.Zero,
-			Shape = new ConvexPolygonShape3D { Points = hullPts }
-		};
-		AddChild(_colChasis);
+		// Colisionadores compuestos ajustados a la silueta real de cada vehículo (.glb):
+		// - Chasis inferior biselado en quilla (sube aceras/brocales sin engancharse)
+		// - Cabina, capó, maletero y (en Pickup) zona de carga/platón ABIERTA con piso real a Y=0.68m y barandas laterales!
+		ConstruirColisionadoresCarroceria();
 
 		ConstruirModelo(escenaCacheada, colorPintura);
 		ConstruirCollidersPuertas();
@@ -514,6 +492,137 @@ void fragment() {
 		else
 		{
 			Freeze = false;
+		}
+	}
+
+	private void ConstruirColisionadoresCarroceria()
+	{
+		float yLow = EsAutobus ? 0.34f : 0.14f;
+		float yBelt = EsAutobus ? 0.68f : 0.36f;
+		float hx = Spec.Dim.X * 0.47f;
+		float hz = Spec.Dim.Z * 0.475f;
+		float hxIn = hx * 0.72f;
+		float hzIn = hz * (EsAutobus ? 0.74f : 0.72f);
+
+		void AgregarCajaCol(string nombre, float x0, float x1, float y0, float y1, float z0, float z1)
+		{
+			Vector3 sz = new Vector3(Mathf.Max(0.05f, x1 - x0), Mathf.Max(0.05f, y1 - y0), Mathf.Max(0.05f, z1 - z0));
+			Vector3 cen = new Vector3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f);
+			AddChild(new CollisionShape3D
+			{
+				Name = nombre,
+				Position = cen,
+				Shape = new BoxShape3D { Size = sz }
+			});
+		}
+
+		void CrearBaseBiselada(float yBaseTop)
+		{
+			var hullPts = new Vector3[]
+			{
+				new(-hxIn, yLow,     -hzIn), new( hxIn, yLow,     -hzIn),
+				new(-hxIn, yLow,      hzIn), new( hxIn, yLow,      hzIn),
+				new(-hx,   yBelt,    -hz),   new( hx,   yBelt,    -hz),
+				new(-hx,   yBelt,     hz),   new( hx,   yBelt,     hz),
+				new(-hx,   yBaseTop, -hz),   new( hx,   yBaseTop, -hz),
+				new(-hx,   yBaseTop,  hz),   new( hx,   yBaseTop,  hz),
+			};
+			_colChasis = new CollisionShape3D
+			{
+				Name = "ColChasis",
+				Position = Vector3.Zero,
+				Shape = new ConvexPolygonShape3D { Points = hullPts }
+			};
+			AddChild(_colChasis);
+		}
+
+		if (EsAutobus)
+		{
+			CrearBaseBiselada(Mathf.Max(yBelt + 0.35f, Spec.Dim.Y - 0.04f));
+			return;
+		}
+
+		switch (Tipo)
+		{
+			case TipoVehiculoUrbano.Pickup:
+			{
+				// Perfil exacto de car_pickup.glb (W=2.07, H=1.70, L=5.18):
+				// - Piso de la zona de carga / platón a Y=0.68m -> al pararte atrás pisas REALMENTE dentro del platón!
+				CrearBaseBiselada(0.68f);
+				// Capó delantero (Z=-2.50..-1.24, tope Y=1.13m)
+				AgregarCajaCol("ColCapo", -hx * 0.96f, hx * 0.96f, 0.66f, 1.13f, -hz, -1.24f);
+				// Cabina principal con parabrisas biselado (Z=-1.26..+0.64, tope techo Y=1.67m)
+				float hxCab = hx * 0.92f;
+				var cabPts = new Vector3[]
+				{
+					new(-hxCab, 0.66f, -1.26f), new( hxCab, 0.66f, -1.26f),
+					new(-hxCab, 0.66f,  0.64f), new( hxCab, 0.66f,  0.64f),
+					new(-hxCab, 1.13f, -1.26f), new( hxCab, 1.13f, -1.26f),
+					new(-hxCab * 0.88f, 1.67f, -0.78f), new( hxCab * 0.88f, 1.67f, -0.78f),
+					new(-hxCab * 0.90f, 1.67f,  0.60f), new( hxCab * 0.90f, 1.67f,  0.60f),
+				};
+				AddChild(new CollisionShape3D { Name = "ColCabina", Shape = new ConvexPolygonShape3D { Points = cabPts } });
+				// Barandas laterales del platón y compuerta trasera (Y=0.68..1.18m), dejando hueco central abierto a Y=0.68m
+				AgregarCajaCol("ColPlatonIzq", -hx, -hx + 0.17f, 0.66f, 1.18f, 0.62f, hz);
+				AgregarCajaCol("ColPlatonDer",  hx - 0.17f, hx, 0.66f, 1.18f, 0.62f, hz);
+				AgregarCajaCol("ColCompuerta", -hx, hx, 0.66f, 1.18f, hz - 0.16f, hz);
+				break;
+			}
+			case TipoVehiculoUrbano.Sedan:
+			{
+				// car_sedan.glb: capó Y=0.88 (Z<-0.75), cabina Y=1.33 (Z=-0.75..1.32), maletero Y=0.90 (Z>1.32)
+				CrearBaseBiselada(0.88f);
+				AgregarCajaCol("ColCabina", -hx * 0.88f, hx * 0.88f, 0.86f, 1.33f, -0.68f, 1.28f);
+				break;
+			}
+			case TipoVehiculoUrbano.Sport:
+			{
+				// car_sport.glb: frente bajo Y=0.66, cabina Y=1.02 (Z=-0.65..1.12), trasera Y=0.80
+				CrearBaseBiselada(0.68f);
+				AgregarCajaCol("ColCabina", -hx * 0.86f, hx * 0.86f, 0.66f, 1.02f, -0.62f, 1.10f);
+				AgregarCajaCol("ColTrasera", -hx * 0.94f, hx * 0.94f, 0.66f, 0.82f, 1.08f, hz);
+				break;
+			}
+			case TipoVehiculoUrbano.SUV:
+			{
+				// car_suv.glb: capó Y=1.15 (Z<-1.08), techo cabina Y=1.71 (Z=-1.08..2.22)
+				CrearBaseBiselada(1.15f);
+				AgregarCajaCol("ColCabina", -hx * 0.90f, hx * 0.90f, 1.12f, 1.71f, -0.96f, hz * 0.96f);
+				break;
+			}
+			case TipoVehiculoUrbano.Offroad:
+			{
+				// car_offroad.glb: capó Y=1.08 (Z<-0.58), techo cabina Y=1.56 (Z=-0.58..1.85)
+				CrearBaseBiselada(1.08f);
+				AgregarCajaCol("ColCabina", -hx * 0.90f, hx * 0.90f, 1.05f, 1.56f, -0.56f, hz * 0.94f);
+				break;
+			}
+			case TipoVehiculoUrbano.Hatchback:
+			{
+				// car_hatchback.glb: capó Y=0.90 (Z<-0.85), techo Y=1.34 (Z=-0.75..1.72)
+				CrearBaseBiselada(0.90f);
+				AgregarCajaCol("ColCabina", -hx * 0.88f, hx * 0.88f, 0.88f, 1.34f, -0.72f, hz * 0.92f);
+				break;
+			}
+			case TipoVehiculoUrbano.Compact:
+			{
+				// car_compact.glb: capó Y=0.84 (Z<-0.75), techo Y=1.30 (Z=-0.65..1.45)
+				CrearBaseBiselada(0.84f);
+				AgregarCajaCol("ColCabina", -hx * 0.88f, hx * 0.88f, 0.82f, 1.30f, -0.62f, hz * 0.92f);
+				break;
+			}
+			case TipoVehiculoUrbano.Minivan:
+			{
+				// car_minivan.glb: trompa Y=1.12 (Z<-1.40), techo Y=1.75 (Z=-1.20..2.24)
+				CrearBaseBiselada(1.12f);
+				AgregarCajaCol("ColCabina", -hx * 0.90f, hx * 0.90f, 1.10f, 1.75f, -1.18f, hz * 0.96f);
+				break;
+			}
+			default:
+			{
+				CrearBaseBiselada(Mathf.Max(yBelt + 0.35f, Spec.Dim.Y - 0.04f));
+				break;
+			}
 		}
 	}
 
@@ -1654,17 +1763,19 @@ void fragment() {
 		Vector3 velH = new Vector3(frenteXZ.X, 0.0f, frenteXZ.Y) * vNueva;
 		LinearVelocity = new Vector3(velH.X, LinearVelocity.Y, velH.Z);
 
-		// Estabilización activa de balanceo/inclinación lateral en pendientes o avenidas peraltadas (evita que el bus quede ladeado o trabado en brocales)
+		// Estabilización activa de balanceo/inclinación lateral con signo CORRECTO por regla de la mano derecha:
+		// (+fwd) × right = (0,0,-1) × (1,0,0) = (0,-1,0) -> cuando right.Y > 0 (lado derecho levantado), +fwd baja el lado derecho!
+		// (-right) × fwd = (-1,0,0) × (0,0,-1) = (0,-1,0) -> cuando fwd.Y > 0 (nariz levantada), -right baja la nariz!
 		Vector3 rightBus = GlobalTransform.Basis.X;
 		Vector3 fwdBus = -GlobalTransform.Basis.Z;
 		float rollErr = Mathf.Clamp(rightBus.Y, -0.45f, 0.45f);
 		float pitchErr = Mathf.Clamp(fwdBus.Y, -0.35f, 0.35f);
-		Vector3 corrAng = (-fwdBus * (rollErr * 3.8f)) + (rightBus * (pitchErr * 1.4f));
+		Vector3 corrAng = (fwdBus * (rollErr * 4.8f)) + (-rightBus * (pitchErr * 1.8f));
 
 		AngularVelocity = new Vector3(
-			AngularVelocity.X * 0.72f + corrAng.X,
+			AngularVelocity.X * 0.65f + corrAng.X,
 			Mathf.Lerp(AngularVelocity.Y, yawRateObjetivo, Mathf.Clamp(dt * 12.0f, 0.0f, 1.0f)),
-			AngularVelocity.Z * 0.72f + corrAng.Z
+			AngularVelocity.Z * 0.65f + corrAng.Z
 		);
 
 		// Actualizar volante y giro visual de ruedas delanteras + rodado
@@ -2500,8 +2611,16 @@ void fragment() {
 
 		if (ruedasEnSuelo >= 2)
 		{
-			float rollDamp = 1.0f - Mathf.Clamp(dt * 4.5f, 0.0f, 0.45f);
-			AngularVelocity = new Vector3(AngularVelocity.X * rollDamp, AngularVelocity.Y, AngularVelocity.Z * rollDamp);
+			float rollDamp = 1.0f - Mathf.Clamp(dt * (EsAutobus ? 7.5f : 4.5f), 0.0f, 0.55f);
+			Vector3 ang = new Vector3(AngularVelocity.X * rollDamp, AngularVelocity.Y, AngularVelocity.Z * rollDamp);
+			if (EsAutobus && GlobalTransform.Basis.Y.Y > 0.70f)
+			{
+				// Barra estabilizadora anti-vuelco realista para el autobús al tomar curvas (con IA o conducido por el jugador)
+				Vector3 fwdStab = -GlobalTransform.Basis.Z;
+				float rollBus = Mathf.Clamp(GlobalTransform.Basis.X.Y, -0.40f, 0.40f);
+				ang += fwdStab * (rollBus * 3.2f * dt * 10.0f);
+			}
+			AngularVelocity = ang;
 		}
 
 		// Si el piloto suave del autobús IA ya controló velocidad horizontal y dirección este tick, conservar la suspensión vertical y salir limpio

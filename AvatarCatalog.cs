@@ -75,7 +75,12 @@ public static class AvatarCatalog
 	public const string RutaLocoLandSoft = "res://assets/animations/loco_land_soft.res";
 	public const string RutaLocoLandHeavy = "res://assets/animations/loco_land_heavy.res";
 	public const string RutaProneCrawl = "res://assets/animations/prone_crawl.res";
+	public const string RutaProneCrawlBwd = "res://assets/animations/prone_crawl_bwd.res";
+	public const string RutaProneCrawlLeft = "res://assets/animations/prone_crawl_left.res";
+	public const string RutaProneCrawlRight = "res://assets/animations/prone_crawl_right.res";
 	public const string RutaProneIdle = "res://assets/animations/prone_idle.res";
+	public const string RutaProneEnter = "res://assets/animations/prone_enter.res";
+	public const string RutaProneExit = "res://assets/animations/prone_exit.res";
 	public const string RutaSitEnter = "res://assets/animations/sit_enter.res";
 	public const string RutaSitIdle = "res://assets/animations/sit_idle.res";
 	public const string RutaSitTalking = "res://assets/animations/sit_talking.res";
@@ -259,7 +264,12 @@ public static class AvatarCatalog
 			("loco_land_heavy", RutaLocoLandHeavy, Animation.LoopModeEnum.None),
 			("loco_lay_to_idle", "res://assets/animations/loco_lay_to_idle.res", Animation.LoopModeEnum.None),
 			("prone_crawl", RutaProneCrawl, Animation.LoopModeEnum.Linear),
+			("prone_crawl_bwd", RutaProneCrawlBwd, Animation.LoopModeEnum.Linear),
+			("prone_crawl_left", RutaProneCrawlLeft, Animation.LoopModeEnum.Linear),
+			("prone_crawl_right", RutaProneCrawlRight, Animation.LoopModeEnum.Linear),
 			("prone_idle", RutaProneIdle, Animation.LoopModeEnum.Linear),
+			("prone_enter", RutaProneEnter, Animation.LoopModeEnum.None),
+			("prone_exit", RutaProneExit, Animation.LoopModeEnum.None),
 		};
 		foreach (var (nombre, ruta, loop) in clips)
 		{

@@ -366,6 +366,9 @@ public partial class Jugador : CharacterBody3D
 	private bool _terceraPersona = true;
 	private float _pitchCamaraRad = 0.0f;
 	private Vector3 _camaraPosActualLocal = new Vector3(0.48f, 1.54f, 2.35f);
+	private float _camDist3PObjetivo = 2.35f;
+	private float _camDist3PActual = 2.35f;
+	private Vector3 _camPivote3PActual = new Vector3(0.48f, 1.54f, 0.0f);
 
 	private bool _grappleActivo = false;
 	private Vector3 _grappleDestino = Vector3.Zero;
@@ -2403,9 +2406,26 @@ public partial class Jugador : CharacterBody3D
 		_tactil?.QueueRedraw();
 	}
 
+	public void EntrarModoCasualMovil()
+	{
+		if (EstaMuerto || EnVehiculo || _modoDron) return;
+		if (_modoFightActivo)
+		{
+			_modoFightActivo = false;
+			_kfBloqueando = false;
+			_kfBloqueoMovil = false;
+			_avatarRig?.EstablecerModoKungFu(false);
+		}
+		_sinArmaCasual = true;
+		_tactil?.DesactivarAutoFire();
+		AplicarEstadoModoCasual();
+		_combate?.MostrarAlerta("MODO CASUAL — Sin arma (caminar / trote / correr / prone)", 2.3f);
+	}
+
 	public void NotificarCambioMarchaMovil(int modo)
 	{
-		if (modo == 3)
+		int m = Mathf.PosMod(modo, 4);
+		if (m == 3)
 		{
 			// Prone en móvil: respeta Modo Casual (sin armas) o el arma equipada actualmente
 			EstablecerProne(true);
@@ -2413,25 +2433,18 @@ public partial class Jugador : CharacterBody3D
 		}
 		if (EnProne)
 		{
+			// Al levantarse desde prone SIEMPRE conserva el arma equipada (nunca bota el arma al ciclar!)
 			EstablecerProne(false, silencioso: true);
-		}
-		if (modo == 4)
-		{
-			_sinArmaCasual = true;
-			_tactil?.EstablecerModoMarcha(0);
-			AplicarEstadoModoCasual();
-			_combate?.MostrarAlerta("MODO CASUAL — Sin arma (camina, trota, corre o prone)", 2.2f);
-			return;
 		}
 		AplicarEstadoModoCasual();
 		string sufijo = _sinArmaCasual ? " (Sin arma)" : "";
-		string msg = modo switch
+		string msg = m switch
 		{
 			2 => $"MODO CORRER{sufijo} — Velocidad máxima",
 			1 => $"MODO TROTE{sufijo} — Ritmo intermedio",
 			_ => $"MODO CAMINAR{sufijo}"
 		};
-		_combate?.MostrarAlerta(msg, 2.0f);
+		_combate?.MostrarAlerta(msg, 1.8f);
 	}
 
 	private void SeleccionarArma(ArmaTipo arma, bool salirDeCasual = true)
@@ -3269,6 +3282,8 @@ public partial class Jugador : CharacterBody3D
 
 			_pitchCamaraRad = Mathf.Clamp(_pitchCamaraRad - mouseMotion.Relative.Y * sensZoom, Mathf.DegToRad(-85.0f), Mathf.DegToRad(85.0f));
 			_camara.Rotation = new Vector3(_pitchCamaraRad, 0.0f, 0.0f);
+			_avatarRig?.ActualizarPitchEnVivo(_pitchCamaraRad);
+			SincronizarOrbitaCamara3P(0.0f);
 		}
 		else if (@event is InputEventMouseButton mouseBtn && mouseBtn.Pressed)
 		{
@@ -3443,6 +3458,51 @@ public partial class Jugador : CharacterBody3D
 		bool sawActiva = sawEq && _tiempoMotosierraActiva > 0.0f;
 		bool grappleJalando = armaLista && _grappleActivo;
 		_gestor?.Audio?.ActualizarAudioArmasContinuas(dt, flamerEq, sawEq, sawActiva, grappleJalando, _grappleTiempoActivo);
+	}
+
+	public override void _Process(double delta)
+	{
+		SincronizarOrbitaCamara3P((float)delta);
+	}
+
+	/// <summary>
+	/// Sincroniza posición y rotación orbital de la cámara 3ª persona a velocidad de renderizado (60+ FPS),
+	/// evitando cualquier desfase 30 Hz / 60 Hz y eliminando el temblor vertical del avatar al subir/bajar el ratón.
+	/// </summary>
+	private void SincronizarOrbitaCamara3P(float dt)
+	{
+		if (_camara == null || !_terceraPersona || _modoDron || EnVehiculo || BinocularesActivos || EnInspectorSandbox || EnModoGeneral || EscondidoEnTanqueAgua || EstaMuerto)
+			return;
+
+		Vector3 pivObj;
+		float pitchEff;
+		if (EnAsiento)
+		{
+			pivObj = new Vector3(0.42f, 1.15f, 0.25f);
+			pitchEff = _pitchCamaraRad;
+		}
+		else if (EnProne)
+		{
+			pivObj = new Vector3(0.42f, 0.56f, 0.05f);
+			pitchEff = Mathf.Clamp(_pitchCamaraRad, Mathf.DegToRad(-28.0f), Mathf.DegToRad(36.0f));
+		}
+		else
+		{
+			pivObj = new Vector3(0.48f, 1.54f, 0.0f);
+			pitchEff = _pitchCamaraRad;
+		}
+
+		if (dt > 0.0f)
+		{
+			_camPivote3PActual = _camPivote3PActual.Lerp(pivObj, Mathf.Clamp(dt * 18.0f, 0.0f, 1.0f));
+			float velDist = (_camDist3PObjetivo < _camDist3PActual) ? 26.0f : 12.0f;
+			_camDist3PActual = Mathf.Lerp(_camDist3PActual, _camDist3PObjetivo, Mathf.Clamp(dt * velDist, 0.0f, 1.0f));
+		}
+
+		Basis pitchBasis = Basis.FromEuler(new Vector3(pitchEff, 0.0f, 0.0f));
+		_camaraPosActualLocal = _camPivote3PActual + pitchBasis.Z * _camDist3PActual;
+		_camara.Position = _camaraPosActualLocal;
+		_camara.Rotation = new Vector3(_pitchCamaraRad, 0.0f, 0.0f);
 	}
 
 	public override void _PhysicsProcess(double delta)
@@ -4261,6 +4321,8 @@ public partial class Jugador : CharacterBody3D
 		RotateY(-rel.X * sensZoom);
 		_pitchCamaraRad = Mathf.Clamp(_pitchCamaraRad - rel.Y * sensZoom, Mathf.DegToRad(-85.0f), Mathf.DegToRad(85.0f));
 		_camara.Rotation = new Vector3(_pitchCamaraRad, 0.0f, 0.0f);
+		_avatarRig?.ActualizarPitchEnVivo(_pitchCamaraRad);
+		SincronizarOrbitaCamara3P(0.0f);
 	}
 
 	public void AjustarZoomTactil(float deltaDistPx, float viewportHeight)
@@ -6394,9 +6456,9 @@ public partial class Jugador : CharacterBody3D
 						var qSit = PhysicsRayQueryParameters3D.Create(pivW, desW);
 						qSit.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
 						var hitSit = spSit.IntersectRay(qSit);
-						posObjLocal = hitSit.Count > 0
-							? GlobalTransform.AffineInverse() * (pivW + (desW - pivW).Normalized() * Mathf.Max(0.40f, pivW.DistanceTo(hitSit["position"].AsVector3()) - 0.16f))
-							: desLocalSit;
+						_camDist3PObjetivo = hitSit.Count > 0
+							? Mathf.Max(0.40f, pivW.DistanceTo(hitSit["position"].AsVector3()) - 0.16f)
+							: 1.95f;
 					}
 					else
 					{
@@ -6418,9 +6480,9 @@ public partial class Jugador : CharacterBody3D
 						var qP = PhysicsRayQueryParameters3D.Create(pivW, desW);
 						qP.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
 						var hitP = spP.IntersectRay(qP);
-						posObjLocal = hitP.Count > 0
-							? GlobalTransform.AffineInverse() * (pivW + (desW - pivW).Normalized() * Mathf.Max(0.42f, pivW.DistanceTo(hitP["position"].AsVector3()) - 0.16f))
-							: desLocalProne;
+						_camDist3PObjetivo = hitP.Count > 0
+							? Mathf.Max(0.42f, pivW.DistanceTo(hitP["position"].AsVector3()) - 0.16f)
+							: 2.15f;
 					}
 					else
 					{
@@ -6439,17 +6501,9 @@ public partial class Jugador : CharacterBody3D
 					var qCam = PhysicsRayQueryParameters3D.Create(pivWorld, desWorld);
 					qCam.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
 					var hitCam = space.IntersectRay(qCam);
-					if (hitCam.Count > 0)
-					{
-						Vector3 hp = hitCam["position"].AsVector3();
-						float distSafe = Mathf.Max(0.45f, pivWorld.DistanceTo(hp) - 0.18f);
-						Vector3 safeWorld = pivWorld + (desWorld - pivWorld).Normalized() * distSafe;
-						posObjLocal = GlobalTransform.AffineInverse() * safeWorld;
-					}
-					else
-					{
-						posObjLocal = deseadaLocal;
-					}
+					_camDist3PObjetivo = hitCam.Count > 0
+						? Mathf.Max(0.45f, pivWorld.DistanceTo(hitCam["position"].AsVector3()) - 0.18f)
+						: 2.35f;
 				}
 				else
 				{
@@ -6460,8 +6514,13 @@ public partial class Jugador : CharacterBody3D
 					posObjLocal = eyeBase + new Vector3(0.0f, bobFps, _retroceso * 0.07f);
 				}
 			}
-			_camaraPosActualLocal = _camaraPosActualLocal.Lerp(posObjLocal, Mathf.Clamp(dt * 20.0f, 0.0f, 1.0f));
-			_camara.Position = _camaraPosActualLocal;
+			// En 3ª persona a pie la órbita se aplica exclusivamente en _Process / _Input a 60+ FPS (0 temblor vertical!)
+			bool usarOrbitaRender3P = !_modoDron && !EnVehiculo && !BinocularesActivos && _terceraPersona;
+			if (!usarOrbitaRender3P)
+			{
+				_camaraPosActualLocal = _camaraPosActualLocal.Lerp(posObjLocal, Mathf.Clamp(dt * 20.0f, 0.0f, 1.0f));
+				_camara.Position = _camaraPosActualLocal;
+			}
 		}
 
 		if (_sacudida > 0.001f)
@@ -8130,9 +8189,11 @@ public partial class Jugador : CharacterBody3D
 				else if (colNodo.HasMeta("is_reja_parque"))
 				{
 					tipoMira = ReticulaTactica.TipoObjetivoMira.Destructible;
-					_objetivoLabel.AddThemeColorOverride("font_color", new Color(0.55f, 0.96f, 0.62f));
+					bool esMuroEst = colNodo.HasMeta("is_muro_estadio");
+					_objetivoLabel.AddThemeColorOverride("font_color", esMuroEst ? new Color(0.98f, 0.86f, 0.45f) : new Color(0.55f, 0.96f, 0.62f));
 					string secReja = colNodo.HasMeta("reja_sector") ? (string)colNodo.GetMeta("reja_sector") : "Parque Santos Michelena";
-					_objetivoLabel.Text = $"REJA DEL PARQUE · {secReja.ToUpperInvariant()} (DESTRUCTIBLE)  |  {dist:F1} m";
+					string prefijo = esMuroEst ? "MURO DEL ESTADIO" : "REJA DEL PARQUE";
+					_objetivoLabel.Text = $"{prefijo} · {secReja.ToUpperInvariant()} (DESTRUCTIBLE)  |  {dist:F1} m";
 				}
 				else if (colNodo.HasMeta("is_carros_ambient"))
 				{

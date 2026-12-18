@@ -2727,6 +2727,17 @@ public partial class EdificioInterior : Node3D
 			float largoReal = uMaxValido - uStart;
 			if (largoReal < 0.65f) continue;
 
+			Vector2 segA = c + dirEje * (lado * uStart);
+			Vector2 segB = c + dirEje * (lado * uMaxValido);
+			// Doble verificación continua segmento-vs-AABB contra el hueco de escalera/ascensor y aristas del perímetro
+			if (hueco.Existe && SegmentoIntersectaAabb2D(segA, segB,
+				hueco.MinX - huecoPadX, hueco.MaxX + huecoPadX,
+				hueco.MinZ - huecoPadZ, hueco.MaxZ + huecoPadZ))
+			{
+				continue;
+			}
+			if (SegmentoIntersectaPoligono(segA, segB, fp)) continue;
+
 			float off = lado * (uStart + largoReal * 0.5f);
 			Vector2 pt = c + dirEje * off;
 			float hTab = Mathf.Max(2.2f, AltoPiso - 0.14f);
@@ -3412,16 +3423,95 @@ public partial class EdificioInterior : Node3D
 		return new Vector2(a.X + (b.X - a.X) * t, zVal);
 	}
 
-	private static bool RectanguloDentroDePoligono(Vector2 c, float hx, float hz, Vector2[] fp)
+	public static bool SegmentoIntersectaAabb2D(Vector2 a, Vector2 b, float x0, float x1, float z0, float z1)
 	{
-		return PuntoEnPoligono(c, fp) &&
-			   PuntoEnPoligono(new Vector2(c.X - hx, c.Y - hz), fp) &&
-			   PuntoEnPoligono(new Vector2(c.X + hx, c.Y - hz), fp) &&
-			   PuntoEnPoligono(new Vector2(c.X + hx, c.Y + hz), fp) &&
-			   PuntoEnPoligono(new Vector2(c.X - hx, c.Y + hz), fp);
+		float dx = b.X - a.X;
+		float dz = b.Y - a.Y;
+		float t0 = 0.0f;
+		float t1 = 1.0f;
+
+		if (Mathf.Abs(dx) < 1e-7f)
+		{
+			if (a.X < x0 || a.X > x1) return false;
+		}
+		else
+		{
+			float inv = 1.0f / dx;
+			float tx0 = (x0 - a.X) * inv;
+			float tx1 = (x1 - a.X) * inv;
+			if (tx0 > tx1) (tx0, tx1) = (tx1, tx0);
+			t0 = Mathf.Max(t0, tx0);
+			t1 = Mathf.Min(t1, tx1);
+			if (t0 > t1) return false;
+		}
+
+		if (Mathf.Abs(dz) < 1e-7f)
+		{
+			if (a.Y < z0 || a.Y > z1) return false;
+		}
+		else
+		{
+			float inv = 1.0f / dz;
+			float tz0 = (z0 - a.Y) * inv;
+			float tz1 = (z1 - a.Y) * inv;
+			if (tz0 > tz1) (tz0, tz1) = (tz1, tz0);
+			t0 = Mathf.Max(t0, tz0);
+			t1 = Mathf.Min(t1, tz1);
+			if (t0 > t1) return false;
+		}
+		return t0 <= t1;
 	}
 
-	private static float DistanciaMinimaAPerimetro(Vector2 p, Vector2[] fp)
+	private static bool SegmentosIntersectan2D(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+	{
+		float Cross(Vector2 p1, Vector2 p2, Vector2 p3)
+			=> (p2.X - p1.X) * (p3.Y - p1.Y) - (p2.Y - p1.Y) * (p3.X - p1.X);
+		float d1 = Cross(a, b, c);
+		float d2 = Cross(a, b, d);
+		float d3 = Cross(c, d, a);
+		float d4 = Cross(c, d, b);
+		return ((d1 > 0.0f && d2 < 0.0f) || (d1 < 0.0f && d2 > 0.0f)) &&
+		       ((d3 > 0.0f && d4 < 0.0f) || (d3 < 0.0f && d4 > 0.0f));
+	}
+
+	private static bool SegmentoIntersectaPoligono(Vector2 a, Vector2 b, Vector2[] fp)
+	{
+		int n = fp.Length;
+		for (int i = 0; i < n; i++)
+		{
+			if (SegmentosIntersectan2D(a, b, fp[i], fp[(i + 1) % n])) return true;
+		}
+		return false;
+	}
+
+	private static bool RectanguloDentroDePoligono(Vector2 c, float hx, float hz, Vector2[] fp)
+	{
+		if (!PuntoEnPoligono(c, fp) ||
+		    !PuntoEnPoligono(new Vector2(c.X - hx, c.Y - hz), fp) ||
+		    !PuntoEnPoligono(new Vector2(c.X + hx, c.Y - hz), fp) ||
+		    !PuntoEnPoligono(new Vector2(c.X + hx, c.Y + hz), fp) ||
+		    !PuntoEnPoligono(new Vector2(c.X - hx, c.Y + hz), fp))
+		{
+			return false;
+		}
+
+		// En edificios cóncavos (en L / U), comprobar además que ninguna arista del perímetro corte el rectángulo
+		float x0 = c.X - hx;
+		float x1 = c.X + hx;
+		float z0 = c.Y - hz;
+		float z1 = c.Y + hz;
+		int n = fp.Length;
+		for (int i = 0; i < n; i++)
+		{
+			if (SegmentoIntersectaAabb2D(fp[i], fp[(i + 1) % n], x0, x1, z0, z1))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	public static float DistanciaMinimaAPerimetro(Vector2 p, Vector2[] fp)
 	{
 		float minSq = float.MaxValue;
 		int n = fp.Length;

@@ -1,6 +1,6 @@
 {
-  "bin_version": 135,
-  "bin_version_name": "1.134",
-  "pck_version": 134,
-  "changelog": "v1.134: Eliminado efecto salto de cuadros (20Hz/max 2 pasos) y cortes de 200-4158ms en Moto G15: AO O(N^2) omitido en ReconstruirChunk movil, desacople malla/colision, hibernacion del autobus >110m (0 reincorporaciones), tope de colapsos 4/frame + purga agresiva destructibles, hidratacion de interiores solo caminando lento <=7m, y -487 Label3D en asfalto movil."
+  "bin_version": 137,
+  "bin_version_name": "1.136",
+  "pck_version": 136,
+  "changelog": "Muro perimetral del estadio continuo por Av. David Concepcion sin huecos; Estadio Jose Perez Colmenares encajado 100% dentro del muro sin invadir Av. Campo Elias; nuevas animaciones Crawl 4 direcciones + Enter/Exit sin rifle invisible en Prone."
 }

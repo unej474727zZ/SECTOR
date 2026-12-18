@@ -27,8 +27,9 @@ public partial class EstadiosMaracay : Node3D
 	private float _acumLuces = 0.0f;
 
 	// Centros reales verificados contra Overture Maps / Satélite (origen -67.618725, 10.259600)
-	// Estadio José Pérez Colmenares: home plate al sur, outfield hacia el norte (Av. David Concepción)
-	private static readonly Vector2 ColmenaresHomeXZ = new Vector2(802.5f, -56.0f);
+	// Estadio José Pérez Colmenares: home plate al sur, outfield hacia el norte (Av. David Concepción),
+	// encajado estrictamente dentro del muro perimetral (jamás sobresale hacia Av. Campo Elías ni Av. David Concepción)
+	private static readonly Vector2 ColmenaresHomeXZ = new Vector2(782.0f, -58.5f);
 	private static readonly Vector2 ColmenaresFwd = new Vector2(-0.0284f, -0.9996f).Normalized(); // hacia Center Field (N)
 	private static readonly Vector2 ColmenaresRight = new Vector2(0.9996f, -0.0284f).Normalized(); // hacia 1B / RF (E)
 
@@ -119,7 +120,7 @@ public partial class EstadiosMaracay : Node3D
 	public static bool EstaDentroDeEstadios(float x, float z)
 	{
 		// 1) Estadio José Pérez Colmenares (círculo/caja exacta del complejo)
-		if (x >= 696.0f && x <= 902.0f && z >= -184.0f && z <= -12.0f) return true;
+		if (x >= 680.0f && x <= 878.0f && z >= -184.0f && z <= -18.0f) return true;
 
 		// 2) Estadio Olímpico Hermanos Ghersi Páez (en coordenadas locales rotadas)
 		float dx = x - GhersiCentroXZ.X;
@@ -138,8 +139,8 @@ public partial class EstadiosMaracay : Node3D
 	{
 		// anguloRad = 0 en Center Field (N), -PI/4 en Left Field (3B), +PI/4 en Right Field (1B)
 		float t = Mathf.Clamp(Mathf.Abs(anguloRad) / (Mathf.Pi * 0.25f), 0.0f, 1.0f);
-		// 122m (400ft) al centro, 114m a power alleys, 100m (328ft) a las rayas LF/RF
-		return Mathf.Lerp(122.0f, 100.0f, t * t);
+		// 118m al centro, 110m a power alleys, 96m a las rayas LF/RF (100% dentro del complejo perimetral)
+		return Mathf.Lerp(118.0f, 96.0f, t * t);
 	}
 
 	private Vector2 PuntoColmenares(float forwardDist, float rightDist)
@@ -252,11 +253,11 @@ public partial class EstadiosMaracay : Node3D
 		AgregarConoPlano(stCampo, lomaXZ, 2.75f, 0.20f, 0.48f, 14, colArcilla);
 		AgregarQuadRotadoPlano(stCampo, lomaXZ, 0.72f, 0.22f, yawColm, 0.50f, colBlanco);
 
-		// Líneas de foul (LF y RF, 100m cada una) + bases (1B, 2B, 3B, Home)
+		// Líneas de foul (LF y RF, 95.5m cada una) + bases (1B, 2B, 3B, Home)
 		Vector2 dirLF = (ColmenaresFwd - ColmenaresRight).Normalized();
 		Vector2 dirRF = (ColmenaresFwd + ColmenaresRight).Normalized();
-		AgregarLineaPlano(stCampo, ColmenaresHomeXZ, ColmenaresHomeXZ + dirLF * 99.5f, 0.24f, 0.22f, colBlanco);
-		AgregarLineaPlano(stCampo, ColmenaresHomeXZ, ColmenaresHomeXZ + dirRF * 99.5f, 0.24f, 0.22f, colBlanco);
+		AgregarLineaPlano(stCampo, ColmenaresHomeXZ, ColmenaresHomeXZ + dirLF * 95.5f, 0.24f, 0.22f, colBlanco);
+		AgregarLineaPlano(stCampo, ColmenaresHomeXZ, ColmenaresHomeXZ + dirRF * 95.5f, 0.24f, 0.22f, colBlanco);
 
 		Vector2 base1 = ColmenaresHomeXZ + dirRF * 27.43f;
 		Vector2 base2 = PuntoColmenares(38.79f, 0.0f);
@@ -284,8 +285,8 @@ public partial class EstadiosMaracay : Node3D
 		}
 
 		// 2 Postes de Foul amarillos (16m de alto en esquinas LF y RF)
-		Vector2 posFoulLF = ColmenaresHomeXZ + dirLF * 99.8f;
-		Vector2 posFoulRF = ColmenaresHomeXZ + dirRF * 99.8f;
+		Vector2 posFoulLF = ColmenaresHomeXZ + dirLF * 95.8f;
+		Vector2 posFoulRF = ColmenaresHomeXZ + dirRF * 95.8f;
 		AgregarCajaEstructural(stEst, carasCol, posFoulLF, 0.36f, 16.5f, 0.36f, yawColm, 0.0f, colAmarilloHr);
 		AgregarCajaEstructural(stEst, carasCol, posFoulRF, 0.36f, 16.5f, 0.36f, yawColm, 0.0f, colAmarilloHr);
 
@@ -293,8 +294,8 @@ public partial class EstadiosMaracay : Node3D
 		// Envuelve desde la línea de 3B (LF) -> detrás de Home Plate -> línea de 1B (RF)
 		const int segsGrada = 24;
 		const int numEscalones = 10;
-		const float anchoEscalon = 2.15f;
-		const float altoEscalon = 0.96f;
+		const float anchoEscalon = 1.90f;
+		const float altoEscalon = 0.94f;
 		const float alturaMuroFrontal = 1.25f;
 
 		Vector2[] curvaInner = new Vector2[segsGrada + 1];
@@ -307,17 +308,17 @@ public partial class EstadiosMaracay : Node3D
 			Vector2 backDir = -ColmenaresFwd;
 			Vector2 radial = backDir * Mathf.Cos(ang) + ColmenaresRight * Mathf.Sin(ang);
 
-			// Perfil realista de herradura: cerca de home (r=15.5m), abriéndose a lo largo de 3B y 1B hasta ~94m
+			// Perfil realista de herradura: cerca de home (r=15.0m), abriéndose a lo largo de 3B y 1B hasta 85m (estrictamente dentro del muro!)
 			float absDeg = Mathf.Abs(Mathf.RadToDeg(ang));
 			float radio;
 			if (absDeg <= 45.0f)
 			{
-				radio = Mathf.Lerp(15.5f, 22.5f, (absDeg / 45.0f) * (absDeg / 45.0f));
+				radio = Mathf.Lerp(15.0f, 21.5f, (absDeg / 45.0f) * (absDeg / 45.0f));
 			}
 			else
 			{
 				float tAla = (absDeg - 45.0f) / 77.0f;
-				radio = Mathf.Lerp(22.5f, 92.0f, Mathf.Pow(tAla, 1.18f));
+				radio = Mathf.Lerp(21.5f, 85.0f, Mathf.Pow(tAla, 1.18f));
 			}
 
 			curvaInner[i] = ColmenaresHomeXZ + radial * radio;
@@ -461,7 +462,7 @@ public partial class EstadiosMaracay : Node3D
 		AgregarCajaEstructural(stEst, carasCol, dugout3B, 14.0f, 2.3f, 3.4f, yawColm + Mathf.Pi * 0.25f, 0.0f, colConcretoOsc);
 
 		// 1F. Gran Pizarra Electrónica en Center-Right Field ("ESTADIO JOSÉ PÉREZ COLMENARES · TIGRES DE ARAGUA")
-		Vector2 pizarraXZ = PuntoColmenares(123.5f, 24.0f);
+		Vector2 pizarraXZ = PuntoColmenares(119.5f, 22.0f);
 		float yPiz = _mundo.ObtenerAlturaSuelo(pizarraXZ.X, pizarraXZ.Y);
 		float yawPiz = Mathf.Atan2(-ColmenaresFwd.X, -ColmenaresFwd.Y) - 0.16f;
 		var pizNode = new StaticBody3D
@@ -525,15 +526,15 @@ public partial class EstadiosMaracay : Node3D
 			VisibilityRangeEnd = _visEstructura
 		});
 
-		// 1G. 6 Torres de Iluminación reales del Estadio de Béisbol (36m)
+		// 1G. 6 Torres de Iluminación reales del Estadio de Béisbol (36m, estrictamente dentro del muro perimetral)
 		Vector2[] posTorresColm =
 		{
-			PuntoColmenares(-26.0f, -44.0f), // 3B sur-oeste
-			PuntoColmenares(36.0f, -84.0f),  // LF oeste
-			PuntoColmenares(106.0f, -52.0f), // LF-CF norte-oeste
-			PuntoColmenares(106.0f, 52.0f),  // RF-CF norte-este
-			PuntoColmenares(36.0f, 84.0f),   // RF este
-			PuntoColmenares(-26.0f, 44.0f),  // 1B sur-este
+			PuntoColmenares(-25.0f, -42.0f), // 3B sur-oeste
+			PuntoColmenares(34.0f, -79.0f),  // LF oeste
+			PuntoColmenares(102.0f, -50.0f), // LF-CF norte-oeste
+			PuntoColmenares(102.0f, 50.0f),  // RF-CF norte-este
+			PuntoColmenares(34.0f, 79.0f),   // RF este
+			PuntoColmenares(-25.0f, 42.0f),  // 1B sur-este
 		};
 		Vector2 centroJuego = PuntoColmenares(48.0f, 0.0f);
 		foreach (var pt in posTorresColm)

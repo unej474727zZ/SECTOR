@@ -29,6 +29,7 @@ public partial class EdificioDestructible : Node3D
 	private readonly Dictionary<PiezaEstructural, (Vector2 a, Vector2 b, Vector2 c, float area)> _triLosa = new();
 	private readonly HashSet<PiezaEstructural> _esDintel = new();
 	private readonly HashSet<PiezaEstructural> _enColapso = new();
+	private readonly List<Node3D> _cimientosEstaticos = new();
 	private int _totalAristasP0 = 0;
 	private bool _esMovil = false;
 	private bool _esGpuIntegrada = false;
@@ -51,6 +52,7 @@ public partial class EdificioDestructible : Node3D
 		_triLosa.Clear();
 		_esDintel.Clear();
 		_enColapso.Clear();
+		_cimientosEstaticos.Clear();
 		_totalAristasP0 = 0;
 		Name = $"EdificioDestructible_{registro.Id:D4}";
 
@@ -82,8 +84,8 @@ public partial class EdificioDestructible : Node3D
 		for (int i = 0; i < n; i++) area2 += fp[i].X * fp[(i + 1) % n].Y - fp[(i + 1) % n].X * fp[i].Y;
 		float signCW = area2 >= 0.0f ? 1.0f : -1.0f;
 
-		// 0. Placa base interior (para poder caminar dentro de la casa al abrir boquetes o entrar por la puerta sin hundirse)
-		CrearPisoBaseInterior(fp, registro.RoofTris, pisoBaseY - 0.10f, gestor.MaterialPisoInterior);
+		// 0. Placa base interior con faldón cimentado hasta BaseY (jamás flota en pendiente ni permite meterse debajo; se retira al colapsar PB)
+		CrearPisoBaseInterior(fp, registro.RoofTris, pisoBaseY - 0.10f, registro.BaseY - 0.65f, signCW, gestor.MaterialPisoInterior);
 
 		var aristasConParedP0 = new HashSet<int>();
 
@@ -262,6 +264,7 @@ public partial class EdificioDestructible : Node3D
 							});
 							cimBody.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = tamCim } });
 							AddChild(cimBody);
+							_cimientosEstaticos.Add(cimBody);
 						}
 
 						// Dintel rompible encima del vano abierto de la puerta
@@ -406,6 +409,7 @@ public partial class EdificioDestructible : Node3D
 		});
 		rampa.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = tam } });
 		AddChild(rampa);
+		_cimientosEstaticos.Add(rampa);
 	}
 
 	private void GenerarTabiquesInterioresPiso(
@@ -434,38 +438,60 @@ public partial class EdificioDestructible : Node3D
 		float largoAla = Mathf.Max(0.8f, mitad - puertaMedia);
 		Vector2 dirEje = dividirEnX ? new Vector2(0.0f, 1.0f) : new Vector2(1.0f, 0.0f);
 
+		bool ejeEscX = hueco.Existe && ((hueco.MaxX - hueco.MinX) >= (hueco.MaxZ - hueco.MinZ));
+		float exMinX = hueco.MinX - (ejeEscX ? 2.15f : 1.05f) - 0.16f;
+		float exMaxX = hueco.MaxX + (ejeEscX ? 2.15f : 1.05f) + 0.16f;
+		float exMinZ = hueco.MinZ - (ejeEscX ? 1.05f : 2.15f) - 0.16f;
+		float exMaxZ = hueco.MaxZ + (ejeEscX ? 1.05f : 2.15f) + 0.16f;
+
 		for (int lado = -1; lado <= 1; lado += 2)
 		{
-			float offsetCentro = lado * (puertaMedia + largoAla * 0.5f);
-			Vector2 pt = new Vector2(cx, cz) + dirEje * offsetCentro;
-			Vector2 ext1 = pt - dirEje * (largoAla * 0.5f);
-			Vector2 ext2 = pt + dirEje * (largoAla * 0.5f);
+			// Recorrer el ala en pasos finos (0.15m) para recortar limpiamente antes de llegar a fachada cóncava o escalera
+			float uStart = puertaMedia;
+			float uEnd = puertaMedia + largoAla;
+			float uMaxValido = uStart;
+			for (float u = uStart + 0.15f; u <= uEnd + 0.01f; u += 0.15f)
+			{
+				float uTest = Mathf.Min(u, uEnd);
+				Vector2 pTest = new Vector2(cx, cz) + dirEje * (lado * uTest);
+				if (!PuntoEnPoligono(pTest, fp)) break;
+				if (hueco.Existe && pTest.X > exMinX && pTest.X < exMaxX && pTest.Y > exMinZ && pTest.Y < exMaxZ) break;
+				uMaxValido = uTest;
+			}
+			float largoReal = uMaxValido - uStart;
+			if (largoReal < 0.80f) continue;
+
+			Vector2 ext1 = new Vector2(cx, cz) + dirEje * (lado * uStart);
+			Vector2 ext2 = new Vector2(cx, cz) + dirEje * (lado * uMaxValido);
+			Vector2 pt = (ext1 + ext2) * 0.5f;
 			if (!PuntoEnPoligono(pt, fp) || !PuntoEnPoligono(ext1, fp) || !PuntoEnPoligono(ext2, fp)) continue;
 
-			// No cruzar jamás el hueco de la escalera / ascensor ni sus zonas de entrada/salida (+2.15m en eje de subida)
-			if (hueco.Existe)
+			// Prueba geométrica EXACTA segmento-vs-AABB: jamás atravesar hueco de escalera/ascensor ni desembarcos!
+			if (hueco.Existe && EdificioInterior.SegmentoIntersectaAabb2D(ext1, ext2, exMinX, exMaxX, exMinZ, exMaxZ))
 			{
-				bool ejeEscX = (hueco.MaxX - hueco.MinX) >= (hueco.MaxZ - hueco.MinZ);
-				float exMinX = hueco.MinX - (ejeEscX ? 2.15f : 1.05f);
-				float exMaxX = hueco.MaxX + (ejeEscX ? 2.15f : 1.05f);
-				float exMinZ = hueco.MinZ - (ejeEscX ? 1.05f : 2.15f);
-				float exMaxZ = hueco.MaxZ + (ejeEscX ? 1.05f : 2.15f);
-				bool tocaHueco = false;
-				foreach (var testPt in new[] { pt, ext1, ext2 })
-				{
-					if (testPt.X > exMinX && testPt.X < exMaxX &&
-						testPt.Y > exMinZ && testPt.Y < exMaxZ)
-					{
-						tocaHueco = true;
-						break;
-					}
-				}
-				if (tocaHueco) continue;
+				continue;
 			}
 
+			// Prueba geométrica EXACTA segmento-vs-perímetro: jamás atravesar paredes exteriores en edificios cóncavos!
+			float segMinX = Mathf.Min(ext1.X, ext2.X) - 0.12f;
+			float segMaxX = Mathf.Max(ext1.X, ext2.X) + 0.12f;
+			float segMinZ = Mathf.Min(ext1.Y, ext2.Y) - 0.12f;
+			float segMaxZ = Mathf.Max(ext1.Y, ext2.Y) + 0.12f;
+			bool cruzaPerimetro = false;
+			int nFp = fp.Length;
+			for (int e = 0; e < nFp; e++)
+			{
+				if (EdificioInterior.SegmentoIntersectaAabb2D(fp[e], fp[(e + 1) % nFp], segMinX, segMaxX, segMinZ, segMaxZ))
+				{
+					cruzaPerimetro = true;
+					break;
+				}
+			}
+			if (cruzaPerimetro) continue;
+
 			Vector3 tam = dividirEnX
-				? new Vector3(0.20f, altoPanel - 0.04f, largoAla)
-				: new Vector3(largoAla, altoPanel - 0.04f, 0.20f);
+				? new Vector3(0.20f, altoPanel - 0.04f, largoReal)
+				: new Vector3(largoReal, altoPanel - 0.04f, 0.20f);
 
 			var tabique = CrearPiezaCaja(
 				$"Tabique_P{piso}_{(lado < 0 ? "A" : "B")}",
@@ -499,12 +525,12 @@ public partial class EdificioDestructible : Node3D
 		return dentro;
 	}
 
-	private void CrearPisoBaseInterior(Vector2[] fp, int[] roofTris, float yBase, Material matPiso)
+	private void CrearPisoBaseInterior(Vector2[] fp, int[] roofTris, float yBase, float yCimientoBot, float signCW, Material matPiso)
 	{
 		if (roofTris == null || roofTris.Length < 3) return;
 		var st = new SurfaceTool();
 		st.Begin(Mesh.PrimitiveType.Triangles);
-		var caras = new List<Vector3>(roofTris.Length);
+		var caras = new List<Vector3>(roofTris.Length + fp.Length * 6);
 
 		for (int i = 0; i + 2 < roofTris.Length; i += 3)
 		{
@@ -521,6 +547,35 @@ public partial class EdificioDestructible : Node3D
 
 			caras.Add(va); caras.Add(vb); caras.Add(vc);
 		}
+
+		// Faldón macizo de cimentación hacia el terreno en pendientes (impide meterse debajo de la placa base en calles inclinadas)
+		if (yBase - yCimientoBot > 0.12f)
+		{
+			int n = fp.Length;
+			for (int i = 0; i < n; i++)
+			{
+				Vector2 p0 = fp[i];
+				Vector2 p1 = fp[(i + 1) % n];
+				Vector2 d = p1 - p0;
+				float len = d.Length();
+				if (len < 0.05f) continue;
+				Vector3 nOut = new Vector3(d.Y * signCW / len, 0.0f, -d.X * signCW / len);
+				Vector3 t0 = new Vector3(p0.X, yBase, p0.Y);
+				Vector3 t1 = new Vector3(p1.X, yBase, p1.Y);
+				Vector3 b0 = new Vector3(p0.X, yCimientoBot, p0.Y);
+				Vector3 b1 = new Vector3(p1.X, yCimientoBot, p1.Y);
+
+				st.SetNormal(nOut); st.AddVertex(t1);
+				st.SetNormal(nOut); st.AddVertex(t0);
+				st.SetNormal(nOut); st.AddVertex(b0);
+				st.SetNormal(nOut); st.AddVertex(t1);
+				st.SetNormal(nOut); st.AddVertex(b0);
+				st.SetNormal(nOut); st.AddVertex(b1);
+
+				caras.Add(t1); caras.Add(t0); caras.Add(b0);
+				caras.Add(t1); caras.Add(b0); caras.Add(b1);
+			}
+		}
 		if (caras.Count < 3) return;
 
 		var body = new StaticBody3D { Name = "PisoBase" };
@@ -529,6 +584,7 @@ public partial class EdificioDestructible : Node3D
 		shape.SetFaces(caras.ToArray());
 		body.AddChild(new CollisionShape3D { Shape = shape });
 		AddChild(body);
+		_cimientosEstaticos.Add(body);
 	}
 
 	private PiezaEstructural CrearPiezaConMalla(
@@ -1046,6 +1102,16 @@ public partial class EdificioDestructible : Node3D
 		if (pisoBase == 0 && !Colapsado)
 		{
 			Colapsado = true;
+			// Retirar PisoBase, cimientos de vano y rampas al derrumbarse PB: jamás dejar planchas grises flotando sobre calles con pendiente!
+			for (int c = _cimientosEstaticos.Count - 1; c >= 0; c--)
+			{
+				var cim = _cimientosEstaticos[c];
+				if (cim != null && IsInstanceValid(cim))
+				{
+					cim.QueueFree();
+				}
+			}
+			_cimientosEstaticos.Clear();
 			_mundo?.RegistrarEdificioDerrumbado(Registro);
 		}
 
