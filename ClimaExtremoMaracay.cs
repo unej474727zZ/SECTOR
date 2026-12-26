@@ -22,8 +22,17 @@ public partial class ClimaExtremoMaracay : Node3D
 		TormentaElectrica = 1,
 		HuracanInundacion = 2,
 		TornadoEf4 = 3,
-		ApocalipsisTotal = 4
+		Terremoto = 4,
+		IncendiosUrbanos = 5,
+		Meteorito = 6,
+		EclipseTotal = 7,
+		ApocalipsisTotal = 8
 	}
+
+	public DesastresCatastroficosMaracay Desastres { get; private set; }
+	public float IntensidadEclipse => Desastres?.IntensidadEclipse ?? 0.0f;
+	public float FlashAnilloDiamante => Desastres?.FlashAnilloDiamante ?? 0.0f;
+	public void InyectarFlashExterno(float f) => FlashRelampagoExtra = Mathf.Max(FlashRelampagoExtra, f);
 
 	public TipoClimaExtremo TipoActivo { get; private set; } = TipoClimaExtremo.Ninguno;
 	public bool EsEventoSorpresivo { get; private set; } = false;
@@ -52,7 +61,11 @@ public partial class ClimaExtremoMaracay : Node3D
 		TipoClimaExtremo.TormentaElectrica => "Tormenta Eléctrica Extrema",
 		TipoClimaExtremo.HuracanInundacion => "Huracán · Granizo · Inundación",
 		TipoClimaExtremo.TornadoEf4 => "Tornado EF-4",
-		TipoClimaExtremo.ApocalipsisTotal => "Apocalipsis Climático",
+		TipoClimaExtremo.Terremoto => "Terremoto M 8.6 · Falla Abierta",
+		TipoClimaExtremo.IncendiosUrbanos => "Incendios Urbanos Múltiples",
+		TipoClimaExtremo.Meteorito => "Alerta Roja · Impacto de Meteorito",
+		TipoClimaExtremo.EclipseTotal => "Eclipse Solar Total",
+		TipoClimaExtremo.ApocalipsisTotal => "Apocalipsis Total",
 		_ => ""
 	};
 
@@ -76,7 +89,7 @@ public partial class ClimaExtremoMaracay : Node3D
 		public float Duracion;
 		public bool Activo;
 	}
-	private readonly Rayo3D[] _rayos = new Rayo3D[2];
+	private readonly Rayo3D[] _rayos = new Rayo3D[4];
 	private int _indiceRayo = 0;
 	private float _timerSiguienteRayo = 2.0f;
 	private float _timerApagon = 0.0f;
@@ -155,6 +168,10 @@ public partial class ClimaExtremoMaracay : Node3D
 		ConstruirInundacion();
 		ConstruirTornado();
 
+		Desastres = new DesastresCatastroficosMaracay();
+		AddChild(Desastres);
+		Desastres.Inicializar(_mundo, _clima, this, _esMovil);
+
 		_timerProximoSorpresa = (float)GD.RandRange(195.0, 320.0);
 	}
 
@@ -226,6 +243,8 @@ public partial class ClimaExtremoMaracay : Node3D
 				TelemetriaLive.Info("EXTREME_WEATHER", $"Modo manual activado: {nuevoTipo}");
 			}
 		}
+
+		Desastres?.AplicarModo(nuevoTipo, esSorpresivo);
 	}
 
 	private void ConstruirPoolRayos()
@@ -575,18 +594,26 @@ public partial class ClimaExtremoMaracay : Node3D
 		// 2. Suavizar niveles de viento, granizo, niebla e inundación
 		float objViento = TipoActivo switch
 		{
-			TipoClimaExtremo.TormentaElectrica => 0.52f,
+			TipoClimaExtremo.TormentaElectrica => 0.65f,
 			TipoClimaExtremo.HuracanInundacion => 0.92f,
 			TipoClimaExtremo.TornadoEf4 => 0.78f,
+			TipoClimaExtremo.Terremoto => 0.25f,
+			TipoClimaExtremo.IncendiosUrbanos => 0.42f,
+			TipoClimaExtremo.Meteorito => 0.55f,
+			TipoClimaExtremo.EclipseTotal => 0.24f, // Brisa fresca anómala de eclipse ("eclipse wind")
 			TipoClimaExtremo.ApocalipsisTotal => 1.0f,
 			_ => 0.0f
 		};
 		float objGranizo = HayHuracanActivo ? 0.95f : 0.0f;
 		float objNiebla = TipoActivo switch
 		{
-			TipoClimaExtremo.TormentaElectrica => 0.32f,
+			TipoClimaExtremo.TormentaElectrica => 0.36f,
 			TipoClimaExtremo.HuracanInundacion => 0.88f,
 			TipoClimaExtremo.TornadoEf4 => 0.56f,
+			TipoClimaExtremo.Terremoto => 0.30f,
+			TipoClimaExtremo.IncendiosUrbanos => 0.48f,
+			TipoClimaExtremo.Meteorito => 0.38f,
+			TipoClimaExtremo.EclipseTotal => 0.14f,
 			TipoClimaExtremo.ApocalipsisTotal => 0.94f,
 			_ => 0.0f
 		};
@@ -623,6 +650,9 @@ public partial class ClimaExtremoMaracay : Node3D
 
 		// 6. Tornado EF-4 (visuales + desplazamiento)
 		ActualizarTornadoVisualYMovimiento(dt, luzDia);
+
+		// 6B. Desastres Catastróficos (Terremoto + Grieta Abismal, Incendios, Meteorito, Eclipse, Caos Multitud)
+		Desastres?.Actualizar(dt);
 
 		// 7. Chequeo liviano de techo sobre el jugador (cada 0.25s)
 		_acumChequeoTecho += dt;
@@ -766,10 +796,16 @@ public partial class ClimaExtremoMaracay : Node3D
 		_timerSiguienteRayo -= dt;
 		if (_timerSiguienteRayo <= 0.0f)
 		{
+			// Tormenta eléctrica mucho más intensa y violenta contra líneas eléctricas y transformadores!
 			_timerSiguienteRayo = TipoActivo == TipoClimaExtremo.ApocalipsisTotal
-				? (float)GD.RandRange(2.1, 4.4)
-				: (float)GD.RandRange(2.8, 5.8);
+				? (float)GD.RandRange(0.55, 1.35)
+				: (float)GD.RandRange(0.85, 2.05);
 			DispararRayoDestructivo();
+			// 45% probabilidad de segundo impacto encadenado casi simultáneo sobre la red eléctrica!
+			if (GD.Randf() < 0.45f)
+			{
+				DispararRayoDestructivo();
+			}
 		}
 	}
 
@@ -801,11 +837,11 @@ public partial class ClimaExtremoMaracay : Node3D
 		bool impactoAlto = false;
 		bool impactoEnEdificio = false;
 
-		// 1. Priorizar postes/árboles altos cercanos al punto candidato
-		if (_mundo.Ambientacion != null && GD.Randf() < 0.60f &&
-			_mundo.Ambientacion.BuscarObjetivoAltoParaRayo(candidato, 22.0f, out Vector3 objAlto))
+		// 1. Priorizar FUERTEMENTE postes y líneas eléctricas (82%!) para destruir el tendido y transformadores!
+		if (_mundo.Ambientacion != null && GD.Randf() < 0.82f &&
+			_mundo.Ambientacion.BuscarObjetivoAltoParaRayo(candidato, 34.0f, out Vector3 objAlto))
 		{
-			if (objAlto.DistanceTo(posJugador) >= 12.0f)
+			if (objAlto.DistanceTo(posJugador) >= 11.0f)
 			{
 				puntoImpacto = objAlto;
 				impactoAlto = true;
@@ -848,20 +884,26 @@ public partial class ClimaExtremoMaracay : Node3D
 			r.Nodo.Visible = true;
 		}
 
-		// 4. Destello global + daño real respetando presupuesto de draw calls en móvil/PC
+		// 4. Destello global + daño masivo en tendido eléctrico / transformadores / edificios
 		float distReal = posJugador.DistanceTo(puntoImpacto);
-		FlashRelampagoExtra = 1.0f;
+		FlashRelampagoExtra = 1.25f;
 
 		if (_mundo.Gestor != null)
 		{
-			int maxDestClima = _esMovil ? 3 : 8;
+			bool golpeoLineaElectrica = _mundo.Ambientacion != null && _mundo.Ambientacion.DestruirLineaElectricaPorRayo(puntoImpacto, _mundo.Gestor);
+			if (golpeoLineaElectrica)
+			{
+				_mundo.Gestor.Audio?.ReproducirTransformadorArco(distReal);
+			}
+
+			int maxDestClima = _esMovil ? 4 : 10;
 			if (impactoEnEdificio && _mundo.EdificiosDestructiblesActivosCount < maxDestClima)
 			{
 				_mundo.Gestor.DetonarExplosion(
 					puntoImpacto,
-					radio: 4.8f,
-					danoMax: 145.0f,
-					fuerzaImpulso: 13.5f,
+					radio: 6.8f,
+					danoMax: 230.0f,
+					fuerzaImpulso: 18.0f,
 					origen: GestorDestruccion.OrigenExplosion.Estandar,
 					c4InicialEnCadena: 0,
 					silenciarAudio: true
@@ -869,30 +911,29 @@ public partial class ClimaExtremoMaracay : Node3D
 			}
 			else
 			{
-				// Impacto ligero sin convertir bloques de edificios innecesarios (mantiene FPS altos y destruye árboles/postes/carros/NPCs)
-				_mundo.Ambientacion?.AplicarExplosionAArbolesYPostes(puntoImpacto, 6.2f, 165.0f, _mundo.Gestor);
-				_mundo.Ambientacion?.AplicarExplosionACarros(puntoImpacto, 5.5f, 140.0f, _mundo.Gestor);
-				_mundo.Ambientacion?.AplicarExplosionATechos(puntoImpacto, 6.0f, 120.0f, 14.0f, _mundo.Gestor);
-				_mundo.Vehiculos?.AplicarExplosionAVehiculos(puntoImpacto, 7.2f, 110.0f, 15.0f, _mundo.Gestor);
-				_mundo.Combate?.AplicarExplosionAEnemigos(puntoImpacto, 7.5f, 115.0f, 14.0f);
+				_mundo.Ambientacion?.AplicarExplosionAArbolesYPostes(puntoImpacto, 11.5f, 320.0f, _mundo.Gestor);
+				_mundo.Ambientacion?.AplicarExplosionACarros(puntoImpacto, 8.5f, 220.0f, _mundo.Gestor);
+				_mundo.Ambientacion?.AplicarExplosionATechos(puntoImpacto, 9.0f, 180.0f, 18.0f, _mundo.Gestor);
+				_mundo.Vehiculos?.AplicarExplosionAVehiculos(puntoImpacto, 10.5f, 175.0f, 20.0f, _mundo.Gestor);
+				_mundo.Combate?.AplicarExplosionAEnemigos(puntoImpacto, 10.0f, 165.0f, 18.0f);
 			}
-			_mundo.Gestor.RegistrarZonaFuego(puntoImpacto, 3.2f, 16.0f, 0.95f, "impacto de rayo");
-			_mundo.Gestor.CrearFlashLuzTemporal(puntoImpacto + Vector3.Up * 2.2f, 40.0f, 8.0f, 0.24f);
+			_mundo.Gestor.RegistrarZonaFuego(puntoImpacto, 4.2f, 22.0f, 1.25f, "impacto de rayo");
+			_mundo.Gestor.CrearFlashLuzTemporal(puntoImpacto + Vector3.Up * 2.8f, 62.0f, 14.5f, 0.34f);
 
-			for (int k = 0; k < 4; k++)
+			for (int k = 0; k < 7; k++)
 			{
 				Vector3 velSp = new Vector3(
-					(float)GD.RandRange(-7.5, 7.5),
-					(float)GD.RandRange(3.0, 10.5),
-					(float)GD.RandRange(-7.5, 7.5)
+					(float)GD.RandRange(-11.0, 11.0),
+					(float)GD.RandRange(3.5, 13.5),
+					(float)GD.RandRange(-11.0, 11.0)
 				);
 				_mundo.Gestor.CrearPuffVfx(
-					puntoImpacto + Vector3.Up * 0.4f,
+					puntoImpacto + Vector3.Up * 0.6f,
 					velSp,
-					0.30f,
-					1.35f,
 					0.36f,
-					new Color(0.70f, 0.88f, 1.0f, 0.95f),
+					1.95f,
+					0.46f,
+					new Color(0.62f, 0.88f, 1.0f, 0.98f),
 					esFuego: true
 				);
 			}
@@ -901,14 +942,14 @@ public partial class ClimaExtremoMaracay : Node3D
 
 		if (_mundo.JugadorActual != null && IsInstanceValid(_mundo.JugadorActual))
 		{
-			float shake = Mathf.Clamp(1.05f / (1.0f + distReal * 0.036f), 0.10f, 0.88f);
+			float shake = Mathf.Clamp(1.35f / (1.0f + distReal * 0.030f), 0.14f, 1.05f);
 			_mundo.JugadorActual.AplicarSacudida(shake);
 		}
 
-		// Parpadeo / apagón momentáneo del alumbrado público cuando un rayo cae cerca
-		if (distReal < 92.0f && GD.Randf() < 0.65f)
+		// Apagón eléctrico más intenso y prolongado al reventar transformadores y líneas
+		if (distReal < 130.0f && GD.Randf() < 0.85f)
 		{
-			_timerApagon = (float)GD.RandRange(1.8, 4.2);
+			_timerApagon = (float)GD.RandRange(3.0, 6.5);
 		}
 	}
 

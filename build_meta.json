@@ -1,6 +1,6 @@
 {
-  "bin_version": 169,
-  "bin_version_name": "1.168",
-  "pck_version": 168,
-  "changelog": "Fix fisica Jolt puertas/portones en _PhysicsProcess (entrada 100% libre a Tu Casa #519), Sala VIP completa con Smart TV 55 live/Control Remoto/Sofa/Sillon/Cocina dentro de #519, Carpinteria despejada con madera barnizada y santamaria limpia, sellado global de esquinas concavas/micro-aristas en los 2388 edificios + validador automatico pre-compilacion, y Casa Muro Verde Menta #521 con porton blanco corredizo a la derecha y puerta blanca hacia adentro"
+  "bin_version": 170,
+  "bin_version_name": "1.169",
+  "pck_version": 169,
+  "changelog": "Desastres Extremos + ElevenLabs: Terremoto M8.6 con grieta abismal que traga edificios/carros/parque, Incendios urbanos al azar, Meteorito catastrofico con sirenas/voz/pantalla holografica 3D flotante (GPS, procedencia, cuenta regresiva, avatar inmune), Eclipse Solar Total 360°, rayos intensos sobre tendido electrico y caos frenetico de multitud"
 }

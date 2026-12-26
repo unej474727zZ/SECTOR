@@ -97,6 +97,29 @@ public partial class AudioDestruccion : Node
 	private double _ultImpactoArSeg = -10.0;
 	private double _ultSierraArSeg = -10.0;
 
+	// Audios de Desastres Extremos generados con ElevenLabs API (SFX + Voces TTS Alerta Civil)
+	public enum TipoVozDesastre { Meteorito, ImpactoInminente, Terremoto, Incendios, Eclipse }
+	private AudioStream _sfxDesastreSirena;
+	private AudioStream _sfxDesastreTerremoto;
+	private AudioStream _sfxDesastreGrieta;
+	private AudioStream _sfxDesastreMeteoritoCaida;
+	private AudioStream _sfxDesastreMeteoritoImpacto;
+	private AudioStream _sfxDesastreIncendio;
+	private AudioStream _sfxDesastreEclipse;
+	private AudioStream _sfxDesastreTransformador;
+	private AudioStream _sfxDesastreCaos1;
+	private AudioStream _sfxDesastreCaos2;
+	private AudioStream _sfxVozMeteorito;
+	private AudioStream _sfxVozImpactoInminente;
+	private AudioStream _sfxVozTerremoto;
+	private AudioStream _sfxVozIncendios;
+	private AudioStream _sfxVozEclipse;
+	private AudioStreamPlayer _canalSirenaDesastre;
+	private AudioStreamPlayer _canalTerremotoDesastre;
+	private AudioStreamPlayer _canalIncendioDesastre;
+	private AudioStreamPlayer _canalEclipseDesastre;
+	private AudioStreamPlayer _canalVozDesastre;
+
 	private struct SfxDiferido
 	{
 		public float Retraso;
@@ -248,6 +271,23 @@ public partial class AudioDestruccion : Node
 		_sfxArImpactChainsaw = CargarAudio("res://assets/audio/ar_impacts/ar_impact_chainsaw_rip.wav") ?? _sfxMotosierraCorte;
 		_sfxArImpactMelee = CargarAudio("res://assets/audio/ar_impacts/ar_impact_melee_slash.wav") ?? _sfxImpactoPalancaMetal;
 
+		// Desastres Extremos (ElevenLabs SFX + Voces de Defensa Civil)
+		_sfxDesastreSirena = CargarLoopWav("res://assets/audio/desastres/desastre_sirena_alerta.wav");
+		_sfxDesastreTerremoto = CargarLoopWav("res://assets/audio/desastres/desastre_terremoto_loop.wav") ?? _sfxTornado;
+		_sfxDesastreGrieta = CargarAudio("res://assets/audio/desastres/desastre_grieta_tierra.wav") ?? _sfxDerrumbe;
+		_sfxDesastreMeteoritoCaida = CargarAudio("res://assets/audio/desastres/desastre_meteorito_caida.wav") ?? _sfxSateliteProyectilCaida;
+		_sfxDesastreMeteoritoImpacto = CargarAudio("res://assets/audio/desastres/desastre_meteorito_impacto.wav") ?? _sfxExplosionColosal;
+		_sfxDesastreIncendio = CargarLoopWav("res://assets/audio/desastres/desastre_incendio_loop.wav");
+		_sfxDesastreEclipse = CargarLoopWav("res://assets/audio/desastres/desastre_eclipse_ambiente.wav") ?? _sfxNocheGrillos;
+		_sfxDesastreTransformador = CargarAudio("res://assets/audio/desastres/desastre_transformador_arco.wav") ?? _sfxRayoImpacto;
+		_sfxDesastreCaos1 = CargarAudio("res://assets/audio/desastres/desastre_caos_multitud_1.wav") ?? _sfxPanicoMultitud;
+		_sfxDesastreCaos2 = CargarAudio("res://assets/audio/desastres/desastre_caos_multitud_2.wav") ?? _sfxPanicoMultitud;
+		_sfxVozMeteorito = CargarAudio("res://assets/audio/desastres/desastre_voz_meteorito.wav");
+		_sfxVozImpactoInminente = CargarAudio("res://assets/audio/desastres/desastre_voz_impacto_inminente.wav");
+		_sfxVozTerremoto = CargarAudio("res://assets/audio/desastres/desastre_voz_terremoto.wav");
+		_sfxVozIncendios = CargarAudio("res://assets/audio/desastres/desastre_voz_incendios.wav");
+		_sfxVozEclipse = CargarAudio("res://assets/audio/desastres/desastre_voz_eclipse.wav");
+
 		_canales = new AudioStreamPlayer[24];
 		for (int i = 0; i < _canales.Length; i++)
 		{
@@ -340,6 +380,17 @@ public partial class AudioDestruccion : Node
 			VolumeDb = -20.0f
 		};
 		AddChild(_canalLluvia);
+
+		_canalSirenaDesastre = new AudioStreamPlayer { Name = "CanalSirenaDesastre", Stream = _sfxDesastreSirena, VolumeDb = -18.0f };
+		AddChild(_canalSirenaDesastre);
+		_canalTerremotoDesastre = new AudioStreamPlayer { Name = "CanalTerremotoDesastre", Stream = _sfxDesastreTerremoto, VolumeDb = -18.0f };
+		AddChild(_canalTerremotoDesastre);
+		_canalIncendioDesastre = new AudioStreamPlayer { Name = "CanalIncendioDesastre", Stream = _sfxDesastreIncendio, VolumeDb = -18.0f };
+		AddChild(_canalIncendioDesastre);
+		_canalEclipseDesastre = new AudioStreamPlayer { Name = "CanalEclipseDesastre", Stream = _sfxDesastreEclipse, VolumeDb = -18.0f };
+		AddChild(_canalEclipseDesastre);
+		_canalVozDesastre = new AudioStreamPlayer { Name = "CanalVozDesastre", VolumeDb = -1.5f };
+		AddChild(_canalVozDesastre);
 
 		_canalLluviaFuerte = new AudioStreamPlayer
 		{
@@ -1134,6 +1185,71 @@ public partial class AudioDestruccion : Node
 				_canalTornado.VolumeDb = Mathf.Lerp(-24.0f, -2.5f, t);
 				_canalTornado.PitchScale = Mathf.Lerp(0.86f, 1.16f, t);
 			}
+		}
+	}
+
+	public void ActualizarAudioDesastres(float sirena01, float sismo01, float fuego01, float eclipse01)
+	{
+		void SetLoop(AudioStreamPlayer canal, AudioStream st, float val, float minDb, float maxDb)
+		{
+			if (canal == null || st == null) return;
+			float v = Mathf.Clamp(val, 0.0f, 1.0f);
+			if (v <= 0.04f)
+			{
+				if (canal.Playing) canal.Stop();
+			}
+			else
+			{
+				if (!canal.Playing) canal.Play();
+				canal.VolumeDb = Mathf.Lerp(minDb, maxDb, v);
+			}
+		}
+		SetLoop(_canalSirenaDesastre, _sfxDesastreSirena, sirena01, -20.0f, -3.5f);
+		SetLoop(_canalTerremotoDesastre, _sfxDesastreTerremoto, sismo01, -22.0f, -1.5f);
+		SetLoop(_canalIncendioDesastre, _sfxDesastreIncendio, fuego01, -22.0f, -5.5f);
+		SetLoop(_canalEclipseDesastre, _sfxDesastreEclipse, eclipse01, -24.0f, -5.0f);
+	}
+
+	public void ReproducirVozDesastre(TipoVozDesastre tipo)
+	{
+		if (_canalVozDesastre == null) return;
+		AudioStream clip = tipo switch
+		{
+			TipoVozDesastre.Meteorito => _sfxVozMeteorito,
+			TipoVozDesastre.ImpactoInminente => _sfxVozImpactoInminente,
+			TipoVozDesastre.Terremoto => _sfxVozTerremoto,
+			TipoVozDesastre.Incendios => _sfxVozIncendios,
+			TipoVozDesastre.Eclipse => _sfxVozEclipse,
+			_ => null
+		};
+		if (clip == null) return;
+		_canalVozDesastre.Stop();
+		_canalVozDesastre.Stream = clip;
+		_canalVozDesastre.VolumeDb = 0.0f;
+		_canalVozDesastre.Play();
+	}
+
+	public void ReproducirGrietaTierra() => Reproducir(_sfxDesastreGrieta, -1.0f, (float)GD.RandRange(0.92, 1.06));
+	public void ReproducirMeteoritoCaida() => Reproducir(_sfxDesastreMeteoritoCaida, -0.5f, 1.0f);
+	public void ReproducirMeteoritoImpacto() => Reproducir(_sfxDesastreMeteoritoImpacto, 1.8f, 1.0f);
+
+	public void ReproducirTransformadorArco(float distMetros)
+	{
+		float f = Mathf.Clamp(1.0f - distMetros / 140.0f, 0.15f, 1.0f);
+		Reproducir(_sfxDesastreTransformador, Mathf.Lerp(-16.0f, -0.5f, f), (float)GD.RandRange(0.90, 1.12));
+	}
+
+	public void ReproducirCaosMultitudDesastre(Vector3 posMundo)
+	{
+		var clip = GD.Randf() < 0.5f ? _sfxDesastreCaos1 : _sfxDesastreCaos2;
+		if (clip == null) return;
+		if (_canales3D != null && _canales3D.Length > 0)
+		{
+			Reproducir3D(clip, posMundo, -2.5f, (float)GD.RandRange(0.94, 1.06), unitSize: 32.0f, maxDist: 240.0f);
+		}
+		else
+		{
+			Reproducir(clip, -4.5f, (float)GD.RandRange(0.94, 1.06));
 		}
 	}
 

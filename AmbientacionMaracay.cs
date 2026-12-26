@@ -4414,6 +4414,66 @@ void fragment() {
 	}
 
 	/// <summary>
+	/// Impacto directo de rayo intenso sobre el tendido eléctrico: derriba el poste golpeado y propaga un arco
+	/// de alto voltaje por los tramos conectados, tumbando postes vecinos, reventando transformadores y tumbando cables.
+	/// </summary>
+	public bool DestruirLineaElectricaPorRayo(Vector3 punto, GestorDestruccion gestor)
+	{
+		int mejorIdx = -1;
+		float mejorDSq = 26.0f * 26.0f;
+		for (int i = 0; i < _postes.Count; i++)
+		{
+			var p = _postes[i];
+			if (p.Derribado) continue;
+			float dx = p.Pos.X - punto.X;
+			float dz = p.Pos.Z - punto.Z;
+			float dSq = dx * dx + dz * dz;
+			if (dSq < mejorDSq)
+			{
+				mejorDSq = dSq;
+				mejorIdx = i;
+			}
+		}
+		if (mejorIdx < 0) return false;
+
+		var pCentral = _postes[mejorIdx];
+		// Recopilar el poste impactado + hasta 2 postes vecinos conectados por la misma línea eléctrica!
+		var objetivos = new List<PosteEstado> { pCentral };
+		if (pCentral.TramosConectados != null)
+		{
+			foreach (int idxTramo in pCentral.TramosConectados)
+			{
+				if (idxTramo < 0 || idxTramo >= _tramosCable.Count) continue;
+				var tr = _tramosCable[idxTramo];
+				int otro = tr.PosteA == mejorIdx ? tr.PosteB : tr.PosteA;
+				if (otro >= 0 && otro < _postes.Count && !_postes[otro].Derribado && !objetivos.Contains(_postes[otro]))
+				{
+					objetivos.Add(_postes[otro]);
+					if (objetivos.Count >= 3) break;
+				}
+			}
+		}
+
+		foreach (var po in objetivos)
+		{
+			Vector3 posTop = po.Pos + Vector3.Up * 6.5f;
+			DanarPosteEnPunto(po.Pos + Vector3.Up * 2.0f, 340.0f, gestor);
+			if (gestor != null)
+			{
+				gestor.CrearFlashLuzTemporal(posTop, 42.0f, 11.5f, 0.34f);
+				gestor.RegistrarZonaFuego(po.Pos + Vector3.Up * 0.25f, 2.8f, 18.0f, 0.95f, "cortocircuito eléctrico");
+				// Lluvia de chispas de arco eléctrico azul-blanco en el transformador y cables caídos
+				for (int s = 0; s < 5; s++)
+				{
+					Vector3 vel = new Vector3((float)GD.RandRange(-9.5, 9.5), (float)GD.RandRange(2.5, 10.5), (float)GD.RandRange(-9.5, 9.5));
+					gestor.CrearPuffVfx(posTop, vel, 0.28f, 1.55f, 0.42f, new Color(0.58f, 0.90f, 1.0f, 0.96f), esFuego: true);
+				}
+			}
+		}
+		return true;
+	}
+
+	/// <summary>
 	/// Enciende o apaga automáticamente todos los postes de alumbrado público según el horario/clima de Maracay.
 	/// </summary>
 	public void ActualizarLucesPostes(bool encendidas, float factorOscuridad, Camera3D cam)

@@ -1199,6 +1199,41 @@ public partial class EdificioDestructible : Node3D
 		}
 	}
 
+	public void ForzarDerrumbePorTerremoto(GestorDestruccion gestor)
+	{
+		if (Colapsado) return;
+		DesencadenarDerrumbeDesdePiso(0, gestor);
+	}
+
+	/// <summary>
+	/// Prepara el edificio completo para ser tragado (parcial o totalmente) por la grieta abierta del terremoto:
+	/// retira cimientos estáticos y desactiva colisiones rígidas de sus piezas para que se incline y hunda dentro del abismo.
+	/// </summary>
+	public void PrepararParaTragarPorTerremoto()
+	{
+		for (int c = _cimientosEstaticos.Count - 1; c >= 0; c--)
+		{
+			var cim = _cimientosEstaticos[c];
+			if (cim != null && IsInstanceValid(cim)) cim.QueueFree();
+		}
+		_cimientosEstaticos.Clear();
+		foreach (var pz in _piezas)
+		{
+			if (pz == null || !IsInstanceValid(pz)) continue;
+			pz.CollisionLayer = 0;
+			pz.CollisionMask = 0;
+		}
+		for (int i = _puertasPropias.Count - 1; i >= 0; i--)
+		{
+			var pu = _puertasPropias[i];
+			if (pu != null && IsInstanceValid(pu))
+			{
+				pu.QueueFree();
+			}
+		}
+		_puertasPropias.Clear();
+	}
+
 	private void EncolarColapso(PiezaEstructural pz, float retardo, Vector3 empuje)
 	{
 		if (!_enColapso.Add(pz)) return;

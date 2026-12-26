@@ -1446,7 +1446,8 @@ public partial class Jugador : CharacterBody3D
 	{
 		if (EstaMuerto || ModoSandbox || SistemaMisiones.EnModoMision || _modoDron || EnTanque || EnMiniTanque || EnPickupTorreta || EnInspectorSandbox || DialogoMemeAbierto || dano <= 0.0f) return;
 
-		Salud = Mathf.Max(0.0f, Salud - dano);
+		bool inmuneDesastre = _mundo?.Clima?.ClimaExtremoActivo ?? false;
+		Salud = inmuneDesastre ? Mathf.Max(18.0f, Salud - dano * 0.35f) : Mathf.Max(0.0f, Salud - dano);
 		_danoQuemaduraAcum += dano;
 		ActualizarBarraSaludSuperior();
 		_tiempoSinDano = 0.0f;
@@ -6327,10 +6328,14 @@ public partial class Jugador : CharacterBody3D
 		_mundo.Clima.AlternarModoPreview();
 		string msg = _mundo.Clima.EtiquetaModoPreview switch
 		{
-			"TORMENTA ELÉCTRICA" => "[EXTREME WEATHER 1/4] TORMENTA ELÉCTRICA — Pulsa [N]/CLIMA otra vez para Huracán + Inundación",
-			"HURACÁN + INUNDACIÓN" => "[EXTREME WEATHER 2/4] HURACÁN + GRANIZO + INUNDACIÓN — Pulsa [N]/CLIMA para Tornado EF-4",
-			"TORNADO EF-4" => "[EXTREME WEATHER 3/4] TORNADO EF-4 — ¡Mira al frente! Pulsa [N]/CLIMA para Apocalipsis Total",
-			"APOCALIPSIS CLIMÁTICO" => "[EXTREME WEATHER 4/4] APOCALIPSIS CLIMÁTICO TOTAL (Rayos + Huracán + Inundación + Tornado)",
+			"TORMENTA ELÉCTRICA" => "[CLIMA EXTREMO 1/8] TORMENTA ELÉCTRICA INTENSA (Rayos destructivos sobre líneas eléctricas)",
+			"HURACÁN + INUNDACIÓN" => "[CLIMA EXTREMO 2/8] HURACÁN + GRANIZO + INUNDACIÓN URBANA",
+			"TORNADO EF-4" => "[CLIMA EXTREMO 3/8] TORNADO EF-4 — ¡Mira al frente!",
+			"TERREMOTO M 8.6" => "[CLIMA EXTREMO 4/8] TERREMOTO M 8.6 — ¡LA TIERRA SE ABRE Y TRAGA EDIFICIOS, CARROS Y PARQUE!",
+			"INCENDIOS URBANOS" => "[CLIMA EXTREMO 5/8] INCENDIOS URBANOS AL AZAR — Múltiples focos en toda la ciudad",
+			"IMPACTO DE METEORITO" => "[CLIMA EXTREMO 6/8] ¡ALERTA ROJA METEORITO! — Mira el visor holográfico y el cielo",
+			"ECLIPSE SOLAR TOTAL" => "[CLIMA EXTREMO 7/8] ECLIPSE SOLAR TOTAL — ¡Mira al Sol! Oscurecimiento 360° y estrellas de día",
+			"APOCALIPSIS TOTAL" => "[CLIMA EXTREMO 8/8] APOCALIPSIS TOTAL (Terremoto + Meteorito + Incendios + Tornado + Rayos + Huracán)",
 			_ => $"CLIMA / HORARIO: {_mundo.Clima.EtiquetaModoPreview} ({_mundo.Clima.HoraTexto} VET)"
 		};
 		_combate?.MostrarAlerta(msg, 3.4f);

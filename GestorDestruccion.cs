@@ -366,7 +366,9 @@ public partial class GestorDestruccion : Node3D
 		BombonaGas = 7,
 		GasolineraColosal = 8,
 		AtaqueSatelite = 9,
-		CanonTanque = 10
+		CanonTanque = 10,
+		MeteoritoCatastrofico = 11,
+		Terremoto = 12
 	}
 
 	private sealed class OndaChoqueVfx
@@ -3144,6 +3146,7 @@ public partial class GestorDestruccion : Node3D
 		float escalaBlast = Mathf.Clamp(radio / 9.5f, 1.0f, 4.2f);
 		bool esColosalGas = origen == OrigenExplosion.GasolineraColosal;
 		bool esAtaqueSatelite = origen == OrigenExplosion.AtaqueSatelite;
+		bool esMeteorito = origen == OrigenExplosion.MeteoritoCatastrofico;
 		if (esColosalGas)
 		{
 			_combate?.MostrarAlerta($"💥 ¡DETONACIÓN COLOSAL DE TANQUES SUBTERRÁNEOS — ESTACIÓN DESTRUIDA! (Radio {radio:F0} m)", 4.6f);
@@ -3154,7 +3157,7 @@ public partial class GestorDestruccion : Node3D
 		}
 
 		// 1. En Modo AR la ciudad 3D está oculta: jamás convertir edificios invisibles en cientos de RigidBody3D!
-		var recienConvertidos = enAr ? null : _mundo?.AsegurarEdificiosDestructiblesEnRadio(centro, radio + (esColosalGas ? 4.5f : 0.6f));
+		var recienConvertidos = enAr ? null : _mundo?.AsegurarEdificiosDestructiblesEnRadio(centro, radio + ((esColosalGas || esMeteorito) ? 4.5f : 0.6f));
 
 		// 1A. Si el misil/cohete/explosivo impactó directamente una puerta, arrancarla de bisagras de inmediato!
 		if (!enAr && PuertaInteractiva.ResolverDesdeCollider(nodoSuperficie) is PuertaInteractiva puertaImpactada && !puertaImpactada.Arrancada)
@@ -4149,6 +4152,12 @@ public partial class GestorDestruccion : Node3D
 	private void AplicarExplosionAJugador(Vector3 centro, float radio, float danoMax, float fuerzaImpulso, OrigenExplosion origen)
 	{
 		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto || _jugador.EnModoDron) return;
+		// Desastres catastróficos (Meteorito y Terremoto) JAMÁS matan al avatar: solo sacudida épica y espectáculo!
+		if (origen == OrigenExplosion.MeteoritoCatastrofico || origen == OrigenExplosion.Terremoto)
+		{
+			_jugador.AplicarSacudida(1.15f);
+			return;
+		}
 
 		Vector3 posJugador = _jugador.GlobalPosition + Vector3.Up * 1.05f;
 		Vector3 delta = posJugador - centro;

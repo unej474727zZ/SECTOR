@@ -54,7 +54,11 @@ public partial class ClimaMaracay : Node3D
 		5 => "TORMENTA ELÉCTRICA",
 		6 => "HURACÁN + INUNDACIÓN",
 		7 => "TORNADO EF-4",
-		8 => "APOCALIPSIS CLIMÁTICO",
+		8 => "TERREMOTO M 8.6",
+		9 => "INCENDIOS URBANOS",
+		10 => "IMPACTO DE METEORITO",
+		11 => "ECLIPSE SOLAR TOTAL",
+		12 => "APOCALIPSIS TOTAL",
 		_ => "REAL 24H"
 	};
 	public string EtiquetaCortaMovil => _modoPreview switch
@@ -66,7 +70,11 @@ public partial class ClimaMaracay : Node3D
 		5 => "RAYOS",
 		6 => "HURACÁN",
 		7 => "TORNADO",
-		8 => "EXTREMO",
+		8 => "SISMO",
+		9 => "FUEGO",
+		10 => "METEORO",
+		11 => "ECLIPSE",
+		12 => "EXTREMO",
 		_ => "REAL"
 	};
 
@@ -103,6 +111,7 @@ public partial class ClimaMaracay : Node3D
 	private float _acumCacheTecho = 9.0f;
 
 	private readonly List<ShaderMaterial> _matsAsfalto = new();
+	private readonly List<ShaderMaterial> _matsSuelo = new();
 	private readonly List<ShaderMaterial> _matsFachada = new();
 
 	private readonly object _lock = new();
@@ -191,6 +200,31 @@ public partial class ClimaMaracay : Node3D
 		if (mat is ShaderMaterial sm && !_matsAsfalto.Contains(sm)) _matsAsfalto.Add(sm);
 	}
 
+	public void RegistrarMaterialSuelo(Material mat)
+	{
+		if (mat is ShaderMaterial sm && !_matsSuelo.Contains(sm)) _matsSuelo.Add(sm);
+	}
+
+	public void AplicarParametrosGrietaYCrater(float grietaActiva, Vector4 grietaSeg, float grietaAncho, Vector4 craterInfo)
+	{
+		foreach (var sm in _matsAsfalto)
+		{
+			if (sm == null) continue;
+			sm.SetShaderParameter("grieta_activa", grietaActiva);
+			sm.SetShaderParameter("grieta_seg", grietaSeg);
+			sm.SetShaderParameter("grieta_ancho", grietaAncho);
+			sm.SetShaderParameter("crater_info", craterInfo);
+		}
+		foreach (var sm in _matsSuelo)
+		{
+			if (sm == null) continue;
+			sm.SetShaderParameter("grieta_activa", grietaActiva);
+			sm.SetShaderParameter("grieta_seg", grietaSeg);
+			sm.SetShaderParameter("grieta_ancho", grietaAncho);
+			sm.SetShaderParameter("crater_info", craterInfo);
+		}
+	}
+
 	public void RegistrarMaterialFachada(Material mat)
 	{
 		if (mat is ShaderMaterial sm && !_matsFachada.Contains(sm)) _matsFachada.Add(sm);
@@ -198,7 +232,7 @@ public partial class ClimaMaracay : Node3D
 
 	public void AlternarModoPreview()
 	{
-		_modoPreview = (_modoPreview + 1) % 9;
+		_modoPreview = (_modoPreview + 1) % 13;
 		SincronizarModoExtremoManual();
 		ActualizarHoraDesdeReloj();
 		_forzarSkyUpdate = true;
@@ -216,7 +250,11 @@ public partial class ClimaMaracay : Node3D
 			5 => ClimaExtremoMaracay.TipoClimaExtremo.TormentaElectrica,
 			6 => ClimaExtremoMaracay.TipoClimaExtremo.HuracanInundacion,
 			7 => ClimaExtremoMaracay.TipoClimaExtremo.TornadoEf4,
-			8 => ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal,
+			8 => ClimaExtremoMaracay.TipoClimaExtremo.Terremoto,
+			9 => ClimaExtremoMaracay.TipoClimaExtremo.IncendiosUrbanos,
+			10 => ClimaExtremoMaracay.TipoClimaExtremo.Meteorito,
+			11 => ClimaExtremoMaracay.TipoClimaExtremo.EclipseTotal,
+			12 => ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal,
 			_ => ClimaExtremoMaracay.TipoClimaExtremo.Ninguno
 		};
 		Extremo.EstablecerTipo(tipo, esSorpresivo: false);
@@ -450,7 +488,11 @@ public partial class ClimaMaracay : Node3D
 		if (_modoPreview == 5) { HoraDecimal = 19.60f; Nubosidad = 0.98f; IntensidadLluvia = 0.95f; VientoKmh = Mathf.Max(48.0f, Extremo?.VientoKmhExtra ?? 52.0f); DescripcionClima = "Tormenta Eléctrica Extrema"; return; }
 		if (_modoPreview == 6) { HoraDecimal = 16.40f; Nubosidad = 1.00f; IntensidadLluvia = 1.00f; VientoKmh = Mathf.Max(96.0f, Extremo?.VientoKmhExtra ?? 112.0f); DescripcionClima = "Huracán · Granizo · Inundación"; return; }
 		if (_modoPreview == 7) { HoraDecimal = 17.10f; Nubosidad = 0.96f; IntensidadLluvia = 0.58f; VientoKmh = Mathf.Max(118.0f, Extremo?.VientoKmhExtra ?? 128.0f); DescripcionClima = "Tornado EF-4"; return; }
-		if (_modoPreview == 8) { HoraDecimal = 18.45f; Nubosidad = 1.00f; IntensidadLluvia = 1.00f; VientoKmh = Mathf.Max(136.0f, Extremo?.VientoKmhExtra ?? 148.0f); DescripcionClima = "Apocalipsis Climático"; return; }
+		if (_modoPreview == 8) { HoraDecimal = 15.60f; Nubosidad = 0.48f; IntensidadLluvia = 0.0f; VientoKmh = 24.0f; DescripcionClima = "Terremoto M 8.6 · Falla Abierta"; return; }
+		if (_modoPreview == 9) { HoraDecimal = 17.65f; Nubosidad = 0.62f; IntensidadLluvia = 0.0f; VientoKmh = 36.0f; DescripcionClima = "Incendios Urbanos Múltiples"; return; }
+		if (_modoPreview == 10) { HoraDecimal = 16.80f; Nubosidad = 0.42f; IntensidadLluvia = 0.0f; VientoKmh = 42.0f; DescripcionClima = "Alerta Roja · Meteorito"; return; }
+		if (_modoPreview == 11) { HoraDecimal = 13.40f; Nubosidad = 0.14f; IntensidadLluvia = 0.0f; VientoKmh = 18.0f; DescripcionClima = "Eclipse Solar Total"; return; }
+		if (_modoPreview == 12) { HoraDecimal = 18.25f; Nubosidad = 1.00f; IntensidadLluvia = 1.00f; VientoKmh = Mathf.Max(142.0f, Extremo?.VientoKmhExtra ?? 156.0f); DescripcionClima = "Apocalipsis Total"; return; }
 
 		int offsetSec = -14400; // Venezuela UTC-4
 		lock (_lock)
@@ -556,12 +598,20 @@ public partial class ClimaMaracay : Node3D
 		// Actualizar motor de Extreme Weather (no dispara sorpresas climáticas durante cinemática de misión salvo cambio manual [N])
 		Color horRef = _ultimoHor.R >= 0.0f ? _ultimoHor : new Color(0.28f, 0.33f, 0.38f);
 		Extremo?.Actualizar(dt, _modoPreview == 0 && !_horaMisionActiva, luzDia, horRef);
-		float flashTotal = Mathf.Max(_flashRelampago, Extremo?.FlashRelampagoExtra ?? 0.0f);
+		float eclipse01 = Extremo?.IntensidadEclipse ?? 0.0f;
+		float flashDiamante = Extremo?.FlashAnilloDiamante ?? 0.0f;
+		if (eclipse01 > 0.01f)
+		{
+			// Eclipse Solar Total: oscurece el mediodía a crepúsculo profundo (enciende postes, ventanas, faros y estrellas en pleno día!)
+			luzDia *= Mathf.Lerp(1.0f, 0.12f, eclipse01);
+			FactorOscuridad = Mathf.Max(FactorOscuridad, eclipse01 * 0.94f);
+		}
+		float flashTotal = Mathf.Max(_flashRelampago, Mathf.Max(Extremo?.FlashRelampagoExtra ?? 0.0f, flashDiamante * 0.95f));
 		float nieblaExt = IntensidadNieblaExtrema;
 
-		// 2. Luz direccional + Cielo procedural: actualizar solo cada 15s (o 0.75s en atardecer cinemático de misión)
+		// 2. Luz direccional + Cielo procedural: actualizar rápido durante Eclipse/flash/misión
 		_acumSkyUpdate += dt;
-		float intervaloSky = _horaMisionActiva ? 0.75f : 15.0f;
+		float intervaloSky = (_horaMisionActiva || eclipse01 > 0.01f) ? 0.25f : 15.0f;
 		bool actualizarSkyYSol = _forzarSkyUpdate || _acumSkyUpdate >= intervaloSky || flashTotal > 0.01f;
 		if (actualizarSkyYSol)
 		{
@@ -617,6 +667,15 @@ public partial class ClimaMaracay : Node3D
 			float pesoGris = Mathf.Clamp(Nubosidad * 0.45f + IntensidadLluvia * 0.50f + nieblaExt * 0.35f, 0.0f, 0.92f);
 			top = top.Lerp(grisTormenta, pesoGris);
 			hor = hor.Lerp(grisTormenta * 1.15f, pesoGris);
+
+			if (eclipse01 > 0.01f)
+			{
+				// Fenómeno real del Eclipse Total: cenit azul índigo profundo + horizonte 360° naranja crepuscular!
+				Color topEclipse = new Color(0.022f, 0.036f, 0.115f);
+				Color horEclipse = new Color(0.92f, 0.44f, 0.17f);
+				top = top.Lerp(topEclipse, eclipse01 * 0.94f);
+				hor = hor.Lerp(horEclipse, eclipse01 * 0.88f);
+			}
 
 			if (flashTotal > 0.05f)
 			{

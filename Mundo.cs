@@ -49,6 +49,7 @@ public partial class Mundo : Node3D
 	private bool _solShadowAntesAr = false;
 	private WorldEnvironment _worldEnv;
 	private readonly List<Material> _materialesAsfalto = new();
+	private Material _materialTerreno;
 	private Node3D _contenedorChunks;
 	private Node3D _contenedorDestructibles;
 	private Node3D _casitaGiratoria;
@@ -763,6 +764,7 @@ public partial class Mundo : Node3D
 		Clima = new ClimaMaracay();
 		AddChild(Clima);
 		foreach (var mAsf in _materialesAsfalto) Clima.RegistrarMaterialAsfalto(mAsf);
+		if (_materialTerreno != null) Clima.RegistrarMaterialSuelo(_materialTerreno);
 		Clima.RegistrarMaterialFachada(_matEdificios);
 		var matsDest = Gestor.ObtenerMaterialesFachada();
 		if (matsDest != null)
@@ -2347,6 +2349,7 @@ public partial class Mundo : Node3D
 				Metallic = 0.0f
 			};
 		}
+		_materialTerreno = matTerreno;
 
 		var body = new StaticBody3D { Name = "Terreno" };
 
