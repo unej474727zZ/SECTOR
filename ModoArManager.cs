@@ -1048,7 +1048,7 @@ void fragment() {
 			("ESTADIO COLMENARES",       new Vector2(801.3f, -99.5f),  new Color(1.0f, 0.92f, 0.36f)),
 			("ESTADIO GHERSI PÁEZ",      new Vector2(712.6f, 81.8f),   new Color(0.42f, 0.92f, 1.0f)),
 			("MERCADO LIBRE",            new Vector2(974.4f, -87.4f),  new Color(1.0f, 0.64f, 1.0f)),
-			("CASA #70 · BASE",          new Vector2(-124.5f, -384.3f),new Color(0.45f, 1.0f, 0.72f)),
+			("CASA #70 · BASE",          new Vector2(-141.13f, -382.5f),new Color(0.45f, 1.0f, 0.72f)),
 		};
 
 		foreach (var h in hitos)

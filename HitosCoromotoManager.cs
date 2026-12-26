@@ -7,14 +7,17 @@ using System.Collections.Generic;
 /// 1) Iglesia Nuestra Señora de Coromoto (#36): fachada real, frontón, cruz 3D, rampa con balaustrada y cerco blanco/negro.
 /// 2) Panadería "La Nueva Mansión del Trigo IV, C.A." (#517):
 ///    - Marquesina de 3 caras unidas en chaflán (Oeste + Diagonal 45° + Sur) sin huecos ni solapamientos.
-///    - Vitrinas de vidrio transparente + 2 puertas batientes de vidrio transparente operables con [E].
-///    - Interior completo con pack de panadería, 2 panaderos/cajeros y 3 clientes ACTIVADOS BAJO DEMANDA solo al acercarse/abrir puertas.
+///    - Vitrinas de vidrio transparente + 2 puertas batientes de vidrio transparente operables con [E] (física Jolt en _PhysicsProcess).
+///    - Interior sellado con pack de panadería, 2 panaderos/cajeros y 3 clientes ACTIVADOS BAJO DEMANDA solo al acercarse/abrir puertas.
 /// 3) Tu Casa Real (#519, junto a la Panadería) + Local de Carpintería alquilado:
 ///    - Portón negro de 2 hojas que abren hacia ADENTRO + puerta peatonal incrustada en la hoja derecha que abre hacia ADENTRO con [E].
-///    - Santamaría azul enrollable en el local de Carpintería (horario real 8:00 AM – 2:00 AM).
-///    - Pack completo de carpintería, muebles exhibidos en la acera y 3 carpinteros ACTIVADOS BAJO DEMANDA solo si hay un avatar cerca.
-/// 4) FETRARAGUA (#82, #34, cerco y valla real) + Muro perimetral blanco "SE VENDE TERRENO" de la parcela vecina al Sur.
-/// 5) Muro verde menta (#521), Rigo Licorería Sports Bar y Casa rosada esquina Iglesia (#908).
+///    - Sala VIP completa de Tu Casa #70 detrás del portón: Smart TV 55" en vivo ('casa70' con Control Remoto, URL libre, PlayStation, 3D/Freak, Chat/WhatsApp),
+///      rack LED + soundbar, sofá 3 puestos y sillón sentables, mesita con control remoto, lámpara, estudio y cocina.
+///    - Santamaría azul enrollable en el local de Carpintería (horario real 8:00 AM – 2:00 AM), pack taller con madera real y muebles en acera sin bloquear entrada.
+/// 4) Casa Muro Verde Menta (#521, al lado Este de Tu Casa #519):
+///    - Portón blanco corredizo que desliza suavemente hacia la DERECHA visto de frente (acceso peatonal y vehicular 100% despejado).
+///    - Puerta peatonal blanca abatible hacia ADENTRO + interior sellado bajo demanda.
+/// 5) FETRARAGUA (#82, #34, cerco y valla real), Muro perimetral blanco "SE VENDE TERRENO" y Casa rosada esquina Iglesia (#908).
 /// </summary>
 public partial class HitosCoromotoManager : Node3D
 {
@@ -31,14 +34,17 @@ public partial class HitosCoromotoManager : Node3D
 	private float _tiempoNpc = 0.0f;
 
 	// =========================================================================
-	// ACCESOS INTERACTIVOS A MEDIDA (Vidrio Panadería, Portón Negro 2 hojas + Puerta Incrustada, Santamaría Carpintería)
+	// ACCESOS INTERACTIVOS CON FÍSICA JOLT DIRECTA EN _PhysicsProcess
+	// (Cada AnimatableBody3D es hijo directo de su raíz estática -> 0 colisionadores congelados!)
 	// =========================================================================
 	private enum TipoAccesoHito
 	{
 		PuertaVidrioPanaderia = 0,
 		PortonNegroDobleAdentro = 1,
 		PuertaPeatonalPortonAdentro = 2,
-		SantaMariaCarpinteria = 3
+		SantaMariaCarpinteria = 3,
+		PortonBlancoCorredizo521 = 4,
+		PuertaBlancaAdentro521 = 5
 	}
 
 	private sealed class AccesoHito
@@ -51,13 +57,26 @@ public partial class HitosCoromotoManager : Node3D
 		public bool OverrideManualHorario;
 		public float Progreso;
 		public float Objetivo;
-		public Node3D PivoteA;
-		public Node3D PivoteB;
-		public float AngA; // radianes al abrir
-		public float AngB; // radianes al abrir
+
+		// Cuerpos Jolt directos (SyncToPhysics = true, NUNCA bajo un Node3D rotado!)
+		public AnimatableBody3D BodyA;
+		public AnimatableBody3D BodyB;
+		public Transform3D BaseTransformA;
+		public Transform3D BaseTransformB;
+		public float AngA;        // radianes al abrir en Y local
+		public float AngB;        // radianes al abrir en Y local
+		public float SlideDistX;  // desplazamiento en +X local (portón corredizo #521 hacia la derecha!)
+
+		// Acoplamiento cinemático sin anidación de AnimatableBody3D (puerta incrustada en hoja derecha del portón negro)
+		public AccesoHito AccesoPadre;
+		public AccesoHito AccesoHijoDependiente;
+		public Vector3 OffsetLocalEnPadre;
+
+		// Santamaría enrollable
 		public Node3D VisualSanta;
 		public CollisionShape3D ColSanta;
 		public float AltoSanta;
+
 		public Action AlAbrir;
 	}
 
@@ -92,7 +111,15 @@ public partial class HitosCoromotoManager : Node3D
 	private readonly List<NpcHitoLigero> _npcsCarpinteria = new();
 	private AccesoHito _santaCarpinteria;
 	private bool _casa519Activa = false;
+	private bool _casa519PuertaAbierta = false;
 	private bool _carpinteriaHorarioAbierto = true;
+
+	// Estado bajo demanda: Casa Muro Verde Menta (#521, portón blanco corredizo + puerta blanca)
+	private Mundo.EdificioRegistro _regCasa521;
+	private Vector2 _centroCasa521XZ;
+	private Node3D _interiorCasa521;
+	private bool _casa521Activa = false;
+	private bool _casa521PuertaAbierta = false;
 
 	public void Inicializar(Mundo mundo, Jugador jugador, ClimaMaracay clima, bool esMovil)
 	{
@@ -118,7 +145,7 @@ public partial class HitosCoromotoManager : Node3D
 		ConstruirFetraragua();
 		ConstruirCuadraCalleAragua();
 
-		TelemetriaLive.Info("HITOS", $"Hitos reales + Panadería 3 caras + Tu Casa #519 (portón doble + Carpintería 8AM-2AM) listos ({_accesos.Count} accesos interactivos).");
+		TelemetriaLive.Info("HITOS", $"Hitos reales + Panadería 3 caras + Tu Casa #519 (Smart TV 55\" VIP + Portón + Carpintería) + Casa #521 (Portón corredizo + Puerta blanca) listos ({_accesos.Count} accesos interactivos).");
 	}
 
 	// =========================================================================
@@ -167,23 +194,36 @@ public partial class HitosCoromotoManager : Node3D
 	}
 
 	// =========================================================================
-	// LOOP ULTRA-LIGERO: ANIMACIÓN DE PUERTAS + ACTIVACIÓN BAJO DEMANDA (AHORRO FPS)
+	// FÍSICA DE PUERTAS Y PORTONES EN _PhysicsProcess (SYNC JOLT 100% GARANTIZADO)
+	// =========================================================================
+	public override void _PhysicsProcess(double delta)
+	{
+		float dt = Mathf.Clamp((float)delta, 0.001f, 0.05f);
+		for (int i = 0; i < _accesos.Count; i++)
+		{
+			var a = _accesos[i];
+			if (Mathf.Abs(a.Progreso - a.Objetivo) <= 0.0008f) continue;
+
+			float vel = a.Tipo switch
+			{
+				TipoAccesoHito.SantaMariaCarpinteria => 1.55f,
+				TipoAccesoHito.PortonBlancoCorredizo521 => 1.35f,
+				TipoAccesoHito.PortonNegroDobleAdentro => 2.15f,
+				_ => 3.10f
+			};
+			a.Progreso = Mathf.MoveToward(a.Progreso, a.Objetivo, dt * vel);
+			AplicarEstadoAcceso(a);
+		}
+	}
+
+	// =========================================================================
+	// LOOP VISUAL LIGERO: ANIMACIÓN NPCs + ACTIVACIÓN BAJO DEMANDA (AHORRO FPS)
 	// =========================================================================
 	public override void _Process(double delta)
 	{
 		float dt = Mathf.Clamp((float)delta, 0.001f, 0.06f);
 
-		// 1. Interpolar solo puertas/portones que se estén moviendo activamente (0 costo cuando están quietos)
-		for (int i = 0; i < _accesos.Count; i++)
-		{
-			var a = _accesos[i];
-			if (Mathf.Abs(a.Progreso - a.Objetivo) <= 0.001f) continue;
-			float vel = a.Tipo == TipoAccesoHito.SantaMariaCarpinteria ? 1.45f : 2.8f;
-			a.Progreso = Mathf.MoveToward(a.Progreso, a.Objetivo, dt * vel);
-			AplicarEstadoAcceso(a);
-		}
-
-		// 2. Animar NPCs ligeros ÚNICAMENTE cuando su local está activo bajo demanda!
+		// 1. Animar NPCs ligeros ÚNICAMENTE cuando su local está activo bajo demanda!
 		if (_panaderiaActiva || (_casa519Activa && _carpinteriaHorarioAbierto))
 		{
 			_tiempoNpc += dt;
@@ -191,12 +231,12 @@ public partial class HitosCoromotoManager : Node3D
 			if (_casa519Activa && _carpinteriaHorarioAbierto) AnimarListaNpcs(_npcsCarpinteria, _tiempoNpc);
 		}
 
-		// 3. Evaluación periódica (cada 0.35s) de proximidad de avatar, horario Carpintería (8AM–2AM) y destrucción
+		// 2. Evaluación periódica (cada 0.35s) de proximidad de avatar, horario Carpintería (8AM–2AM) y destrucción
 		_acumCheck += dt;
 		if (_acumCheck < 0.35f) return;
 		_acumCheck = 0.0f;
 
-		// Ocultar fachadas de edificios destruidos
+		// Ocultar fachadas e interiores de edificios destruidos
 		for (int i = _vinculosEdificio.Count - 1; i >= 0; i--)
 		{
 			var (reg, nodo) = _vinculosEdificio[i];
@@ -204,8 +244,9 @@ public partial class HitosCoromotoManager : Node3D
 			if (reg != null && reg.Destruido)
 			{
 				nodo.Visible = false;
-				if (reg == _regPanaderia && _interiorPanaderia != null) _interiorPanaderia.Visible = false;
-				if (reg == _regCasa519 && _interiorCasa519 != null) _interiorCasa519.Visible = false;
+				if (reg == _regPanaderia && _interiorPanaderia != null) { _interiorPanaderia.Visible = false; EstablecerColisionInterior(_interiorPanaderia, false); }
+				if (reg == _regCasa519 && _interiorCasa519 != null) { _interiorCasa519.Visible = false; EstablecerColisionInterior(_interiorCasa519, false); }
+				if (reg == _regCasa521 && _interiorCasa521 != null) { _interiorCasa521.Visible = false; EstablecerColisionInterior(_interiorCasa521, false); }
 				_vinculosEdificio.RemoveAt(i);
 			}
 		}
@@ -214,7 +255,7 @@ public partial class HitosCoromotoManager : Node3D
 			? new Vector2(_jugador.GlobalPosition.X, _jugador.GlobalPosition.Z)
 			: new Vector2(-145.0f, -370.0f);
 
-		// 3A. Activación bajo demanda: PANADERÍA (#517) — solo cuando alguien entra, abre puertas o se acerca (<15m)
+		// 2A. Activación bajo demanda: PANADERÍA (#517)
 		if (_regPanaderia != null && !_regPanaderia.Destruido && _interiorPanaderia != null)
 		{
 			float distPan = jugXZ.DistanceTo(_centroPanaderiaXZ);
@@ -227,12 +268,13 @@ public partial class HitosCoromotoManager : Node3D
 				_panaderiaActiva = quiereActiva;
 				if (!quiereActiva) _panaderiaPuertaAbierta = false;
 				_interiorPanaderia.Visible = _panaderiaActiva;
+				EstablecerColisionInterior(_interiorPanaderia, _panaderiaActiva);
 				_regPanaderia.InteriorActivo = _panaderiaActiva;
 				_mundo?.ReconstruirChunk(_regPanaderia.Chunk);
 			}
 		}
 
-		// 3B. Activación bajo demanda: TU CASA #519 + CARPINTERÍA (horario 8:00 AM – 2:00 AM)
+		// 2B. Activación bajo demanda: TU CASA REAL #519 + CARPINTERÍA (horario 8:00 AM – 2:00 AM)
 		if (_regCasa519 != null && !_regCasa519.Destruido && _interiorCasa519 != null)
 		{
 			float hora = _clima != null ? _clima.HoraDecimal : 12.0f;
@@ -248,39 +290,143 @@ public partial class HitosCoromotoManager : Node3D
 			}
 
 			float distCasa = jugXZ.DistanceTo(_centroCasa519XZ);
-			bool quiereCasa = _casa519Activa ? distCasa < 30.0f : distCasa < 21.0f;
+			bool quiereCasa = _casa519PuertaAbierta
+				? distCasa < 34.0f
+				: (_casa519Activa ? distCasa < 30.0f : distCasa < 21.0f);
+
 			if (quiereCasa != _casa519Activa)
 			{
 				_casa519Activa = quiereCasa;
+				if (!quiereCasa) _casa519PuertaAbierta = false;
 				_interiorCasa519.Visible = _casa519Activa;
+				EstablecerColisionInterior(_interiorCasa519, _casa519Activa);
 				_regCasa519.InteriorActivo = _casa519Activa;
 				_mundo?.ReconstruirChunk(_regCasa519.Chunk);
+				// Garantizar que los muebles de acera respeten el horario incluso justo al activar la casa
+				bool verCarpSync = _casa519Activa && _carpinteriaHorarioAbierto;
+				if (_exhibicionAceraCarpinteria != null)
+				{
+					_exhibicionAceraCarpinteria.Visible = verCarpSync;
+					EstablecerColisionInterior(_exhibicionAceraCarpinteria, verCarpSync);
+				}
+				if (_nodoCarpinteros != null) _nodoCarpinteros.Visible = verCarpSync;
 			}
 
 			bool verCarpinteriaAbierta = _casa519Activa && _carpinteriaHorarioAbierto;
 			if (_exhibicionAceraCarpinteria != null && _exhibicionAceraCarpinteria.Visible != verCarpinteriaAbierta)
+			{
 				_exhibicionAceraCarpinteria.Visible = verCarpinteriaAbierta;
+				EstablecerColisionInterior(_exhibicionAceraCarpinteria, verCarpinteriaAbierta);
+			}
 			if (_nodoCarpinteros != null && _nodoCarpinteros.Visible != verCarpinteriaAbierta)
 				_nodoCarpinteros.Visible = verCarpinteriaAbierta;
 		}
+
+		// 2C. Activación bajo demanda: CASA MURO VERDE MENTA (#521)
+		if (_regCasa521 != null && !_regCasa521.Destruido && _interiorCasa521 != null)
+		{
+			float dist521 = jugXZ.DistanceTo(_centroCasa521XZ);
+			bool quiere521 = _casa521PuertaAbierta
+				? dist521 < 30.0f
+				: (_casa521Activa ? dist521 < 26.0f : dist521 < 17.5f);
+
+			if (quiere521 != _casa521Activa)
+			{
+				_casa521Activa = quiere521;
+				if (!quiere521) _casa521PuertaAbierta = false;
+				_interiorCasa521.Visible = _casa521Activa;
+				EstablecerColisionInterior(_interiorCasa521, _casa521Activa);
+				_regCasa521.InteriorActivo = _casa521Activa;
+				_mundo?.ReconstruirChunk(_regCasa521.Chunk);
+			}
+		}
+	}
+
+	private static void EstablecerColisionInterior(Node raiz, bool activa)
+	{
+		if (raiz == null) return;
+		uint mask = activa ? 1u : 0u;
+		void Recorrer(Node n)
+		{
+			if (n is CollisionObject3D co)
+			{
+				co.CollisionLayer = mask;
+				co.CollisionMask = mask;
+			}
+			foreach (Node ch in n.GetChildren()) Recorrer(ch);
+		}
+		Recorrer(raiz);
 	}
 
 	private static void AplicarEstadoAcceso(AccesoHito a)
 	{
 		float p = Mathf.SmoothStep(0.0f, 1.0f, a.Progreso);
+
 		if (a.Tipo == TipoAccesoHito.SantaMariaCarpinteria)
 		{
 			if (a.VisualSanta != null)
 			{
-				float escY = Mathf.Lerp(1.0f, 0.06f, p);
-				a.VisualSanta.Scale = new Vector3(1.0f, escY, 1.0f);
-				a.VisualSanta.Position = new Vector3(0.0f, a.AltoSanta * (1.0f - escY), 0.0f);
+				// Al enrollarse por completo desaparece dentro del cajón superior (cero segunda barra azul colgando!)
+				bool visibleLamina = p < 0.95f;
+				a.VisualSanta.Visible = visibleLamina;
+				if (visibleLamina)
+				{
+					float escY = Mathf.Lerp(1.0f, 0.03f, p);
+					a.VisualSanta.Scale = new Vector3(1.0f, escY, 1.0f);
+					a.VisualSanta.Position = new Vector3(0.0f, a.AltoSanta * (1.0f - escY), 0.0f);
+				}
 			}
-			if (a.ColSanta != null) a.ColSanta.Disabled = p > 0.60f;
+			if (a.ColSanta != null) a.ColSanta.Disabled = p > 0.55f;
 			return;
 		}
-		if (a.PivoteA != null) a.PivoteA.Rotation = new Vector3(0.0f, a.AngA * p, 0.0f);
-		if (a.PivoteB != null) a.PivoteB.Rotation = new Vector3(0.0f, a.AngB * p, 0.0f);
+
+		if (a.Tipo == TipoAccesoHito.PortonBlancoCorredizo521)
+		{
+			if (a.BodyA != null)
+			{
+				// Desliza horizontalmente hacia la DERECHA (+X local de BaseTransformA) visto de frente!
+				a.BodyA.Transform = a.BaseTransformA * new Transform3D(Basis.Identity, new Vector3(a.SlideDistX * p, 0.0f, 0.0f));
+			}
+			return;
+		}
+
+		if (a.Tipo == TipoAccesoHito.PuertaPeatonalPortonAdentro && a.AccesoPadre != null)
+		{
+			AplicarEstadoPortonNegroConIncrustada(a.AccesoPadre, a);
+			return;
+		}
+
+		if (a.Tipo == TipoAccesoHito.PortonNegroDobleAdentro && a.AccesoHijoDependiente != null)
+		{
+			AplicarEstadoPortonNegroConIncrustada(a, a.AccesoHijoDependiente);
+			return;
+		}
+
+		if (a.BodyA != null)
+			a.BodyA.Transform = a.BaseTransformA * new Transform3D(Basis.FromEuler(new Vector3(0.0f, a.AngA * p, 0.0f)), Vector3.Zero);
+		if (a.BodyB != null)
+			a.BodyB.Transform = a.BaseTransformB * new Transform3D(Basis.FromEuler(new Vector3(0.0f, a.AngB * p, 0.0f)), Vector3.Zero);
+	}
+
+	private static void AplicarEstadoPortonNegroConIncrustada(AccesoHito porton, AccesoHito puertaInc)
+	{
+		float pPorton = Mathf.SmoothStep(0.0f, 1.0f, porton.Progreso);
+		float pInc = Mathf.SmoothStep(0.0f, 1.0f, puertaInc.Progreso);
+
+		if (porton.BodyA != null)
+		{
+			porton.BodyA.Transform = porton.BaseTransformA * new Transform3D(Basis.FromEuler(new Vector3(0.0f, porton.AngA * pPorton, 0.0f)), Vector3.Zero);
+		}
+		Transform3D tDer = porton.BaseTransformB * new Transform3D(Basis.FromEuler(new Vector3(0.0f, porton.AngB * pPorton, 0.0f)), Vector3.Zero);
+		if (porton.BodyB != null)
+		{
+			porton.BodyB.Transform = tDer;
+		}
+		if (puertaInc.BodyA != null)
+		{
+			// Acompaña exactamente a la hoja derecha Y además rota independientemente hacia ADENTRO (-Z local)!
+			puertaInc.BodyA.Transform = tDer * new Transform3D(Basis.FromEuler(new Vector3(0.0f, puertaInc.AngA * pInc, 0.0f)), puertaInc.OffsetLocalEnPadre);
+		}
 	}
 
 	private static void AnimarListaNpcs(List<NpcHitoLigero> lista, float t)
@@ -373,7 +519,7 @@ public partial class HitosCoromotoManager : Node3D
 		return mat;
 	}
 
-	private static StandardMaterial3D CrearMatColor(Color col, float roughness = 0.85f, float metallic = 0.0f, bool doubleSided = false)
+	private static StandardMaterial3D CrearMatColor(Color col, float roughness = 0.85f, float metallic = 0.0f, bool doubleSided = false, float emisionSuave = 0.0f)
 	{
 		var m = new StandardMaterial3D
 		{
@@ -383,6 +529,12 @@ public partial class HitosCoromotoManager : Node3D
 			CullMode = doubleSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back,
 		};
 		if (col.A < 0.99f) m.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+		if (emisionSuave > 0.001f)
+		{
+			m.EmissionEnabled = true;
+			m.Emission = new Color(col.R * 0.98f, col.G * 0.94f, col.B * 0.84f);
+			m.EmissionEnergyMultiplier = emisionSuave;
+		}
 		return m;
 	}
 
@@ -493,7 +645,6 @@ public partial class HitosCoromotoManager : Node3D
 		var matPiel = CrearMatColor(colPiel, 0.78f);
 		var matPelo = CrearMatColor(new Color(0.11f, 0.09f, 0.08f), 0.90f);
 
-		// Piernas + torso
 		raiz.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.78f, 0.17f) }, Position = new Vector3(-0.11f, 0.39f, 0.0f), MaterialOverride = matPan, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		raiz.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.78f, 0.17f) }, Position = new Vector3(0.11f, 0.39f, 0.0f), MaterialOverride = matPan, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		raiz.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.56f, 0.24f) }, Position = new Vector3(0.0f, 1.06f, 0.0f), MaterialOverride = matCam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
@@ -503,13 +654,11 @@ public partial class HitosCoromotoManager : Node3D
 			raiz.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.38f, 0.62f, 0.05f) }, Position = new Vector3(0.0f, 0.86f, 0.13f), MaterialOverride = CrearMatColor(colDelantal.Value, 0.82f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		}
 
-		// Cabeza
 		var pivCab = new Node3D { Position = new Vector3(0.0f, 1.38f, 0.0f) };
 		raiz.AddChild(pivCab);
 		pivCab.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.24f, 0.26f, 0.24f) }, Position = new Vector3(0.0f, 0.13f, 0.0f), MaterialOverride = matPiel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		pivCab.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.26f, 0.10f, 0.26f) }, Position = new Vector3(0.0f, 0.25f, 0.0f), MaterialOverride = gorroBlanco ? CrearMatColor(new Color(0.97f, 0.97f, 0.96f), 0.78f) : matPelo, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
-		// Brazos pivotados en hombros
 		var bIzq = new Node3D { Position = new Vector3(-0.27f, 1.28f, 0.0f) };
 		bIzq.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.12f, 0.52f, 0.13f) }, Position = new Vector3(0.0f, -0.24f, 0.0f), MaterialOverride = matCam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		raiz.AddChild(bIzq);
@@ -521,13 +670,30 @@ public partial class HitosCoromotoManager : Node3D
 		return new NpcHitoLigero { Raiz = raiz, BrazoIzq = bIzq, BrazoDer = bDer, Cabeza = pivCab, Fase = fase, VelAnim = esTrabajador ? 3.4f : 1.7f, EsTrabajador = esTrabajador };
 	}
 
-	private void ColocarModeloGlb(Node3D padre, string ruta, Vector3 pos, float yawRad, Vector3 tamObjetivo)
+	private static void AplicarMaterialRecursivo(Node nodo, Material mat)
+	{
+		if (nodo == null || mat == null) return;
+		if (nodo is MeshInstance3D mi) mi.MaterialOverride = mat;
+		foreach (Node ch in nodo.GetChildren()) AplicarMaterialRecursivo(ch, mat);
+	}
+
+	private void ColocarModeloGlb(Node3D padre, string ruta, Vector3 pos, float yawRad, Vector3 tamObjetivo, Material matOverride = null, StaticBody3D cuerpoCol = null)
 	{
 		Node3D inst = BibliotecaInteriores.InstanciarNormalizado(ruta, tamObjetivo, pivoteBisagraIzq: false);
 		if (inst == null) return;
 		inst.Position = pos;
 		inst.Rotation = new Vector3(0.0f, yawRad, 0.0f);
+		if (matOverride != null) AplicarMaterialRecursivo(inst, matOverride);
 		padre.AddChild(inst);
+
+		if (cuerpoCol != null)
+		{
+			cuerpoCol.AddChild(new CollisionShape3D
+			{
+				Shape = new BoxShape3D { Size = tamObjetivo },
+				Transform = new Transform3D(Basis.FromEuler(new Vector3(0.0f, yawRad, 0.0f)), pos + Vector3.Up * (tamObjetivo.Y * 0.5f))
+			});
+		}
 	}
 
 	// =========================================================================
@@ -786,34 +952,18 @@ public partial class HitosCoromotoManager : Node3D
 	}
 
 	// =========================================================================
-	// 5. CUADRA CALLE ARAGUA: PANADERÍA 3 CARAS + TU CASA #519 (PORTÓN + CARPINTERÍA) + MURO VERDE MENTA
+	// 5. CUADRA CALLE ARAGUA: PANADERÍA #517 + TU CASA #519 (VIP TV + CARPINTERÍA) + CASA VERDE MENTA #521
 	// =========================================================================
 	private void ConstruirCuadraCalleAragua()
 	{
 		ConstruirPanaderiaMansionDelTrigo();
 		ConstruirCasa519YCarpinteria();
-
-		// Muro verde menta con portón blanco y puerta blanca (#521, al lado Este de Tu Casa #519)
-		var reg521 = BuscarEdificioPorCentro(-132.32f, -391.99f, 8.0f);
-		if (reg521 != null && BuscarAristaPorNormal(reg521, new Vector2(0.0f, 1.0f), out var vIzq, out var vDer, out var vOutN2, out float vAncho))
-		{
-			var nodo521 = new Node3D { Name = "Hito_MuroVerdeMenta_CalleAragua" };
-			AddChild(nodo521);
-			_vinculosEdificio.Add((reg521, nodo521));
-
-			Vector2 mid = (vIzq + vDer) * 0.5f;
-			Vector3 outN = new Vector3(vOutN2.X, 0.0f, vOutN2.Y).Normalized();
-			Basis basis = new Basis(Vector3.Up.Cross(outN).Normalized(), Vector3.Up, outN);
-			float yS = Suelo(mid.X, mid.Y);
-
-			CrearPanelMuro(nodo521, "FachadaVerdeMentaReal", new Vector3(mid.X, yS - 0.05f, mid.Y) + outN * 0.18f, outN, vAncho + 0.15f, 3.15f, CrearMatTextura("cuadra_muro_verde_menta.jpg", 0.84f), _visHito);
-			CrearCaja(nodo521, "CornisaTejaVerde", new Vector3(mid.X, yS + 3.16f, mid.Y) + outN * 0.26f, basis, new Vector3(vAncho + 0.22f, 0.20f, 0.34f), CrearMatColor(new Color(0.76f, 0.34f, 0.18f), 0.82f), _visDetalle);
-		}
+		ConstruirCasaVerdeMenta521();
 	}
 
 	// =========================================================================
 	// 5A. PANADERÍA LA NUEVA MANSIÓN DEL TRIGO IV (#517):
-	//     Techo 3 caras unidas en chaflán 45° + Vidrios transparentes + 2 Puertas de vidrio + Interior & NPCs bajo demanda
+	//     Techo 3 caras unidas en chaflán 45° + Vidrios transparentes + 2 Puertas de vidrio + Interior sellado bajo demanda
 	// =========================================================================
 	private void ConstruirPanaderiaMansionDelTrigo()
 	{
@@ -843,7 +993,7 @@ public partial class HitosCoromotoManager : Node3D
 		Basis basisOeste = new Basis(uWSouth, Vector3.Up, nW);
 
 		float yS = Suelo(midS.X, midS.Y);
-		Vector3 esqSW = new Vector3(pIzq.X, yS, pIzq.Y); // Esquina exacta Calle Colón & Calle Aragua
+		Vector3 esqSW = new Vector3(pIzq.X, yS, pIzq.Y);
 
 		// 1) TECHO / MARQUESINA DE 3 CARAS UNIDAS EN CHAFLÁN 45° (Oeste + Diagonal 45° + Sur — CERO HUECOS!)
 		float yBotT = yS + 2.78f;
@@ -866,7 +1016,6 @@ public partial class HitosCoromotoManager : Node3D
 		Vector3 bot2 = new Vector3(t2.X, yBotT, t2.Z) + b2 * saliente;
 		Vector3 bot3 = new Vector3(t3.X, yBotT, t3.Z) + nS * saliente;
 
-		// Puntos traseros en la pared a altura yBotT para cerrar el plafón inferior (soffit sólido)
 		Vector3 w0 = new Vector3(t0.X, yBotT, t0.Z) - nW * 0.25f;
 		Vector3 w1 = new Vector3(t1.X, yBotT, t1.Z) - nW * 0.25f;
 		Vector3 w2 = new Vector3(t2.X, yBotT, t2.Z) - nS * 0.25f;
@@ -882,14 +1031,10 @@ public partial class HitosCoromotoManager : Node3D
 			return mi;
 		}
 
-		// Cara 1: Oeste (PANADERIA PASTELERIA / LA NUEVA MANSION)
 		CrearCaraMarquesina("Marquesina_CaraOeste", t0, t1, bot1, bot0, CrearMatTextura("panaderia_toldo_oeste.jpg", 0.72f, doubleSided: true));
-		// Cara 2: Diagonal 45° Esquina (CHARCUTERIA / TRIGO IV c.a. / RIF)
 		CrearCaraMarquesina("Marquesina_CaraDiagonal", t1, t2, bot2, bot1, CrearMatTextura("panaderia_toldo_chaflan.jpg", 0.72f, doubleSided: true));
-		// Cara 3: Sur Frente Calle Aragua (PANADERIA PASTELERIA CHARCUTERIA / LA NUEVA MANSION DEL TRIGO IV c.a.)
 		CrearCaraMarquesina("Marquesina_CaraSur", t2, t3, bot3, bot2, CrearMatTextura("panaderia_toldo_frente.jpg", 0.72f, doubleSided: true));
 
-		// Plafón inferior + tapas laterales + remate superior para volumen 100% sólido
 		var matSoffit = CrearMatColor(new Color(0.24f, 0.14f, 0.11f), 0.85f, doubleSided: true);
 		var matTejaRoja = CrearMatColor(new Color(0.56f, 0.19f, 0.12f), 0.82f, doubleSided: true);
 		var stSof = new SurfaceTool();
@@ -912,23 +1057,22 @@ public partial class HitosCoromotoManager : Node3D
 		var matBannerJamon = CrearMatTextura("panaderia_banner_jamon.jpg", 0.52f, doubleSided: true);
 		var matFrisoBlanco = CrearMatColor(new Color(0.92f, 0.91f, 0.88f), 0.88f);
 
-		// Pilares de piedra laja (4 columnas reales en fachada Sur)
 		foreach (float u in new[] { -0.46f, -0.16f, 0.16f, 0.46f })
 		{
 			CrearCaja(nodoPan, $"PilarPiedra_{u:F2}",
-				new Vector3(midS.X, yS + 1.40f, midS.Y) + nS * 0.14f + uS * (u * anchoPan),
-				basisSur, new Vector3(0.56f, 2.80f, 0.28f), matPiedra, _visHito, true, colPan);
+				new Vector3(midS.X, yS + 1.45f, midS.Y) + nS * 0.14f + uS * (u * anchoPan),
+				basisSur, new Vector3(0.58f, 3.20f, 0.32f), matPiedra, _visHito, true, colPan);
 		}
-		// Paño central: zócalo bajo de piedra + VIDRIO TRANSPARENTE + banner Pan de Jamón (centrado sobre el vidrio)
-		float anchoCentro = anchoPan * 0.26f;
-		CrearCaja(nodoPan, "ZocaloCentroPiedra", new Vector3(midS.X, yS + 0.36f, midS.Y) + nS * 0.12f, basisSur, new Vector3(anchoCentro, 0.72f, 0.20f), matPiedra, _visDetalle, true, colPan);
+		float anchoCentro = anchoPan * 0.27f;
+		CrearCaja(nodoPan, "ZocaloCentroPiedra", new Vector3(midS.X, yS + 0.36f, midS.Y) + nS * 0.12f, basisSur, new Vector3(anchoCentro, 0.76f, 0.24f), matPiedra, _visDetalle, true, colPan);
 		CrearPanelMuro(nodoPan, "VidrioCentroTransp", new Vector3(midS.X, yS + 0.72f, midS.Y) + nS * 0.12f, nS, anchoCentro, 2.02f, matVidrioTransp, _visHito);
 		CrearPanelMuro(nodoPan, "BannerPanDeJamon", new Vector3(midS.X, yS + 0.82f, midS.Y) + nS * 0.18f, nS, Mathf.Min(2.05f, anchoCentro * 0.92f), 1.65f, matBannerJamon, _visDetalle);
 
-		// Dintel verde superior en los 3 vanos
-		CrearCaja(nodoPan, "DintelVerdePanaderia", new Vector3(midS.X, yS + 2.74f, midS.Y) + nS * 0.14f, basisSur, new Vector3(anchoPan, 0.14f, 0.22f), matVerdeMarco, _visDetalle);
+		// Dintel verde + cierre superior sólido hasta TechoPan (sella por completo el frente sin grieta superior!)
+		CrearCaja(nodoPan, "DintelVerdePanaderia", new Vector3(midS.X, yS + 2.74f, midS.Y) + nS * 0.14f, basisSur, new Vector3(anchoPan + 0.20f, 0.16f, 0.28f), matVerdeMarco, _visDetalle, true, colPan);
+		CrearCaja(nodoPan, "DintelSuperiorPanaderia", new Vector3(midS.X, yS + 3.28f, midS.Y) + nS * 0.12f, basisSur, new Vector3(anchoPan + 0.24f, 0.98f, 0.30f), matFrisoBlanco, _visHito, true, colPan);
 
-		// 2 PUERTAS DE VIDRIO TRANSPARENTES OPERABLES CON [E] (izquierda en u=-0.31, derecha en u=+0.31) + paño fijo vidrio al lado
+		// 2 PUERTAS DE VIDRIO TRANSPARENTES OPERABLES CON [E] (AnimatableBody3D directo bajo nodoPan!)
 		void CrearVanoVidrioConPuerta(string sufijo, float uCentro, float dirApertura)
 		{
 			float anchoVano = anchoPan * 0.25f;
@@ -936,24 +1080,27 @@ public partial class HitosCoromotoManager : Node3D
 			float altoPuerta = 2.42f;
 			Vector3 posVano = new Vector3(midS.X, yS, midS.Y) + nS * 0.12f + uS * (uCentro * anchoPan);
 
-			// Paño fijo de vidrio transparente al lado de la puerta
 			float anchoFijo = Mathf.Max(0.45f, anchoVano - anchoPuerta);
 			Vector3 posFijo = posVano + uS * (-dirApertura * (anchoPuerta * 0.5f));
-			CrearCaja(nodoPan, $"ZocaloFijo_{sufijo}", posFijo + Vector3.Up * 0.34f, basisSur, new Vector3(anchoFijo, 0.68f, 0.18f), matPiedra, _visDetalle, true, colPan);
-			CrearPanelMuro(nodoPan, $"VidrioFijo_{sufijo}", posFijo + Vector3.Up * 0.68f, nS, anchoFijo, 2.00f, matVidrioTransp, _visHito);
-
-			// Puerta batiente de vidrio transparente con marco verde esmeralda y manilla plateada (abre hacia adentro!)
+			CrearCaja(nodoPan, $"ZocaloFijo_{sufijo}", posFijo + Vector3.Up * 0.34f, basisSur, new Vector3(anchoFijo + 0.06f, 0.72f, 0.22f), matPiedra, _visDetalle, true, colPan);
+			CrearPanelMuro(nodoPan, $"VidrioFijo_{sufijo}", posFijo + Vector3.Up * 0.68f, nS, anchoFijo + 0.04f, 2.02f, matVidrioTransp, _visHito);
+			// Cierre dintel sobre puerta (2.42 .. 2.74)
 			Vector3 posPuertaCentro = posVano + uS * (dirApertura * (anchoFijo * 0.5f));
-			Vector3 posBisagra = posPuertaCentro - uS * (anchoPuerta * 0.5f);
-			var pivote = new Node3D { Name = $"PivotePuertaVidrio_{sufijo}", Transform = new Transform3D(basisSur, posBisagra) };
-			nodoPan.AddChild(pivote);
+			CrearCaja(nodoPan, $"TransomPuerta_{sufijo}", posPuertaCentro + Vector3.Up * 2.58f, basisSur, new Vector3(anchoPuerta + 0.06f, 0.34f, 0.16f), matVerdeMarco, _visDetalle, true, colPan);
 
-			var cuerpo = new AnimatableBody3D { Name = $"BodyPuertaVidrio_{sufijo}", SyncToPhysics = true };
+			Vector3 posBisagra = posPuertaCentro - uS * (anchoPuerta * 0.5f);
+			Transform3D baseXf = new Transform3D(basisSur, posBisagra);
+
+			var cuerpo = new AnimatableBody3D
+			{
+				Name = $"BodyPuertaVidrio_{sufijo}",
+				Transform = baseXf,
+				SyncToPhysics = true
+			};
 			int accId = _accesos.Count;
 			cuerpo.SetMeta("hito_acceso_id", accId);
-			pivote.AddChild(cuerpo);
+			nodoPan.AddChild(cuerpo);
 
-			// Marco perimetral verde esmeralda + vidrio transparente central + manilla metálica
 			cuerpo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.08f, altoPuerta, 0.07f) }, Position = new Vector3(0.04f, altoPuerta * 0.5f, 0.0f), MaterialOverride = matVerdeMarco, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 			cuerpo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.08f, altoPuerta, 0.07f) }, Position = new Vector3(anchoPuerta - 0.04f, altoPuerta * 0.5f, 0.0f), MaterialOverride = matVerdeMarco, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 			cuerpo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(anchoPuerta, 0.10f, 0.07f) }, Position = new Vector3(anchoPuerta * 0.5f, altoPuerta - 0.05f, 0.0f), MaterialOverride = matVerdeMarco, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
@@ -968,8 +1115,9 @@ public partial class HitosCoromotoManager : Node3D
 				Tipo = TipoAccesoHito.PuertaVidrioPanaderia,
 				EtiquetaAbrir = "ABRIR PUERTA PANADERÍA",
 				EtiquetaCerrar = "CERRAR PUERTA PANADERÍA",
-				PivoteA = pivote,
-				AngA = Mathf.DegToRad(94.0f), // Abre hacia ADENTRO (-Z local = -nS)
+				BodyA = cuerpo,
+				BaseTransformA = baseXf,
+				AngA = Mathf.DegToRad(94.0f), // Abre hacia ADENTRO (-Z local)
 				AlAbrir = () =>
 				{
 					_panaderiaPuertaAbierta = true;
@@ -977,6 +1125,7 @@ public partial class HitosCoromotoManager : Node3D
 					{
 						_panaderiaActiva = true;
 						_interiorPanaderia.Visible = true;
+						EstablecerColisionInterior(_interiorPanaderia, true);
 						_regPanaderia.InteriorActivo = true;
 						_mundo?.ReconstruirChunk(_regPanaderia.Chunk);
 					}
@@ -987,13 +1136,12 @@ public partial class HitosCoromotoManager : Node3D
 		CrearVanoVidrioConPuerta("Izq", -0.31f, 1.0f);
 		CrearVanoVidrioConPuerta("Der", 0.31f, -1.0f);
 
-		// Pared lateral Oeste de la Panadería (friso blanco + zócalo piedra laja real de Foto #23-#24) + Rigo Licorería (#25)
+		// Pared lateral Oeste de la Panadería + Rigo Licorería (#25)
 		Vector3 midParedW = esqSW + uWNorth * 4.9f;
 		float yW = Suelo(midParedW.X, midParedW.Z);
 		CrearCaja(nodoPan, "ParedOesteZocaloPiedra", new Vector3(midParedW.X, yW + 0.55f, midParedW.Z) + nW * 0.14f, basisOeste, new Vector3(6.6f, 1.10f, 0.22f), matPiedra, _visHito);
 		CrearCaja(nodoPan, "ParedOesteFrisoBlanco", new Vector3(midParedW.X, yW + 1.95f, midParedW.Z) + nW * 0.13f, basisOeste, new Vector3(6.6f, 1.72f, 0.20f), matFrisoBlanco, _visHito);
 
-		// Rigo Licorería Sports Bar sobre Calle Colón (#25)
 		Vector3 posRigo = esqSW + uWNorth * 24.5f;
 		float yR = Suelo(posRigo.X, posRigo.Z);
 		CrearPanelMuro(nodoPan, "VallaRigoLicoreria", new Vector3(posRigo.X, yR + 2.95f, posRigo.Z) + nW * 0.26f, nW, 4.4f, 1.80f, CrearMatTextura("licoreria_rigo_valla.jpg", 0.50f), _visDetalle);
@@ -1001,7 +1149,7 @@ public partial class HitosCoromotoManager : Node3D
 
 		CrearTachasPasoPeatonal(nodoPan, new Vector2(-156.2f, -372.8f), nS, uS);
 
-		// 3) INTERIOR DE LA PANADERÍA + PACK DE PANADERÍA + 2 PANADEROS + 3 CLIENTES (OCULTO HASTA ENTRAR/ACERCARSE -> 0 FPS!)
+		// 3) INTERIOR SELLADO DE LA PANADERÍA (0 OmniLight3D, 0 grietas, activado bajo demanda -> 0 FPS lejos!)
 		_interiorPanaderia = new Node3D
 		{
 			Name = "InteriorPanaderia_OnDemand",
@@ -1010,69 +1158,67 @@ public partial class HitosCoromotoManager : Node3D
 		};
 		AddChild(_interiorPanaderia);
 
-		var colIntPan = new StaticBody3D { Name = "Col_InteriorPanaderia", CollisionLayer = 1, CollisionMask = 1 };
+		var colIntPan = new StaticBody3D { Name = "Col_InteriorPanaderia", CollisionLayer = 0, CollisionMask = 0 };
 		_interiorPanaderia.AddChild(colIntPan);
 
-		float wInt = anchoPan - 0.30f;
+		float wInt = anchoPan + 0.10f;
 		float dInt = 11.2f;
 		float hInt = 3.55f;
 
-		var matPisoPan = CrearMatColor(new Color(0.92f, 0.87f, 0.78f), 0.55f);
-		var matParedInt = CrearMatColor(new Color(0.96f, 0.93f, 0.86f), 0.85f);
-		var matTechoInt = CrearMatColor(new Color(0.94f, 0.94f, 0.93f), 0.85f);
+		var matPisoPan = CrearMatColor(new Color(0.88f, 0.83f, 0.74f), 0.58f, emisionSuave: 0.08f);
+		var matParedInt = CrearMatColor(new Color(0.92f, 0.89f, 0.82f), 0.88f, emisionSuave: 0.14f);
+		var matTechoInt = CrearMatColor(new Color(0.90f, 0.90f, 0.88f), 0.88f, emisionSuave: 0.16f);
 		var matMostrador = CrearMatColor(new Color(0.45f, 0.24f, 0.12f), 0.60f);
 		var matVidrioVitrina = CrearMatColor(new Color(0.82f, 0.95f, 0.98f, 0.32f), 0.10f, 0.12f, doubleSided: true);
 		var matPanDorado = CrearMatColor(new Color(0.82f, 0.56f, 0.24f), 0.78f);
 		var matPanJamon = CrearMatColor(new Color(0.68f, 0.38f, 0.15f), 0.72f);
 		var matTorta = CrearMatColor(new Color(0.96f, 0.82f, 0.86f), 0.65f);
 		var matAcero = CrearMatColor(new Color(0.76f, 0.79f, 0.82f), 0.32f, 0.68f);
+		var matMaderaPan = CrearMatColor(new Color(0.56f, 0.36f, 0.19f), 0.72f);
 
-		// Cascarón interior navegable (piso, techo, pared trasera, paredes laterales) -> eje -Z local es HACIA ADENTRO!
-		CrearCaja(_interiorPanaderia, "PisoPan", new Vector3(0, 0.04f, -dInt * 0.5f), Basis.Identity, new Vector3(wInt, 0.10f, dInt), matPisoPan, _visDetalle, true, colIntPan);
-		CrearCaja(_interiorPanaderia, "TechoPan", new Vector3(0, hInt, -dInt * 0.5f), Basis.Identity, new Vector3(wInt + 0.3f, 0.24f, dInt + 0.3f), matTechoInt, _visDetalle, true, colIntPan);
-		CrearCaja(_interiorPanaderia, "ParedFondoPan", new Vector3(0, hInt * 0.5f, -dInt), Basis.Identity, new Vector3(wInt + 0.3f, hInt, 0.30f), matParedInt, _visDetalle, true, colIntPan);
-		CrearCaja(_interiorPanaderia, "ParedIzqPan", new Vector3(-wInt * 0.5f, hInt * 0.5f, -dInt * 0.5f), Basis.Identity, new Vector3(0.30f, hInt, dInt), matParedInt, _visDetalle, true, colIntPan);
-		CrearCaja(_interiorPanaderia, "ParedDerPan", new Vector3(wInt * 0.5f, hInt * 0.5f, -dInt * 0.5f), Basis.Identity, new Vector3(0.30f, hInt, dInt), matParedInt, _visDetalle, true, colIntPan);
+		// Cascarón interior hermético (todos los muros solapan hasta z=+0.26 y techo hasta y=3.70!)
+		CrearCaja(_interiorPanaderia, "PisoPan", new Vector3(0, -0.05f, -dInt * 0.5f + 0.12f), Basis.Identity, new Vector3(wInt + 0.2f, 0.20f, dInt + 0.32f), matPisoPan, _visDetalle, true, colIntPan);
+		CrearCaja(_interiorPanaderia, "TechoPan", new Vector3(0, hInt + 0.08f, -dInt * 0.5f + 0.12f), Basis.Identity, new Vector3(wInt + 0.4f, 0.28f, dInt + 0.44f), matTechoInt, _visDetalle, true, colIntPan);
+		CrearCaja(_interiorPanaderia, "ParedFondoPan", new Vector3(0, hInt * 0.5f, -dInt - 0.06f), Basis.Identity, new Vector3(wInt + 0.4f, hInt + 0.5f, 0.34f), matParedInt, _visDetalle, true, colIntPan);
+		CrearCaja(_interiorPanaderia, "ParedIzqPan", new Vector3(-wInt * 0.5f, hInt * 0.5f, -dInt * 0.5f + 0.12f), Basis.Identity, new Vector3(0.34f, hInt + 0.5f, dInt + 0.44f), matParedInt, _visDetalle, true, colIntPan);
+		CrearCaja(_interiorPanaderia, "ParedDerPan", new Vector3(wInt * 0.5f, hInt * 0.5f, -dInt * 0.5f + 0.12f), Basis.Identity, new Vector3(0.34f, hInt + 0.5f, dInt + 0.44f), matParedInt, _visDetalle, true, colIntPan);
+		// Volumen trasero exterior para que el edificio #517 no pierda su cuerpo trasero al activar el interior
+		CrearCaja(_interiorPanaderia, "VolumenRearPan", new Vector3(0, 2.20f, -dInt - 10.4f), Basis.Identity, new Vector3(anchoPan, 4.70f, 20.8f), matFrisoBlanco, _visHito, true, colIntPan);
 
-		// Iluminación LED cálida interior (sin sombras para 0 impacto FPS!)
-		var luzPan = new OmniLight3D { Position = new Vector3(0, hInt - 0.45f, -4.5f), LightColor = new Color(1.0f, 0.93f, 0.78f), LightEnergy = 1.65f, OmniRange = 11.5f, ShadowEnabled = false };
-		_interiorPanaderia.AddChild(luzPan);
+		// Plafones LED cálidos en techo (0 OmniLight3D -> cero paredes quemadas y 0 costo GPU!)
+		foreach (float lx in new[] { -2.1f, 0.0f, 2.1f })
+			foreach (float lz in new[] { -2.6f, -6.8f })
+				CrearCaja(_interiorPanaderia, $"PlafonPan_{lx:F0}_{lz:F0}", new Vector3(lx, hInt - 0.07f, lz), Basis.Identity, new Vector3(1.15f, 0.05f, 0.42f), BibliotecaInteriores.MatLuzTechoOn, _visDetalle);
 
-		// 2 Vitrinas de panadería y pastelería (izquierda y derecha) con panes, pan de jamón y tortas
 		foreach (float xVit in new[] { -2.05f, 1.85f })
 		{
-			CrearCaja(_interiorPanaderia, $"MostradorBase_{xVit:F1}", new Vector3(xVit, 0.52f, -4.8f), Basis.Identity, new Vector3(3.15f, 0.96f, 0.95f), matMostrador, _visDetalle, true, colIntPan);
-			CrearCaja(_interiorPanaderia, $"VitrinaVidrio_{xVit:F1}", new Vector3(xVit, 1.24f, -4.78f), Basis.Identity, new Vector3(3.10f, 0.52f, 0.86f), matVidrioVitrina, _visDetalle);
-			// Bandejas con panes canilla, pan de jamón y tortas dentro de la vitrina
+			CrearCaja(_interiorPanaderia, $"MostradorBase_{xVit:F1}", new Vector3(xVit, 0.50f, -4.8f), Basis.Identity, new Vector3(3.15f, 0.96f, 0.95f), matMostrador, _visDetalle, true, colIntPan);
+			CrearCaja(_interiorPanaderia, $"VitrinaVidrio_{xVit:F1}", new Vector3(xVit, 1.22f, -4.78f), Basis.Identity, new Vector3(3.10f, 0.52f, 0.86f), matVidrioVitrina, _visDetalle);
 			for (int k = -2; k <= 2; k++)
 			{
 				float bx = xVit + k * 0.55f;
-				CrearCaja(_interiorPanaderia, $"Bandeja_{xVit:F1}_{k}", new Vector3(bx, 1.03f, -4.78f), Basis.Identity, new Vector3(0.46f, 0.04f, 0.62f), matAcero, _visDetalle);
+				CrearCaja(_interiorPanaderia, $"Bandeja_{xVit:F1}_{k}", new Vector3(bx, 1.01f, -4.78f), Basis.Identity, new Vector3(0.46f, 0.04f, 0.62f), matAcero, _visDetalle);
 				if (xVit < 0)
 				{
-					// Panes canilla y Pan de Jamón dorados
-					CrearCaja(_interiorPanaderia, $"PanA_{k}", new Vector3(bx - 0.08f, 1.11f, -4.78f), Basis.Identity, new Vector3(0.14f, 0.11f, 0.48f), k % 2 == 0 ? matPanDorado : matPanJamon, _visDetalle);
-					CrearCaja(_interiorPanaderia, $"PanB_{k}", new Vector3(bx + 0.10f, 1.11f, -4.78f), Basis.Identity, new Vector3(0.14f, 0.11f, 0.48f), matPanDorado, _visDetalle);
+					CrearCaja(_interiorPanaderia, $"PanA_{k}", new Vector3(bx - 0.08f, 1.09f, -4.78f), Basis.Identity, new Vector3(0.14f, 0.11f, 0.48f), k % 2 == 0 ? matPanDorado : matPanJamon, _visDetalle);
+					CrearCaja(_interiorPanaderia, $"PanB_{k}", new Vector3(bx + 0.10f, 1.09f, -4.78f), Basis.Identity, new Vector3(0.14f, 0.11f, 0.48f), matPanDorado, _visDetalle);
 				}
 				else
 				{
-					// Tortas y pasteles
-					_interiorPanaderia.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.16f, BottomRadius = 0.16f, Height = 0.16f, RadialSegments = 10 }, Position = new Vector3(bx, 1.13f, -4.78f), MaterialOverride = k % 2 == 0 ? matTorta : matPanJamon, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+					_interiorPanaderia.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.16f, BottomRadius = 0.16f, Height = 0.16f, RadialSegments = 10 }, Position = new Vector3(bx, 1.11f, -4.78f), MaterialOverride = k % 2 == 0 ? matTorta : matPanJamon, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 				}
 			}
 		}
 
-		// Equipamiento real GLB (caja registradora, nevera de bebidas, estantes de pan, horno, mesita de café)
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/corotos/caja_registradora.glb", new Vector3(-0.05f, 1.02f, -4.75f), 0.0f, new Vector3(0.55f, 0.48f, 0.50f));
+		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/corotos/caja_registradora.glb", new Vector3(-0.05f, 1.00f, -4.75f), 0.0f, new Vector3(0.55f, 0.48f, 0.50f));
 		CrearCaja(_interiorPanaderia, "MesonCaja", new Vector3(-0.05f, 0.50f, -4.80f), Basis.Identity, new Vector3(0.95f, 0.96f, 0.95f), matMostrador, _visDetalle, true, colIntPan);
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/nevera_industrial.glb", new Vector3(-3.35f, 0.08f, -8.4f), 0.0f, new Vector3(1.25f, 2.15f, 0.90f));
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-0.2f, 0.08f, -9.2f), 0.0f, new Vector3(2.8f, 2.25f, 0.65f));
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/estufa_industrial.glb", new Vector3(2.85f, 0.08f, -9.0f), 0.0f, new Vector3(1.65f, 1.25f, 0.95f));
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/mesa_restaurante.glb", new Vector3(-2.65f, 0.08f, -2.35f), 0.0f, new Vector3(0.95f, 0.78f, 0.95f));
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/silla_restaurante.glb", new Vector3(-2.65f, 0.08f, -1.65f), Mathf.Pi, new Vector3(0.52f, 0.85f, 0.52f));
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/silla_restaurante.glb", new Vector3(-2.65f, 0.08f, -3.05f), 0.0f, new Vector3(0.52f, 0.85f, 0.52f));
+		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/nevera_industrial.glb", new Vector3(-3.25f, 0.05f, -8.4f), 0.0f, new Vector3(1.25f, 2.15f, 0.90f), null, colIntPan);
+		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-0.2f, 0.05f, -9.2f), 0.0f, new Vector3(2.8f, 2.25f, 0.65f), matMaderaPan, colIntPan);
+		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/estufa_industrial.glb", new Vector3(2.75f, 0.05f, -9.0f), 0.0f, new Vector3(1.65f, 1.25f, 0.95f), null, colIntPan);
+		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/mesa_restaurante.glb", new Vector3(-2.65f, 0.05f, -2.35f), 0.0f, new Vector3(0.95f, 0.78f, 0.95f), matMaderaPan, colIntPan);
+		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/silla_restaurante.glb", new Vector3(-2.65f, 0.05f, -1.65f), Mathf.Pi, new Vector3(0.52f, 0.85f, 0.52f), matMaderaPan);
+		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/silla_restaurante.glb", new Vector3(-2.65f, 0.05f, -3.05f), 0.0f, new Vector3(0.52f, 0.85f, 0.52f), matMaderaPan);
 
-		// Letrero interior menú Panadería
 		_interiorPanaderia.AddChild(new Label3D
 		{
 			Text = "LA NUEVA MANSIÓN DEL TRIGO IV\nPAN CANILLA · PAN DE JAMÓN · CAFÉ · CHARCUTERÍA",
@@ -1083,18 +1229,22 @@ public partial class HitosCoromotoManager : Node3D
 			OutlineSize = 6
 		});
 
-		// Personal atendiendo (2 panaderos/cajeros detrás del mostrador) + 3 clientes comprando
-		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(-1.45f, 0.08f, -6.15f), 0.0f, new Color(0.96f, 0.96f, 0.96f), new Color(0.18f, 0.22f, 0.28f), new Color(0.78f, 0.58f, 0.44f), new Color(0.94f, 0.94f, 0.92f), true, true, 0.0f));
-		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(1.15f, 0.08f, -6.15f), 0.0f, new Color(0.96f, 0.96f, 0.96f), new Color(0.20f, 0.20f, 0.24f), new Color(0.62f, 0.43f, 0.31f), new Color(0.14f, 0.52f, 0.26f), true, true, 1.9f));
-		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(-1.55f, 0.08f, -3.55f), Mathf.Pi, new Color(0.22f, 0.52f, 0.86f), new Color(0.16f, 0.22f, 0.34f), new Color(0.84f, 0.65f, 0.50f), null, false, false, 0.7f));
-		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(0.85f, 0.08f, -3.45f), Mathf.Pi - 0.18f, new Color(0.88f, 0.32f, 0.44f), new Color(0.20f, 0.20f, 0.26f), new Color(0.55f, 0.36f, 0.24f), null, false, false, 2.5f));
-		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(2.35f, 0.08f, -2.55f), Mathf.Pi + 0.30f, new Color(0.92f, 0.76f, 0.24f), new Color(0.22f, 0.26f, 0.32f), new Color(0.74f, 0.54f, 0.40f), null, false, false, 4.1f));
+		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(-1.45f, 0.05f, -6.15f), 0.0f, new Color(0.96f, 0.96f, 0.96f), new Color(0.18f, 0.22f, 0.28f), new Color(0.78f, 0.58f, 0.44f), new Color(0.94f, 0.94f, 0.92f), true, true, 0.0f));
+		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(1.15f, 0.05f, -6.15f), 0.0f, new Color(0.96f, 0.96f, 0.96f), new Color(0.20f, 0.20f, 0.24f), new Color(0.62f, 0.43f, 0.31f), new Color(0.14f, 0.52f, 0.26f), true, true, 1.9f));
+		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(-1.55f, 0.05f, -3.55f), Mathf.Pi, new Color(0.22f, 0.52f, 0.86f), new Color(0.16f, 0.22f, 0.34f), new Color(0.84f, 0.65f, 0.50f), null, false, false, 0.7f));
+		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(0.85f, 0.05f, -3.45f), Mathf.Pi - 0.18f, new Color(0.88f, 0.32f, 0.44f), new Color(0.20f, 0.20f, 0.26f), new Color(0.55f, 0.36f, 0.24f), null, false, false, 2.5f));
+		_npcsPanaderia.Add(CrearNpcLigero(_interiorPanaderia, new Vector3(2.35f, 0.05f, -2.55f), Mathf.Pi + 0.30f, new Color(0.92f, 0.76f, 0.24f), new Color(0.22f, 0.26f, 0.32f), new Color(0.74f, 0.54f, 0.40f), null, false, false, 4.1f));
+
+		EstablecerColisionInterior(_interiorPanaderia, false);
 	}
 
 	// =========================================================================
 	// 5B. TU CASA REAL (#519, al lado Este de la Panadería):
-	//     Mitad Derecha: Portón Negro Doble (2 hojas abren hacia ADENTRO) + Puerta peatonal incrustada (abre hacia ADENTRO)
-	//     Mitad Izquierda: Local Alquilado CARPINTERÍA (Santamaría azul, horario 8AM-2AM, 3 carpinteros, muebles en acera y pack taller)
+	//     - Mitad Derecha: Portón Negro Doble (2 hojas + puerta incrustada, TODOS hacia ADENTRO en _PhysicsProcess!)
+	//       + SALA VIP CASA #70 COMPLETA (Smart TV 55" en vivo con Control Remoto, sofá 3p + sillón sentables,
+	//         rack LED + soundbar, mesita, alfombra, lámpara, escritorio y cocina)
+	//     - Mitad Izquierda: Local Alquilado CARPINTERÍA (Santamaría azul 8AM-2AM, 3 carpinteros, muebles madera barnizada
+	//       flanqueando la entrada sin bloquear paso, esquinas 100% selladas y 0 luces quemadas!)
 	// =========================================================================
 	private void ConstruirCasa519YCarpinteria()
 	{
@@ -1116,8 +1266,9 @@ public partial class HitosCoromotoManager : Node3D
 		Vector3 right = Vector3.Up.Cross(outN).Normalized();               // Este (+X)
 		Basis basis = new Basis(right, Vector3.Up, outN);
 		float yS = Suelo(mid.X, mid.Y);
+		float hw = bAncho * 0.5f;
 
-		var matCrema = CrearMatColor(new Color(0.88f, 0.85f, 0.80f), 0.88f);
+		var matCrema = CrearMatColor(new Color(0.86f, 0.83f, 0.77f), 0.88f);
 		var matSantamariaAzul = CrearMatColor(new Color(0.11f, 0.35f, 0.50f), 0.50f, 0.35f);
 		var matOscuro = CrearMatColor(new Color(0.09f, 0.10f, 0.12f), 0.90f);
 		var matGalv = CrearMatColor(new Color(0.68f, 0.72f, 0.76f), 0.45f, 0.45f);
@@ -1125,33 +1276,48 @@ public partial class HitosCoromotoManager : Node3D
 		var matBordePorton = CrearMatColor(new Color(0.08f, 0.08f, 0.09f), 0.48f, 0.55f);
 		var matManilla = CrearMatColor(new Color(0.82f, 0.84f, 0.86f), 0.30f, 0.75f);
 
-		// Pilares frontales de fachada (Izq, Separador Central Carpintería/Casa, Der) + dintel superior
-		float altoPB = 3.25f;
-		CrearCaja(nodo519, "PilarIzq519", new Vector3(mid.X, yS + altoPB * 0.5f, mid.Y) + outN * 0.14f - right * (bAncho * 0.47f), basis, new Vector3(0.55f, altoPB, 0.28f), matCrema, _visHito, true, col519);
-		CrearCaja(nodo519, "PilarCentro519", new Vector3(mid.X, yS + altoPB * 0.5f, mid.Y) + outN * 0.14f - right * 0.15f, basis, new Vector3(0.65f, altoPB, 0.28f), matCrema, _visHito, true, col519);
-		CrearCaja(nodo519, "PilarDer519", new Vector3(mid.X, yS + altoPB * 0.5f, mid.Y) + outN * 0.14f + right * (bAncho * 0.47f), basis, new Vector3(0.55f, altoPB, 0.28f), matCrema, _visHito, true, col519);
-		CrearCaja(nodo519, "DintelPB519", new Vector3(mid.X, yS + 2.95f, mid.Y) + outN * 0.14f, basis, new Vector3(bAncho, 0.62f, 0.28f), matCrema, _visHito, true, col519);
+		// Pilares frontales + dintel sobredimensionado en Y hasta y=3.68 (solapa techo + 2da planta -> CERO grietas al cielo!)
+		float xPilarIzq = -hw + 0.28f;
+		float xPilarCen = -0.16f;
+		float xPilarDer = hw - 0.28f;
+		CrearCaja(nodo519, "PilarIzq519", new Vector3(mid.X, yS + 1.72f, mid.Y) + outN * 0.14f + right * xPilarIzq, basis, new Vector3(0.58f, 3.94f, 0.34f), matCrema, _visHito, true, col519);
+		CrearCaja(nodo519, "PilarCentro519", new Vector3(mid.X, yS + 1.72f, mid.Y) + outN * 0.14f + right * xPilarCen, basis, new Vector3(0.68f, 3.94f, 0.34f), matCrema, _visHito, true, col519);
+		CrearCaja(nodo519, "PilarDer519", new Vector3(mid.X, yS + 1.72f, mid.Y) + outN * 0.14f + right * xPilarDer, basis, new Vector3(0.58f, 3.94f, 0.34f), matCrema, _visHito, true, col519);
+		// Dintel PB cubre y ∈ [2.62 .. 3.68] en TODO el ancho
+		CrearCaja(nodo519, "DintelPB519", new Vector3(mid.X, yS + 3.15f, mid.Y) + outN * 0.14f, basis, new Vector3(bAncho + 0.18f, 1.06f, 0.34f), matCrema, _visHito, true, col519);
 
 		// 2ª planta real (Foto #27): antepecho metálico + terraza techada en voladizo
-		CrearCaja(nodo519, "AntepechoBalcon", new Vector3(mid.X, yS + 3.72f, mid.Y) + outN * 0.24f, basis, new Vector3(bAncho * 0.96f, 1.05f, 0.22f), matGalv, _visHito);
-		CrearPanelMuro(nodo519, "SombraTerraza", new Vector3(mid.X, yS + 4.22f, mid.Y) + outN * 0.15f, outN, bAncho * 0.92f, 2.15f, matOscuro, _visHito);
+		CrearCaja(nodo519, "AntepechoBalcon", new Vector3(mid.X, yS + 3.75f, mid.Y) + outN * 0.24f, basis, new Vector3(bAncho * 0.96f, 1.05f, 0.22f), matGalv, _visHito);
+		CrearPanelMuro(nodo519, "SombraTerraza", new Vector3(mid.X, yS + 4.22f, mid.Y) + outN * 0.15f, outN, bAncho * 0.92f, 2.18f, matOscuro, _visHito);
 		CrearCaja(nodo519, "TechoTerrazaVoladizo", new Vector3(mid.X, yS + 6.40f, mid.Y) + outN * 0.52f, basis, new Vector3(bAncho + 0.45f, 0.26f, 1.45f), matGalv, _visHito);
 
 		// --- MITAD IZQUIERDA: SANTAMARÍA AZUL ENROLLABLE DE LA CARPINTERÍA (abierta 8AM–2AM) ---
-		float anchoSanta = 3.25f;
+		// Vano limpio entre PilarIzq (der = -hw+0.57 ≈ -3.86) y PilarCentro (izq = -0.50) -> centro = -2.18, ancho = 3.38m
+		float xCentroSanta = (-hw + 0.57f + (xPilarCen - 0.34f)) * 0.5f;
+		float anchoSanta = (xPilarCen - 0.34f) - (-hw + 0.57f) + 0.04f;
 		float altoSanta = 2.62f;
-		Vector3 posSanta = new Vector3(mid.X, yS, mid.Y) + outN * 0.12f - right * (bAncho * 0.26f);
-		CrearCaja(nodo519, "AleroCarpinteria", posSanta + Vector3.Up * (altoSanta + 0.10f) + outN * 0.34f, basis, new Vector3(anchoSanta + 0.32f, 0.16f, 0.68f), matSantamariaAzul, _visDetalle);
+		Vector3 posSanta = new Vector3(mid.X, yS, mid.Y) + outN * 0.08f + right * xCentroSanta;
 
-		var nodoSanta = new Node3D { Name = "SantaMariaCarpinteria", Transform = new Transform3D(basis, posSanta) };
-		nodo519.AddChild(nodoSanta);
-		var bodySanta = new AnimatableBody3D { Name = "BodySantaCarpinteria", SyncToPhysics = true };
+		// Alero único azul + cajón superior compacto (interactuable con [E] incluso cuando la santamaría está arriba!)
 		int idSanta = _accesos.Count;
+		CrearCaja(nodo519, "AleroCarpinteria", posSanta + Vector3.Up * (altoSanta + 0.16f) + outN * 0.38f, basis, new Vector3(anchoSanta + 0.36f, 0.14f, 0.68f), matSantamariaAzul, _visDetalle);
+		var bodyCajaRollo = new StaticBody3D { Name = "CajaRolloCarpinteria", Transform = new Transform3D(basis, posSanta + Vector3.Up * (altoSanta + 0.08f) + outN * 0.06f) };
+		bodyCajaRollo.SetMeta("hito_acceso_id", idSanta);
+		bodyCajaRollo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(anchoSanta + 0.06f, 0.16f, 0.22f) }, MaterialOverride = matSantamariaAzul, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		bodyCajaRollo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(anchoSanta + 0.06f, 0.22f, 0.28f) } });
+		nodo519.AddChild(bodyCajaRollo);
+
+		var bodySanta = new AnimatableBody3D
+		{
+			Name = "BodySantaCarpinteria",
+			Transform = new Transform3D(basis, posSanta),
+			SyncToPhysics = true
+		};
 		bodySanta.SetMeta("hito_acceso_id", idSanta);
-		nodoSanta.AddChild(bodySanta);
+		nodo519.AddChild(bodySanta);
 
 		var visSanta = new Node3D { Name = "VisSantaCarpinteria" };
-		visSanta.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(anchoSanta, altoSanta, 0.08f) }, Position = new Vector3(0.0f, altoSanta * 0.5f, 0.0f), MaterialOverride = matSantamariaAzul, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		visSanta.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(anchoSanta, altoSanta, 0.07f) }, Position = new Vector3(0.0f, altoSanta * 0.5f, 0.0f), MaterialOverride = matSantamariaAzul, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		bodySanta.AddChild(visSanta);
 		var colSanta = new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(anchoSanta, altoSanta, 0.12f) }, Position = new Vector3(0.0f, altoSanta * 0.5f, 0.0f) };
 		bodySanta.AddChild(colSanta);
@@ -1169,91 +1335,104 @@ public partial class HitosCoromotoManager : Node3D
 			Objetivo = _carpinteriaHorarioAbierto ? 1.0f : 0.0f,
 			VisualSanta = visSanta,
 			ColSanta = colSanta,
-			AltoSanta = altoSanta
+			AltoSanta = altoSanta,
+			AlAbrir = ActivarCasa519Inmediato
 		};
 		_accesos.Add(_santaCarpinteria);
 		AplicarEstadoAcceso(_santaCarpinteria);
 
-		// --- MITAD DERECHA: PORTÓN NEGRO DOBLE (2 HOJAS HACIA ADENTRO) + PUERTA PEATONAL INCRUSTADA EN HOJA DERECHA (HACIA ADENTRO!) ---
-		float anchoPorton = 3.70f;
+		// --- MITAD DERECHA: PORTÓN NEGRO DOBLE (2 HOJAS HACIA ADENTRO) + PUERTA PEATONAL INCRUSTADA (HACIA ADENTRO!) ---
+		// Vano limpio entre PilarCentro (der = +0.18) y PilarDer (izq = hw - 0.57 ≈ +3.86) -> ancho ≈ 3.68m
+		float xVanoPortonIzq = xPilarCen + 0.34f;
+		float xVanoPortonDer = hw - 0.57f;
+		float anchoPorton = xVanoPortonDer - xVanoPortonIzq;
 		float altoPorton = 2.62f;
 		float anchoHoja = anchoPorton * 0.5f - 0.015f;
-		Vector3 posPortonCentro = new Vector3(mid.X, yS, mid.Y) + outN * 0.12f + right * (bAncho * 0.23f);
+		Vector3 posBisagraIzq = new Vector3(mid.X, yS, mid.Y) + outN * 0.08f + right * xVanoPortonIzq;
+		Vector3 posBisagraDer = new Vector3(mid.X, yS, mid.Y) + outN * 0.08f + right * xVanoPortonDer;
+		Transform3D baseIzq = new Transform3D(basis, posBisagraIzq);
+		Transform3D baseDer = new Transform3D(basis, posBisagraDer);
 
 		int idPortonDoble = _accesos.Count;
 
-		// Hoja Izquierda (bisagra en extremo izquierdo, rota +92° hacia ADENTRO!)
-		var pivIzq = new Node3D { Name = "PivotePortonNegro_Izq", Transform = new Transform3D(basis, posPortonCentro - right * (anchoPorton * 0.5f)) };
-		nodo519.AddChild(pivIzq);
-		var bodyIzq = new AnimatableBody3D { Name = "BodyPortonNegro_Izq", SyncToPhysics = true };
+		// Hoja Izquierda: AnimatableBody3D DIRECTO bajo nodo519 (bisagra en extremo izquierdo, rota +92° hacia ADENTRO!)
+		var bodyIzq = new AnimatableBody3D { Name = "BodyPortonNegro_Izq", Transform = baseIzq, SyncToPhysics = true };
 		bodyIzq.SetMeta("hito_acceso_id", idPortonDoble);
-		pivIzq.AddChild(bodyIzq);
+		nodo519.AddChild(bodyIzq);
 		bodyIzq.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(anchoHoja, altoPorton, 0.08f) }, Position = new Vector3(anchoHoja * 0.5f, altoPorton * 0.5f, 0.0f), MaterialOverride = matNegroPorton, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		// Paneles en relieve estilo portón metálico negro de Foto #28
 		bodyIzq.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(anchoHoja - 0.14f, 0.06f, 0.10f) }, Position = new Vector3(anchoHoja * 0.5f, altoPorton * 0.52f, 0.0f), MaterialOverride = matBordePorton, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		bodyIzq.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(anchoHoja, altoPorton, 0.12f) }, Position = new Vector3(anchoHoja * 0.5f, altoPorton * 0.5f, 0.0f) });
+		bodyIzq.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(anchoHoja, altoPorton, 0.11f) }, Position = new Vector3(anchoHoja * 0.5f, altoPorton * 0.5f, 0.0f) });
 
-		// Hoja Derecha (bisagra en extremo derecho, rota -92° hacia ADENTRO!) con marco alrededor de la PUERTA PEATONAL INCRUSTADA
-		var pivDer = new Node3D { Name = "PivotePortonNegro_Der", Transform = new Transform3D(basis, posPortonCentro + right * (anchoPorton * 0.5f)) };
-		nodo519.AddChild(pivDer);
-		var bodyDer = new AnimatableBody3D { Name = "BodyPortonNegro_Der", SyncToPhysics = true };
+		// Hoja Derecha: AnimatableBody3D DIRECTO bajo nodo519 (bisagra en extremo derecho, rota -92° hacia ADENTRO!)
+		var bodyDer = new AnimatableBody3D { Name = "BodyPortonNegro_Der", Transform = baseDer, SyncToPhysics = true };
 		bodyDer.SetMeta("hito_acceso_id", idPortonDoble);
-		pivDer.AddChild(bodyDer);
+		nodo519.AddChild(bodyDer);
 
 		float wPuertaInc = 0.88f;
 		float hPuertaInc = 2.06f;
-		float xPuertaDerLocal = -0.34f; // La puerta incrustada queda en x=[-1.22 .. -0.34] dentro de la hoja derecha [-anchoHoja .. 0]
+		float xPuertaDerLocal = -0.34f;
 		float xPuertaIzqLocal = xPuertaDerLocal - wPuertaInc;
 		float wFranjaDer = -xPuertaDerLocal;
 		float wFranjaIzq = anchoHoja + xPuertaIzqLocal;
+		float hDintelInc = altoPorton - hPuertaInc;
 
-		// Marco fijo de la hoja derecha rodeando el vano de la puerta peatonal incrustada
 		bodyDer.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(wFranjaDer, altoPorton, 0.08f) }, Position = new Vector3(-wFranjaDer * 0.5f, altoPorton * 0.5f, 0.0f), MaterialOverride = matNegroPorton, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		bodyDer.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(wFranjaIzq, altoPorton, 0.08f) }, Position = new Vector3(-anchoHoja + wFranjaIzq * 0.5f, altoPorton * 0.5f, 0.0f), MaterialOverride = matNegroPorton, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		float hDintelInc = altoPorton - hPuertaInc;
 		bodyDer.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(wPuertaInc, hDintelInc, 0.08f) }, Position = new Vector3(xPuertaIzqLocal + wPuertaInc * 0.5f, hPuertaInc + hDintelInc * 0.5f, 0.0f), MaterialOverride = matNegroPorton, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		bodyDer.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wFranjaDer, altoPorton, 0.12f) }, Position = new Vector3(-wFranjaDer * 0.5f, altoPorton * 0.5f, 0.0f) });
-		bodyDer.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wFranjaIzq, altoPorton, 0.12f) }, Position = new Vector3(-anchoHoja + wFranjaIzq * 0.5f, altoPorton * 0.5f, 0.0f) });
+		bodyDer.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wFranjaDer, altoPorton, 0.11f) }, Position = new Vector3(-wFranjaDer * 0.5f, altoPorton * 0.5f, 0.0f) });
+		bodyDer.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wFranjaIzq, altoPorton, 0.11f) }, Position = new Vector3(-anchoHoja + wFranjaIzq * 0.5f, altoPorton * 0.5f, 0.0f) });
+		bodyDer.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wPuertaInc, hDintelInc, 0.11f) }, Position = new Vector3(xPuertaIzqLocal + wPuertaInc * 0.5f, hPuertaInc + hDintelInc * 0.5f, 0.0f) });
 
-		_accesos.Add(new AccesoHito
+		var accPortonDoble = new AccesoHito
 		{
 			Id = idPortonDoble,
 			Tipo = TipoAccesoHito.PortonNegroDobleAdentro,
 			EtiquetaAbrir = "ABRIR PORTÓN NEGRO (2 HOJAS)",
 			EtiquetaCerrar = "CERRAR PORTÓN NEGRO",
-			PivoteA = pivIzq,
-			PivoteB = pivDer,
-			AngA = Mathf.DegToRad(92.0f),  // Hoja izquierda abre hacia ADENTRO (-Z local)
-			AngB = Mathf.DegToRad(-92.0f), // Hoja derecha abre hacia ADENTRO (-Z local)
+			BodyA = bodyIzq,
+			BodyB = bodyDer,
+			BaseTransformA = baseIzq,
+			BaseTransformB = baseDer,
+			AngA = Mathf.DegToRad(92.0f),
+			AngB = Mathf.DegToRad(-92.0f),
 			AlAbrir = ActivarCasa519Inmediato
-		});
+		};
+		_accesos.Add(accPortonDoble);
 
-		// PUERTA PEATONAL INCRUSTADA DENTRO DE LA HOJA DERECHA (hija de pivDer -> acompaña a la hoja y TAMBIÉN abre hacia ADENTRO de forma independiente!)
+		// PUERTA PEATONAL INCRUSTADA: también AnimatableBody3D DIRECTO bajo nodo519 (acoplada matemáticamente a bodyDer en _PhysicsProcess!)
 		int idPuertaInc = _accesos.Count;
-		var pivPuertaInc = new Node3D { Name = "PivotePuertaPeatonalIncrustada", Position = new Vector3(xPuertaDerLocal, 0.0f, 0.0f) };
-		pivDer.AddChild(pivPuertaInc);
-		var bodyPuertaInc = new AnimatableBody3D { Name = "BodyPuertaPeatonalIncrustada", SyncToPhysics = true };
+		Vector3 offsetInc = new Vector3(xPuertaDerLocal, 0.0f, 0.0f);
+		var bodyPuertaInc = new AnimatableBody3D
+		{
+			Name = "BodyPuertaPeatonalIncrustada",
+			Transform = baseDer * new Transform3D(Basis.Identity, offsetInc),
+			SyncToPhysics = true
+		};
 		bodyPuertaInc.SetMeta("hito_acceso_id", idPuertaInc);
-		pivPuertaInc.AddChild(bodyPuertaInc);
+		nodo519.AddChild(bodyPuertaInc);
 
 		bodyPuertaInc.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(wPuertaInc - 0.03f, hPuertaInc - 0.03f, 0.075f) }, Position = new Vector3(-wPuertaInc * 0.5f, hPuertaInc * 0.5f, 0.0f), MaterialOverride = CrearMatColor(new Color(0.17f, 0.17f, 0.19f), 0.52f, 0.48f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		// Perfil remarcado de la puerta incrustada + manilla
 		bodyPuertaInc.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(wPuertaInc, 0.05f, 0.095f) }, Position = new Vector3(-wPuertaInc * 0.5f, hPuertaInc - 0.025f, 0.0f), MaterialOverride = matBordePorton, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		bodyPuertaInc.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.05f, 0.24f, 0.14f) }, Position = new Vector3(-wPuertaInc + 0.12f, 1.04f, 0.0f), MaterialOverride = matManilla, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		bodyPuertaInc.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wPuertaInc - 0.02f, hPuertaInc, 0.11f) }, Position = new Vector3(-wPuertaInc * 0.5f, hPuertaInc * 0.5f, 0.0f) });
+		bodyPuertaInc.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wPuertaInc - 0.02f, hPuertaInc, 0.10f) }, Position = new Vector3(-wPuertaInc * 0.5f, hPuertaInc * 0.5f, 0.0f) });
 
-		_accesos.Add(new AccesoHito
+		var accPuertaInc = new AccesoHito
 		{
 			Id = idPuertaInc,
 			Tipo = TipoAccesoHito.PuertaPeatonalPortonAdentro,
 			EtiquetaAbrir = "ABRIR PUERTA DEL PORTÓN",
 			EtiquetaCerrar = "CERRAR PUERTA DEL PORTÓN",
-			PivoteA = pivPuertaInc,
-			AngA = Mathf.DegToRad(-95.0f), // Bisagra a la derecha -> rota -95° hacia ADENTRO (-Z local)!
+			BodyA = bodyPuertaInc,
+			BaseTransformA = bodyPuertaInc.Transform,
+			AngA = Mathf.DegToRad(-95.0f),
+			AccesoPadre = accPortonDoble,
+			OffsetLocalEnPadre = offsetInc,
 			AlAbrir = ActivarCasa519Inmediato
-		});
+		};
+		accPortonDoble.AccesoHijoDependiente = accPuertaInc;
+		_accesos.Add(accPuertaInc);
 
-		// --- INTERIOR BAJO DEMANDA DE TU CASA #519 + CARPINTERÍA (0 FPS cuando no hay ningún avatar cerca!) ---
+		// --- INTERIOR SELLADO BAJO DEMANDA DE TU CASA REAL #519 + CARPINTERÍA ---
 		_interiorCasa519 = new Node3D
 		{
 			Name = "InteriorCasa519_Carpinteria_OnDemand",
@@ -1262,101 +1441,457 @@ public partial class HitosCoromotoManager : Node3D
 		};
 		AddChild(_interiorCasa519);
 
-		var colInt519 = new StaticBody3D { Name = "Col_InteriorCasa519", CollisionLayer = 1, CollisionMask = 1 };
+		var colInt519 = new StaticBody3D { Name = "Col_InteriorCasa519", CollisionLayer = 0, CollisionMask = 0 };
 		_interiorCasa519.AddChild(colInt519);
 
-		float w519 = bAncho - 0.24f;
-		float d519 = 12.0f;
+		float w519 = bAncho + 0.10f;
+		float d519 = 13.50f;
 		float h519 = 3.45f;
 
-		var matCemento = CrearMatColor(new Color(0.68f, 0.67f, 0.64f), 0.90f);
-		var matPared519 = CrearMatColor(new Color(0.92f, 0.90f, 0.85f), 0.88f);
-		var matMaderaPino = CrearMatColor(new Color(0.76f, 0.56f, 0.34f), 0.78f);
-		var matMaderaCedro = CrearMatColor(new Color(0.54f, 0.31f, 0.16f), 0.72f);
-		var matAserrin = CrearMatColor(new Color(0.86f, 0.72f, 0.48f), 0.95f);
-		var matAceroSierra = CrearMatColor(new Color(0.74f, 0.77f, 0.80f), 0.30f, 0.75f);
+		// Materiales cálidos con emisión horneada suave (0 OmniLight3D -> cero paredes blancas quemadas!)
+		var matCemento = CrearMatColor(new Color(0.68f, 0.66f, 0.62f), 0.88f, emisionSuave: 0.06f);
+		var matCeramicaSala = CrearMatColor(new Color(0.78f, 0.74f, 0.67f), 0.62f, emisionSuave: 0.08f);
+		var matPared519 = CrearMatColor(new Color(0.88f, 0.85f, 0.79f), 0.90f, emisionSuave: 0.13f);
+		var matTecho519 = CrearMatColor(new Color(0.90f, 0.89f, 0.86f), 0.90f, emisionSuave: 0.15f);
+		var matMaderaPino = CrearMatColor(new Color(0.72f, 0.51f, 0.28f), 0.74f);
+		var matMaderaCedro = CrearMatColor(new Color(0.50f, 0.27f, 0.13f), 0.68f);
+		var matMaderaRoble = CrearMatColor(new Color(0.60f, 0.39f, 0.20f), 0.66f);
+		var matMaderaNogal = CrearMatColor(new Color(0.32f, 0.19f, 0.11f), 0.62f);
+		var matAserrin = CrearMatColor(new Color(0.84f, 0.69f, 0.44f), 0.95f);
+		var matAceroSierra = CrearMatColor(new Color(0.72f, 0.75f, 0.78f), 0.32f, 0.72f);
 
-		// Cascarón interior (piso, techo, paredes laterales, pared trasera y tabique divisor entre Carpintería izq y Garaje/Casa der)
-		CrearCaja(_interiorCasa519, "Piso519", new Vector3(0, 0.04f, -d519 * 0.5f), Basis.Identity, new Vector3(w519, 0.10f, d519), matCemento, _visDetalle, true, colInt519);
-		CrearCaja(_interiorCasa519, "Techo519", new Vector3(0, h519, -d519 * 0.5f), Basis.Identity, new Vector3(w519 + 0.3f, 0.24f, d519 + 0.3f), matPared519, _visDetalle, true, colInt519);
-		CrearCaja(_interiorCasa519, "ParedFondo519", new Vector3(0, h519 * 0.5f, -d519), Basis.Identity, new Vector3(w519 + 0.3f, h519, 0.30f), matPared519, _visDetalle, true, colInt519);
-		CrearCaja(_interiorCasa519, "ParedIzq519", new Vector3(-w519 * 0.5f, h519 * 0.5f, -d519 * 0.5f), Basis.Identity, new Vector3(0.30f, h519, d519), matPared519, _visDetalle, true, colInt519);
-		CrearCaja(_interiorCasa519, "ParedDer519", new Vector3(w519 * 0.5f, h519 * 0.5f, -d519 * 0.5f), Basis.Identity, new Vector3(0.30f, h519, d519), matPared519, _visDetalle, true, colInt519);
-		// Tabique divisor entre local de Carpintería (X < -0.15) y Garaje/Entrada de Tu Casa (X > -0.15)
-		CrearCaja(_interiorCasa519, "TabiqueDivisorCarpinteria", new Vector3(-0.15f, h519 * 0.5f, -d519 * 0.48f), Basis.Identity, new Vector3(0.24f, h519, d519 * 0.92f), matPared519, _visDetalle, true, colInt519);
+		// Cascarón hermético 100% solapado con pilares frontales (z hasta +0.26) y techo (y hasta 3.66) -> CERO grietas al cielo!
+		CrearCaja(_interiorCasa519, "Piso519Carpinteria", new Vector3(-w519 * 0.25f - 0.08f, -0.05f, -d519 * 0.5f + 0.12f), Basis.Identity, new Vector3(w519 * 0.5f + 0.16f, 0.20f, d519 + 0.36f), matCemento, _visDetalle, true, colInt519);
+		CrearCaja(_interiorCasa519, "Piso519Casa", new Vector3(w519 * 0.25f - 0.08f, -0.05f, -d519 * 0.5f + 0.12f), Basis.Identity, new Vector3(w519 * 0.5f + 0.24f, 0.20f, d519 + 0.36f), matCeramicaSala, _visDetalle, true, colInt519);
+		CrearCaja(_interiorCasa519, "Techo519", new Vector3(0.0f, h519 + 0.08f, -d519 * 0.5f + 0.12f), Basis.Identity, new Vector3(w519 + 0.36f, 0.28f, d519 + 0.44f), matTecho519, _visDetalle, true, colInt519);
+		CrearCaja(_interiorCasa519, "ParedFondo519", new Vector3(0.0f, h519 * 0.5f, -d519 - 0.06f), Basis.Identity, new Vector3(w519 + 0.36f, h519 + 0.52f, 0.34f), matPared519, _visDetalle, true, colInt519);
+		CrearCaja(_interiorCasa519, "ParedIzq519", new Vector3(-hw, h519 * 0.5f, -d519 * 0.5f + 0.12f), Basis.Identity, new Vector3(0.36f, h519 + 0.52f, d519 + 0.46f), matPared519, _visDetalle, true, colInt519);
+		CrearCaja(_interiorCasa519, "ParedDer519", new Vector3(hw, h519 * 0.5f, -d519 * 0.5f + 0.12f), Basis.Identity, new Vector3(0.36f, h519 + 0.52f, d519 + 0.46f), matPared519, _visDetalle, true, colInt519);
+		// Tabique divisor empotrado 26cm DENTRO de PilarCentro519 y solapado con techo y piso -> CERO huecos de esquina!
+		CrearCaja(_interiorCasa519, "TabiqueDivisorCarpinteria", new Vector3(xPilarCen, h519 * 0.5f, -d519 * 0.5f + 0.12f), Basis.Identity, new Vector3(0.28f, h519 + 0.52f, d519 + 0.44f), matPared519, _visDetalle, true, colInt519);
 
-		// Luz interior taller (sin sombras -> 0 caída FPS)
-		_interiorCasa519.AddChild(new OmniLight3D { Position = new Vector3(-2.15f, h519 - 0.45f, -4.5f), LightColor = new Color(1.0f, 0.94f, 0.80f), LightEnergy = 1.55f, OmniRange = 10.5f, ShadowEnabled = false });
+		// Cierres exteriores de 2ª planta y volumen trasero (cuando InteriorActivo=true reemplaza la caja estática del chunk sin dejar huecos!)
+		CrearCaja(_interiorCasa519, "VolumenRear519", new Vector3(0.0f, 3.05f, -d519 - 9.4f), Basis.Identity, new Vector3(bAncho, 6.45f, 18.8f), matCrema, _visHito, true, colInt519);
+		CrearCaja(_interiorCasa519, "VolumenPiso2Izq519", new Vector3(-hw + 0.14f, 4.95f, -d519 * 0.5f), Basis.Identity, new Vector3(0.28f, 2.85f, d519 + 0.30f), matCrema, _visHito);
+		CrearCaja(_interiorCasa519, "VolumenPiso2Der519", new Vector3(hw - 0.14f, 4.95f, -d519 * 0.5f), Basis.Identity, new Vector3(0.28f, 2.85f, d519 + 0.30f), matCrema, _visHito);
+		CrearCaja(_interiorCasa519, "VolumenPiso2Techo519", new Vector3(0.0f, 6.32f, -d519 * 0.5f), Basis.Identity, new Vector3(bAncho + 0.2f, 0.24f, d519 + 0.30f), matGalv, _visHito);
 
-		// --- PACK DE CARPINTERÍA DENTRO DEL LOCAL (X en [-4.1 .. -0.35]) ---
-		// 1) Banco de carpintero robusto + prensa metálica + tablón en trabajo
-		CrearCaja(_interiorCasa519, "BancoCarpinteroTop", new Vector3(-2.45f, 0.88f, -5.2f), Basis.Identity, new Vector3(2.35f, 0.12f, 0.92f), matMaderaPino, _visDetalle, true, colInt519);
-		foreach (float lx in new[] { -3.45f, -1.45f })
-			foreach (float lz in new[] { -5.55f, -4.85f })
+		// Plafones LED de techo (Carpintería izquierda + Tu Casa derecha — 0 OmniLights!)
+		foreach (float lz in new[] { -2.8f, -6.8f, -10.8f })
+		{
+			CrearCaja(_interiorCasa519, $"PlafonCarp_{lz:F0}", new Vector3(-2.22f, h519 - 0.08f, lz), Basis.Identity, new Vector3(1.15f, 0.05f, 0.38f), BibliotecaInteriores.MatLuzTechoOn, _visDetalle);
+			CrearCaja(_interiorCasa519, $"PlafonCasa_{lz:F0}", new Vector3(2.10f, h519 - 0.08f, lz), Basis.Identity, new Vector3(1.15f, 0.05f, 0.38f), BibliotecaInteriores.MatLuzTechoOn, _visDetalle);
+		}
+
+		// --- PACK DE CARPINTERÍA DENTRO DEL LOCAL (X en [-4.20 .. -0.34]) ---
+		CrearCaja(_interiorCasa519, "BancoCarpinteroTop", new Vector3(-2.55f, 0.88f, -5.8f), Basis.Identity, new Vector3(2.25f, 0.12f, 0.90f), matMaderaPino, _visDetalle, true, colInt519);
+		foreach (float lx in new[] { -3.52f, -1.58f })
+			foreach (float lz in new[] { -6.15f, -5.45f })
 				CrearCaja(_interiorCasa519, $"PataBanco_{lx:F1}_{lz:F1}", new Vector3(lx, 0.44f, lz), Basis.Identity, new Vector3(0.12f, 0.84f, 0.12f), matMaderaCedro, _visDetalle);
-		CrearCaja(_interiorCasa519, "PrensaMetal", new Vector3(-1.32f, 0.82f, -4.85f), Basis.Identity, new Vector3(0.26f, 0.16f, 0.22f), matAceroSierra, _visDetalle);
+		CrearCaja(_interiorCasa519, "PrensaMetal", new Vector3(-1.45f, 0.82f, -5.45f), Basis.Identity, new Vector3(0.26f, 0.16f, 0.22f), matAceroSierra, _visDetalle);
 
-		// 2) Sierra circular de mesa (con disco de acero y guía)
-		CrearCaja(_interiorCasa519, "SierraMesaBase", new Vector3(-2.10f, 0.46f, -2.95f), Basis.Identity, new Vector3(0.95f, 0.84f, 0.95f), CrearMatColor(new Color(0.16f, 0.36f, 0.56f), 0.55f, 0.35f), _visDetalle, true, colInt519);
-		CrearCaja(_interiorCasa519, "SierraMesaTop", new Vector3(-2.10f, 0.90f, -2.95f), Basis.Identity, new Vector3(1.18f, 0.06f, 1.05f), matAceroSierra, _visDetalle);
-		_interiorCasa519.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.18f, BottomRadius = 0.18f, Height = 0.02f, RadialSegments = 14 }, Position = new Vector3(-2.10f, 0.97f, -2.95f), Rotation = new Vector3(0.0f, 0.0f, Mathf.Pi * 0.5f), MaterialOverride = matAceroSierra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		// Sierra circular de mesa (con paso amplio alrededor!)
+		CrearCaja(_interiorCasa519, "SierraMesaBase", new Vector3(-2.45f, 0.45f, -3.25f), Basis.Identity, new Vector3(0.92f, 0.84f, 0.92f), CrearMatColor(new Color(0.16f, 0.36f, 0.56f), 0.55f, 0.35f), _visDetalle, true, colInt519);
+		CrearCaja(_interiorCasa519, "SierraMesaTop", new Vector3(-2.45f, 0.89f, -3.25f), Basis.Identity, new Vector3(1.14f, 0.06f, 1.02f), matAceroSierra, _visDetalle);
+		_interiorCasa519.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.18f, BottomRadius = 0.18f, Height = 0.02f, RadialSegments = 14 }, Position = new Vector3(-2.45f, 0.96f, -3.25f), Rotation = new Vector3(0.0f, 0.0f, Mathf.Pi * 0.5f), MaterialOverride = matAceroSierra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
-		// 3) Pilas de tablones de madera (pino/cedro) + viruta/aserrín en el piso + latas de barniz + muebles en armado
 		for (int t = 0; t < 5; t++)
 		{
-			CrearCaja(_interiorCasa519, $"TablonApilado_{t}", new Vector3(-3.65f, 0.14f + t * 0.09f, -7.8f), Basis.Identity, new Vector3(0.62f, 0.07f, 3.20f), t % 2 == 0 ? matMaderaPino : matMaderaCedro, _visDetalle);
+			CrearCaja(_interiorCasa519, $"TablonApilado_{t}", new Vector3(-3.75f, 0.10f + t * 0.09f, -9.2f), Basis.Identity, new Vector3(0.58f, 0.07f, 3.20f), t % 2 == 0 ? matMaderaPino : matMaderaCedro, _visDetalle);
 		}
-		CrearCaja(_interiorCasa519, "AserrinPiso", new Vector3(-2.25f, 0.095f, -4.1f), Basis.Identity, new Vector3(1.85f, 0.02f, 1.55f), matAserrin, _visDetalle);
-		// Latas de barniz/pega en el banco
-		foreach (float bx in new[] { -3.20f, -2.92f })
-			_interiorCasa519.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.09f, BottomRadius = 0.09f, Height = 0.22f, RadialSegments = 10 }, Position = new Vector3(bx, 1.05f, -5.40f), MaterialOverride = CrearMatColor(new Color(0.85f, 0.62f, 0.14f), 0.35f, 0.45f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		CrearCaja(_interiorCasa519, "AserrinPiso", new Vector3(-2.45f, 0.06f, -4.45f), Basis.Identity, new Vector3(1.65f, 0.02f, 1.45f), matAserrin, _visDetalle);
+		foreach (float bx in new[] { -3.25f, -2.96f })
+			_interiorCasa519.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.09f, BottomRadius = 0.09f, Height = 0.22f, RadialSegments = 10 }, Position = new Vector3(bx, 1.05f, -5.95f), MaterialOverride = CrearMatColor(new Color(0.85f, 0.62f, 0.14f), 0.35f, 0.45f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
-		// Muebles y herramientas dentro del taller
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(-1.35f, 0.08f, -8.5f), 0.0f, new Vector3(1.45f, 0.85f, 0.80f));
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-0.65f, 0.08f, -5.2f), -Mathf.Pi * 0.5f, new Vector3(2.2f, 2.1f, 0.55f));
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(-1.55f, 0.08f, -7.3f), 0.4f, new Vector3(0.55f, 0.90f, 0.55f));
+		// Muebles del taller pintados en madera real + colisiones (sin atravesar el tabique divisor ni al avatar!)
+		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(-1.55f, 0.05f, -10.5f), 0.0f, new Vector3(1.45f, 0.85f, 0.78f), matMaderaRoble, colInt519);
+		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-0.68f, 0.05f, -6.4f), -Mathf.Pi * 0.5f, new Vector3(2.10f, 2.05f, 0.48f), matMaderaNogal, colInt519);
+		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(-1.65f, 0.05f, -9.4f), 0.4f, new Vector3(0.52f, 0.88f, 0.52f), matMaderaCedro, colInt519);
 
-		// Letrero taller Carpintería
 		_interiorCasa519.AddChild(new Label3D
 		{
 			Text = "CARPINTERÍA · MUEBLES A MEDIDA\nHORARIO: 8:00 AM – 2:00 AM",
-			Position = new Vector3(-2.15f, 2.72f, -9.8f),
+			Position = new Vector3(-2.22f, 2.68f, -13.15f),
 			FontSize = 24,
 			PixelSize = 0.0085f,
 			Modulate = new Color(0.98f, 0.82f, 0.42f),
 			OutlineSize = 6
 		});
 
-		// --- MUEBLES EXHIBIDOS EN LA ACERA (solo visibles de 8:00 AM a 2:00 AM y cuando hay avatar cerca!) ---
+		// --- MUEBLES DE MADERA BARNIZADA EXHIBIDOS EN LA ACERA (FLANQUEANDO LOS PILARES -> 2.10m DE ENTRADA 100% LIBRE!) ---
 		_exhibicionAceraCarpinteria = new Node3D { Name = "ExhibicionMuebles_Acera" };
 		_interiorCasa519.AddChild(_exhibicionAceraCarpinteria);
-		// +Z local = HACIA LA ACERA (frente al local de carpintería, sin invadir el asfalto!)
-		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/mesa_comedor.glb", new Vector3(-2.65f, 0.05f, 1.05f), 0.12f, new Vector3(1.35f, 0.80f, 0.85f));
-		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(-3.55f, 0.05f, 1.05f), 0.65f, new Vector3(0.52f, 0.88f, 0.52f));
-		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/restaurante/taburete_barra.glb", new Vector3(-1.65f, 0.05f, 1.12f), 0.0f, new Vector3(0.45f, 0.72f, 0.45f));
-		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/escaparate_closet.glb", new Vector3(-0.95f, 0.05f, 0.78f), 0.0f, new Vector3(0.92f, 1.85f, 0.56f));
+		var colAceraCarp = new StaticBody3D { Name = "Col_AceraCarpinteria", CollisionLayer = 0, CollisionMask = 0 };
+		_exhibicionAceraCarpinteria.AddChild(colAceraCarp);
+
+		// Lado izquierdo contra PilarIzq519 (x ∈ [-4.22 .. -3.44])
+		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/mesa_comedor.glb", new Vector3(-3.84f, 0.04f, 0.92f), Mathf.Pi * 0.5f, new Vector3(1.08f, 0.78f, 0.74f), matMaderaRoble, colAceraCarp);
+		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(-3.82f, 0.04f, 1.66f), 0.25f, new Vector3(0.48f, 0.86f, 0.48f), matMaderaCedro, colAceraCarp);
+		// Lado derecho contra PilarCentro519 (x ∈ [-1.25 .. -0.25]) -> deja centro [-3.40 .. -1.25] = 2.15m LIBRE!
+		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/escaparate_closet.glb", new Vector3(-0.62f, 0.04f, 0.62f), 0.0f, new Vector3(0.76f, 1.82f, 0.46f), matMaderaNogal, colAceraCarp);
+		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/restaurante/taburete_barra.glb", new Vector3(-1.14f, 0.04f, 0.98f), 0.0f, new Vector3(0.42f, 0.72f, 0.42f), matMaderaPino, colAceraCarp);
 
 		// --- EXACTAMENTE 3 CARPINTEROS ATENDIENDO (solo activos 8:00 AM – 2:00 AM y cerca!) ---
 		_nodoCarpinteros = new Node3D { Name = "Carpinteros_3Personas" };
 		_interiorCasa519.AddChild(_nodoCarpinteros);
-		_npcsCarpinteria.Add(CrearNpcLigero(_nodoCarpinteros, new Vector3(-2.15f, 0.08f, -3.75f), 0.0f, new Color(0.24f, 0.44f, 0.72f), new Color(0.18f, 0.22f, 0.30f), new Color(0.76f, 0.55f, 0.41f), new Color(0.52f, 0.34f, 0.18f), false, true, 0.2f));
-		_npcsCarpinteria.Add(CrearNpcLigero(_nodoCarpinteros, new Vector3(-2.55f, 0.08f, -6.05f), 0.15f, new Color(0.84f, 0.82f, 0.76f), new Color(0.22f, 0.25f, 0.30f), new Color(0.62f, 0.44f, 0.32f), new Color(0.46f, 0.28f, 0.14f), false, true, 2.1f));
-		_npcsCarpinteria.Add(CrearNpcLigero(_nodoCarpinteros, new Vector3(-1.35f, 0.08f, -1.25f), -0.25f, new Color(0.28f, 0.56f, 0.42f), new Color(0.18f, 0.20f, 0.26f), new Color(0.82f, 0.62f, 0.48f), new Color(0.50f, 0.32f, 0.18f), false, true, 3.8f));
+		_npcsCarpinteria.Add(CrearNpcLigero(_nodoCarpinteros, new Vector3(-2.45f, 0.05f, -4.15f), 0.0f, new Color(0.24f, 0.44f, 0.72f), new Color(0.18f, 0.22f, 0.30f), new Color(0.76f, 0.55f, 0.41f), new Color(0.52f, 0.34f, 0.18f), false, true, 0.2f));
+		_npcsCarpinteria.Add(CrearNpcLigero(_nodoCarpinteros, new Vector3(-2.55f, 0.05f, -6.75f), 0.15f, new Color(0.84f, 0.82f, 0.76f), new Color(0.22f, 0.25f, 0.30f), new Color(0.62f, 0.44f, 0.32f), new Color(0.46f, 0.28f, 0.14f), false, true, 2.1f));
+		_npcsCarpinteria.Add(CrearNpcLigero(_nodoCarpinteros, new Vector3(-1.45f, 0.05f, -1.85f), -0.35f, new Color(0.28f, 0.56f, 0.42f), new Color(0.18f, 0.20f, 0.26f), new Color(0.82f, 0.62f, 0.48f), new Color(0.50f, 0.32f, 0.18f), false, true, 3.8f));
 
-		// --- LADO DERECHO DETRÁS DEL PORTÓN NEGRO: GARAJE / PATIO DE TU CASA #519 ---
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/sofa_3puestos.glb", new Vector3(2.85f, 0.08f, -8.8f), 0.0f, new Vector3(2.15f, 0.90f, 0.95f));
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/mesita_centro.glb", new Vector3(2.85f, 0.08f, -7.2f), 0.0f, new Vector3(1.10f, 0.48f, 0.65f));
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/televisor_pantalla_plana.glb", new Vector3(2.85f, 1.35f, -11.6f), 0.0f, new Vector3(1.55f, 0.92f, 0.14f));
+		// --- LADO DERECHO DETRÁS DEL PORTÓN NEGRO: TU CASA #70 REAL (SALA VIP + SMART TV 55" FULL + COCINA + ESTUDIO) ---
+		ConstruirSalaVipEnCasa519(_interiorCasa519, colInt519, matMaderaRoble, matMaderaCedro, matMaderaNogal);
+
+		EstablecerColisionInterior(_interiorCasa519, false);
+	}
+
+	/// <summary>
+	/// Sala VIP completa de Tu Casa #70 dentro de #519 (mitad derecha, X en [0.0 .. +4.20], Z en [0 .. -13.4]):
+	/// - Primeros 4.8m despejados como porche/garaje (cabe hasta la Moto Urbana!).
+	/// - Smart TV 55" en vivo ('casa70', Control Remoto [E], PlayStation, 3D/Freak, URL libre, Chat/WhatsApp, audio 3D).
+	/// - Rack moderno con LED cyan y barra de sonido, alfombra, mesita de centro con control remoto, lámpara cálida.
+	/// - Sofá de 3 puestos y sillón individual 100% SENTABLES (AsientoInteractivo vinculados al Smart TV).
+	/// - Zona de estudio (escritorio + silla) y cocina equipada (nevera + cocina 4 hornillas + fregadero).
+	/// </summary>
+	private void ConstruirSalaVipEnCasa519(Node3D padre, StaticBody3D colInt, Material matRoble, Material matCedro, Material matNogal)
+	{
+		float cx = 2.10f; // Centro limpio de la mitad derecha de #519 (x ∈ [-0.02 .. +4.24])
+		float yPiso = 0.05f;
+
+		var salaRoot = new Node3D { Name = "SalaVipCasa70_519" };
+		padre.AddChild(salaRoot);
+
+		var matMaderaRack = CrearMatColor(new Color(0.24f, 0.15f, 0.10f), 0.62f, 0.05f);
+		var matFrenteRack = CrearMatColor(new Color(0.11f, 0.12f, 0.14f), 0.40f, 0.25f);
+		var matMarcoTv = CrearMatColor(new Color(0.05f, 0.055f, 0.065f), 0.28f, 0.35f);
+		var matSoundbar = CrearMatColor(new Color(0.14f, 0.15f, 0.17f), 0.45f, 0.50f);
+		var matLedRack = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.22f, 0.78f, 1.0f),
+			EmissionEnabled = true,
+			Emission = new Color(0.18f, 0.72f, 1.0f),
+			EmissionEnergyMultiplier = 1.4f,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+		};
+		var matAlfombra = CrearMatColor(new Color(0.16f, 0.20f, 0.27f), 0.96f);
+		var matBordeAlfombra = CrearMatColor(new Color(0.68f, 0.56f, 0.38f), 0.92f);
+		var matLamparaBase = CrearMatColor(new Color(0.14f, 0.14f, 0.16f), 0.38f, 0.65f);
+		var matLamparaPantalla = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(1.0f, 0.92f, 0.76f),
+			EmissionEnabled = true,
+			Emission = new Color(1.0f, 0.85f, 0.58f),
+			EmissionEnergyMultiplier = 1.55f,
+			Roughness = 0.85f
+		};
+
+		// 1. Mueble Rack moderno contra la pared Norte (z = -13.02), mirando al Sur (+Z) hacia el sofá y la entrada!
+		var rackBody = new StaticBody3D { Name = "RackTvCasa70", Position = new Vector3(cx, yPiso, -13.02f) };
+		rackBody.AddChild(new CollisionShape3D { Position = new Vector3(0.0f, 0.27f, 0.0f), Shape = new BoxShape3D { Size = new Vector3(2.16f, 0.54f, 0.46f) } });
+		rackBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.16f, 0.50f, 0.46f) }, Position = new Vector3(0.0f, 0.27f, 0.0f), MaterialOverride = matMaderaRack, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		rackBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.94f, 0.28f, 0.04f) }, Position = new Vector3(0.0f, 0.24f, 0.225f), MaterialOverride = matFrenteRack, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		rackBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.88f, 0.025f, 0.025f) }, Position = new Vector3(0.0f, 0.04f, 0.235f), MaterialOverride = matLedRack, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		rackBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.96f, 0.075f, 0.085f) }, Position = new Vector3(0.0f, 0.56f, 0.10f), MaterialOverride = matSoundbar, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		salaRoot.AddChild(rackBody);
+
+		// 2. SMART TV 55" EN VIVO CON TODAS SUS FUNCIONES (TvPantallaLive -> canal 'casa70' + Control Remoto [E]!)
+		var tvMount = new Node3D { Name = "SmartTv55Casa70", Position = new Vector3(cx, yPiso + 1.26f, -13.18f) };
+		tvMount.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.32f, 0.26f, 0.14f) }, Position = new Vector3(0.0f, 0.0f, -0.09f), MaterialOverride = matMarcoTv, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		tvMount.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.32f, 0.76f, 0.052f) }, Position = Vector3.Zero, MaterialOverride = matMarcoTv, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		var tvLiveCasa70 = new TvPantallaLive { Name = "TvCasa70Live", Position = new Vector3(0.0f, 0.0f, 0.030f) };
+		tvLiveCasa70.Inicializar(
+			canalId: "casa70",
+			nombreDisplay: "SMART TV 55\" CASA #70",
+			tamPantalla: new Vector2(1.26f, 0.71f),
+			esCasa70: true,
+			permiteControlRemoto: true,
+			rangoActivacion: 18.0f,
+			corotoPadre: null,
+			meshExistente: null,
+			crearColliderControl: true);
+		tvMount.AddChild(tvLiveCasa70);
+		salaRoot.AddChild(tvMount);
+
+		// 3. Alfombra de sala moderna entre TV y sofá
+		var alfNodo = new Node3D { Name = "AlfombraSalaCasa70", Position = new Vector3(cx, yPiso + 0.012f, -10.95f) };
+		alfNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.15f, 0.014f, 2.25f) }, MaterialOverride = matBordeAlfombra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		alfNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.96f, 0.018f, 2.06f) }, MaterialOverride = matAlfombra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		salaRoot.AddChild(alfNodo);
+
+		// 4. Mesita de centro + control remoto 3D encima
+		var mesaNode = new StaticBody3D { Name = "MesitaCentroCasa70", Position = new Vector3(cx, yPiso + 0.015f, -11.08f) };
+		var visMesa = BibliotecaInteriores.InstanciarNormalizado("res://modelos/interiores/corotos/mesita_centro.glb", new Vector3(1.02f, 0.44f, 0.60f));
+		if (visMesa != null) { AplicarMaterialRecursivo(visMesa, matRoble); mesaNode.AddChild(visMesa); }
+		mesaNode.AddChild(new CollisionShape3D { Position = new Vector3(0.0f, 0.22f, 0.0f), Shape = new BoxShape3D { Size = new Vector3(1.02f, 0.44f, 0.60f) } });
+		mesaNode.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.055f, 0.018f, 0.18f) }, Position = new Vector3(0.18f, 0.45f, 0.04f), RotationDegrees = new Vector3(0.0f, 18.0f, 0.0f), MaterialOverride = matMarcoTv, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		salaRoot.AddChild(mesaNode);
+
+		// 5. Sofá de 3 puestos 100% SENTABLE mirando directo al Smart TV 55" (Rotation.Y = Pi -> +Z local apunta al Norte -Z!)
+		var sofaAsiento = new AsientoInteractivo
+		{
+			Name = "SofaVipCasa70",
+			Position = new Vector3(cx, yPiso + 0.015f, -9.68f),
+			Rotation = new Vector3(0.0f, Mathf.Pi, 0.0f)
+		};
+		var visSofa = BibliotecaInteriores.InstanciarNormalizado("res://modelos/interiores/corotos/sofa_3puestos.glb", new Vector3(2.08f, 0.90f, 0.88f));
+		if (visSofa != null) sofaAsiento.AddChild(visSofa);
+		sofaAsiento.Inicializar(
+			"SOFÁ DE SALA (CASA #70)",
+			new Vector3(2.08f, 0.88f, 0.88f),
+			new Vector3(0.0f, 0.44f, 0.0f),
+			new[]
+			{
+				new AsientoInteractivo.PlazaAsiento(new Vector3(-0.62f, 0.0f, 0.34f), new Vector3(-0.62f, 0.0f, 0.86f)),
+				new AsientoInteractivo.PlazaAsiento(new Vector3(0.00f, 0.0f, 0.34f),  new Vector3(0.00f, 0.0f, 0.86f)),
+				new AsientoInteractivo.PlazaAsiento(new Vector3(0.62f, 0.0f, 0.34f),  new Vector3(0.62f, 0.0f, 0.86f)),
+			},
+			tvLiveCasa70);
+		salaRoot.AddChild(sofaAsiento);
+
+		// 6. Sillón individual 100% SENTABLE a un costado mirando hacia el Smart TV 55"
+		var sillonAsiento = new AsientoInteractivo
+		{
+			Name = "SillonVipCasa70",
+			Position = new Vector3(3.54f, yPiso + 0.015f, -10.95f),
+			Rotation = new Vector3(0.0f, -2.25f, 0.0f)
+		};
+		var visSillon = BibliotecaInteriores.InstanciarNormalizado("res://modelos/interiores/corotos/sillon_individual.glb", new Vector3(0.92f, 0.90f, 0.86f));
+		if (visSillon != null) sillonAsiento.AddChild(visSillon);
+		sillonAsiento.Inicializar(
+			"SILLÓN DE SALA (CASA #70)",
+			new Vector3(0.92f, 0.88f, 0.86f),
+			new Vector3(0.0f, 0.44f, 0.0f),
+			new[]
+			{
+				new AsientoInteractivo.PlazaAsiento(new Vector3(0.0f, 0.0f, 0.34f), new Vector3(0.0f, 0.0f, 0.85f))
+			},
+			tvLiveCasa70);
+		salaRoot.AddChild(sillonAsiento);
+
+		// 7. Lámpara de pie cálida junto al mueble del TV
+		var lampNode = new Node3D { Name = "LamparaSalaCasa70", Position = new Vector3(0.62f, yPiso, -12.92f) };
+		lampNode.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.16f, BottomRadius = 0.18f, Height = 0.04f, RadialSegments = 10 }, Position = new Vector3(0.0f, 0.02f, 0.0f), MaterialOverride = matLamparaBase, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		lampNode.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.022f, BottomRadius = 0.026f, Height = 1.48f, RadialSegments = 8 }, Position = new Vector3(0.0f, 0.76f, 0.0f), MaterialOverride = matLamparaBase, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		lampNode.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.14f, BottomRadius = 0.24f, Height = 0.34f, RadialSegments = 12 }, Position = new Vector3(0.0f, 1.56f, 0.0f), MaterialOverride = matLamparaPantalla, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		salaRoot.AddChild(lampNode);
+
+		// 8. Las demás cosas de Tu Casa #70 (estudio + cocina completa a los lados dejando pasillo central amplio de 1.9m!)
+		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(0.56f, yPiso, -6.30f), Mathf.Pi * 0.5f, new Vector3(1.38f, 0.82f, 0.74f), matNogal, colInt);
+		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(1.16f, yPiso, -6.30f), -Mathf.Pi * 0.5f, new Vector3(0.50f, 0.86f, 0.50f), matCedro, colInt);
+		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/nevera_cocina.glb", new Vector3(3.72f, yPiso, -5.50f), -Mathf.Pi * 0.5f, new Vector3(0.84f, 1.88f, 0.76f), null, colInt);
+		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/cocina_4hornillas.glb", new Vector3(3.72f, yPiso, -6.55f), -Mathf.Pi * 0.5f, new Vector3(0.82f, 0.92f, 0.74f), null, colInt);
+		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/fregadero_meson.glb", new Vector3(3.72f, yPiso, -7.65f), -Mathf.Pi * 0.5f, new Vector3(1.10f, 0.90f, 0.72f), null, colInt);
+
+		TelemetriaLive.Info("CASA70", "Sala VIP completa de Tu Casa #70 (Smart TV 55\" en vivo + Control Remoto + Sofá/Sillón sentables + Cocina + Estudio) instalada dentro de #519.");
 	}
 
 	private void ActivarCasa519Inmediato()
 	{
+		_casa519PuertaAbierta = true;
 		if (!_casa519Activa && _regCasa519 != null && !_regCasa519.Destruido && _interiorCasa519 != null)
 		{
 			_casa519Activa = true;
 			_interiorCasa519.Visible = true;
+			EstablecerColisionInterior(_interiorCasa519, true);
 			_regCasa519.InteriorActivo = true;
 			_mundo?.ReconstruirChunk(_regCasa519.Chunk);
+
+			bool verCarp = _carpinteriaHorarioAbierto;
+			if (_exhibicionAceraCarpinteria != null)
+			{
+				_exhibicionAceraCarpinteria.Visible = verCarp;
+				EstablecerColisionInterior(_exhibicionAceraCarpinteria, verCarp);
+			}
+			if (_nodoCarpinteros != null) _nodoCarpinteros.Visible = verCarp;
+		}
+	}
+
+	// =========================================================================
+	// 5C. CASA MURO VERDE MENTA (#521, al lado Este de Tu Casa #519):
+	//     - Portón blanco CORREDIZO que desliza hacia la DERECHA visto de frente (acceso 100% libre!)
+	//     - Puerta peatonal blanca que abre hacia ADENTRO con [E]
+	//     - Interior sellado y navegable ACTIVADO BAJO DEMANDA (0 FPS cuando nadie está cerca!)
+	// =========================================================================
+	private void ConstruirCasaVerdeMenta521()
+	{
+		var reg521 = BuscarEdificioPorCentro(-132.32f, -391.99f, 8.0f);
+		if (reg521 == null || !BuscarAristaPorNormal(reg521, new Vector2(0.0f, 1.0f), out var vIzq, out var vDer, out var vOutN2, out float vAncho))
+			return;
+
+		_regCasa521 = reg521;
+		Vector2 mid = (vIzq + vDer) * 0.5f;
+		_centroCasa521XZ = mid;
+
+		var nodo521 = new Node3D { Name = "Hito_CasaVerdeMenta_521" };
+		AddChild(nodo521);
+		_vinculosEdificio.Add((reg521, nodo521));
+		var col521 = new StaticBody3D { Name = "Col_Casa521Frente", CollisionLayer = 1, CollisionMask = 1 };
+		nodo521.AddChild(col521);
+
+		Vector3 outN = new Vector3(vOutN2.X, 0.0f, vOutN2.Y).Normalized(); // Sur (+Z)
+		Vector3 right = Vector3.Up.Cross(outN).Normalized();               // Este (+X = DERECHA visto de frente!)
+		Basis basis = new Basis(right, Vector3.Up, outN);
+		float yS = Suelo(mid.X, mid.Y);
+		float hw = vAncho * 0.5f; // ≈ 4.427m
+
+		var matVerdeMenta = CrearMatColor(new Color(0.28f, 0.80f, 0.56f), 0.86f);
+		var matTejaRoja = CrearMatColor(new Color(0.76f, 0.31f, 0.16f), 0.82f);
+		var matBlancoMetal = CrearMatColor(new Color(0.92f, 0.93f, 0.95f), 0.42f, 0.25f);
+		var matRanuraBlanca = CrearMatColor(new Color(0.74f, 0.77f, 0.81f), 0.50f, 0.30f);
+		var matAcero = CrearMatColor(new Color(0.32f, 0.35f, 0.38f), 0.45f, 0.65f);
+		var matMedidor = CrearMatColor(new Color(0.68f, 0.71f, 0.73f), 0.55f, 0.35f);
+
+		// Distribución exacta de Foto #26 / IMG 5 (vAncho ≈ 8.85m, x ∈ [-4.43 .. +4.43]):
+		//   Pilar Izq           : [-4.48 .. -4.16] (0.32m)
+		//   Vano Portón Blanco  : [-4.16 .. -1.36] (2.80m ancho x 2.46m alto) -> desliza +2.76m a la DERECHA detrás del Muro Centro!
+		//   Muro Centro Menta   : [-1.36 .. +1.45] (2.81m ancho — aloja medidor eléctrico y oculta el portón corredizo abierto!)
+		//   Vano Puerta Blanca  : [+1.45 .. +2.45] (1.00m ancho x 2.18m alto) -> abre hacia ADENTRO (+95°)!
+		//   Muro Derecho Menta  : [+2.45 .. +4.48] (2.03m ancho)
+		float xPortonIzq = -4.16f;
+		float xPortonDer = -1.36f;
+		float wPorton = xPortonDer - xPortonIzq; // 2.80m
+		float hPorton = 2.46f;
+
+		float xPuertaIzq = 1.45f;
+		float xPuertaDer = 2.45f;
+		float wPuerta = xPuertaDer - xPuertaIzq; // 1.00m
+		float hPuerta = 2.18f;
+
+		float altoMuro = 3.22f;
+
+		// Muros frontales verde menta con colisión real + dintel superior + cornisa de teja roja
+		CrearCaja(nodo521, "PilarIzq521", new Vector3(mid.X, yS + altoMuro * 0.5f, mid.Y) + outN * 0.14f + right * (-4.32f), basis, new Vector3(0.36f, altoMuro + 0.45f, 0.30f), matVerdeMenta, _visHito, true, col521);
+		CrearCaja(nodo521, "MuroCentro521", new Vector3(mid.X, yS + altoMuro * 0.5f, mid.Y) + outN * 0.14f + right * ((xPortonDer + xPuertaIzq) * 0.5f), basis, new Vector3(xPuertaIzq - xPortonDer, altoMuro + 0.45f, 0.30f), matVerdeMenta, _visHito, true, col521);
+		CrearCaja(nodo521, "MuroDer521", new Vector3(mid.X, yS + altoMuro * 0.5f, mid.Y) + outN * 0.14f + right * ((xPuertaDer + hw + 0.06f) * 0.5f), basis, new Vector3((hw + 0.06f) - xPuertaDer, altoMuro + 0.45f, 0.30f), matVerdeMenta, _visHito, true, col521);
+		// Dintel general sobre portón y puerta (y ∈ [2.46 .. 3.36]) + dintel extra sobre puerta peatonal (y ∈ [2.18 .. 2.48])
+		CrearCaja(nodo521, "DintelGeneral521", new Vector3(mid.X, yS + 2.91f, mid.Y) + outN * 0.14f, basis, new Vector3(vAncho + 0.22f, 0.90f, 0.30f), matVerdeMenta, _visHito, true, col521);
+		CrearCaja(nodo521, "DintelPuerta521", new Vector3(mid.X, yS + 2.33f, mid.Y) + outN * 0.14f + right * ((xPuertaIzq + xPuertaDer) * 0.5f), basis, new Vector3(wPuerta + 0.04f, 0.32f, 0.30f), matVerdeMenta, _visHito, true, col521);
+		// Cornisa de teja terracota real de IMG 5
+		CrearCaja(nodo521, "CornisaTejaVerde521", new Vector3(mid.X, yS + 3.26f, mid.Y) + outN * 0.26f, basis, new Vector3(vAncho + 0.28f, 0.22f, 0.38f), matTejaRoja, _visHito);
+
+		// Detalles fotorrealistas de IMG 5: caja de medidor eléctrico + tubería + pequeño alero sobre la puerta blanca
+		CrearCaja(nodo521, "CajaMedidor521", new Vector3(mid.X, yS + 1.82f, mid.Y) + outN * 0.34f + right * (-0.96f), basis, new Vector3(0.32f, 0.46f, 0.16f), matMedidor, _visDetalle);
+		CrearCaja(nodo521, "TuboMedidor521", new Vector3(mid.X, yS + 2.58f, mid.Y) + outN * 0.31f + right * (-0.96f), basis, new Vector3(0.05f, 1.15f, 0.05f), matAcero, _visDetalle);
+		CrearCaja(nodo521, "AleroPuertaBlanca521", new Vector3(mid.X, yS + 2.40f, mid.Y) + outN * 0.42f + right * ((xPuertaIzq + xPuertaDer) * 0.5f), basis, new Vector3(1.22f, 0.10f, 0.44f), matMedidor, _visDetalle);
+
+		// Riel superior y guía de piso del portón blanco corredizo (detrás del muro frontal, en z = -0.09)
+		CrearCaja(nodo521, "RielSuperior521", new Vector3(mid.X, yS + hPorton + 0.04f, mid.Y) - outN * 0.08f + right * (-1.38f), basis, new Vector3(5.65f, 0.08f, 0.10f), matAcero, _visDetalle);
+		CrearCaja(nodo521, "RielPiso521", new Vector3(mid.X, yS + 0.02f, mid.Y) - outN * 0.08f + right * (-1.38f), basis, new Vector3(5.65f, 0.03f, 0.08f), matAcero, _visDetalle);
+
+		// 1) PORTÓN BLANCO CORREDIZO (desliza +2.76m hacia la DERECHA visto de frente en _PhysicsProcess!)
+		int idPorton521 = _accesos.Count;
+		Vector3 posPorton521 = new Vector3(mid.X, yS, mid.Y) - outN * 0.08f + right * ((xPortonIzq + xPortonDer) * 0.5f);
+		Transform3D basePorton521 = new Transform3D(basis, posPorton521);
+
+		var bodyPorton521 = new AnimatableBody3D { Name = "BodyPortonCorredizo521", Transform = basePorton521, SyncToPhysics = true };
+		bodyPorton521.SetMeta("hito_acceso_id", idPorton521);
+		nodo521.AddChild(bodyPorton521);
+
+		// Hoja metálica blanca acanalada con travesaño medio y barra superior (igual a IMG 5)
+		bodyPorton521.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(wPorton + 0.04f, hPorton, 0.07f) }, Position = new Vector3(0.0f, hPorton * 0.5f, 0.0f), MaterialOverride = matBlancoMetal, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		bodyPorton521.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(wPorton + 0.06f, 0.06f, 0.09f) }, Position = new Vector3(0.0f, 1.18f, 0.0f), MaterialOverride = matRanuraBlanca, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		for (int sl = -5; sl <= 5; sl++)
+		{
+			bodyPorton521.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.035f, hPorton - 0.14f, 0.085f) }, Position = new Vector3(sl * 0.24f, hPorton * 0.5f, 0.0f), MaterialOverride = matRanuraBlanca, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		}
+		bodyPorton521.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wPorton + 0.04f, hPorton, 0.10f) }, Position = new Vector3(0.0f, hPorton * 0.5f, 0.0f) });
+
+		_accesos.Add(new AccesoHito
+		{
+			Id = idPorton521,
+			Tipo = TipoAccesoHito.PortonBlancoCorredizo521,
+			EtiquetaAbrir = "ABRIR PORTÓN BLANCO CORREDIZO",
+			EtiquetaCerrar = "CERRAR PORTÓN BLANCO CORREDIZO",
+			BodyA = bodyPorton521,
+			BaseTransformA = basePorton521,
+			SlideDistX = 2.76f, // +X local = DERECHA mirándolo de frente -> se oculta limpio detrás de MuroCentro521!
+			AlAbrir = ActivarCasa521Inmediato
+		});
+
+		// 2) PUERTA PEATONAL BLANCA (bisagra izquierda, abre +95° hacia ADENTRO en _PhysicsProcess!)
+		int idPuerta521 = _accesos.Count;
+		Vector3 posBisPuerta521 = new Vector3(mid.X, yS, mid.Y) + outN * 0.04f + right * xPuertaIzq;
+		Transform3D basePuerta521 = new Transform3D(basis, posBisPuerta521);
+
+		var bodyPuerta521 = new AnimatableBody3D { Name = "BodyPuertaBlanca521", Transform = basePuerta521, SyncToPhysics = true };
+		bodyPuerta521.SetMeta("hito_acceso_id", idPuerta521);
+		nodo521.AddChild(bodyPuerta521);
+
+		bodyPuerta521.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(wPuerta - 0.02f, hPuerta, 0.07f) }, Position = new Vector3(wPuerta * 0.5f, hPuerta * 0.5f, 0.0f), MaterialOverride = matBlancoMetal, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		for (int sl = 1; sl <= 4; sl++)
+		{
+			bodyPuerta521.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, hPuerta - 0.14f, 0.085f) }, Position = new Vector3(sl * 0.20f, hPuerta * 0.5f, 0.0f), MaterialOverride = matRanuraBlanca, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		}
+		bodyPuerta521.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.045f, 0.22f, 0.13f) }, Position = new Vector3(wPuerta - 0.12f, 1.04f, 0.0f), MaterialOverride = matAcero, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		bodyPuerta521.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(wPuerta - 0.02f, hPuerta, 0.10f) }, Position = new Vector3(wPuerta * 0.5f, hPuerta * 0.5f, 0.0f) });
+
+		_accesos.Add(new AccesoHito
+		{
+			Id = idPuerta521,
+			Tipo = TipoAccesoHito.PuertaBlancaAdentro521,
+			EtiquetaAbrir = "ABRIR PUERTA BLANCA",
+			EtiquetaCerrar = "CERRAR PUERTA BLANCA",
+			BodyA = bodyPuerta521,
+			BaseTransformA = basePuerta521,
+			AngA = Mathf.DegToRad(95.0f), // Bisagra izquierda, hoja +X -> +95° abre hacia ADENTRO (-Z)!
+			AlAbrir = ActivarCasa521Inmediato
+		});
+
+		// 3) INTERIOR SELLADO Y NAVEGABLE DE #521 (activado bajo demanda -> 0 FPS lejos!)
+		_interiorCasa521 = new Node3D
+		{
+			Name = "InteriorCasa521_OnDemand",
+			Transform = new Transform3D(basis, new Vector3(mid.X, yS, mid.Y)),
+			Visible = false
+		};
+		AddChild(_interiorCasa521);
+
+		var colInt521 = new StaticBody3D { Name = "Col_InteriorCasa521", CollisionLayer = 0, CollisionMask = 0 };
+		_interiorCasa521.AddChild(colInt521);
+
+		float w521 = vAncho + 0.10f;
+		float d521 = 11.50f;
+		float h521 = 3.22f;
+
+		var matPiso521 = CrearMatColor(new Color(0.75f, 0.72f, 0.66f), 0.78f, emisionSuave: 0.07f);
+		var matPared521 = CrearMatColor(new Color(0.89f, 0.91f, 0.87f), 0.90f, emisionSuave: 0.13f);
+		var matTecho521 = CrearMatColor(new Color(0.90f, 0.90f, 0.88f), 0.90f, emisionSuave: 0.14f);
+		var matMadera521 = CrearMatColor(new Color(0.54f, 0.34f, 0.18f), 0.72f);
+
+		// Cascarón hermético solapado con fachada frontal (z hasta +0.26) y techo (y hasta 3.45)
+		CrearCaja(_interiorCasa521, "Piso521", new Vector3(0.0f, -0.05f, -d521 * 0.5f + 0.12f), Basis.Identity, new Vector3(w521 + 0.24f, 0.20f, d521 + 0.36f), matPiso521, _visDetalle, true, colInt521);
+		CrearCaja(_interiorCasa521, "Techo521", new Vector3(0.0f, h521 + 0.08f, -d521 * 0.5f + 0.12f), Basis.Identity, new Vector3(w521 + 0.36f, 0.28f, d521 + 0.44f), matTecho521, _visDetalle, true, colInt521);
+		CrearCaja(_interiorCasa521, "ParedFondo521", new Vector3(0.0f, h521 * 0.5f, -d521 - 0.06f), Basis.Identity, new Vector3(w521 + 0.36f, h521 + 0.48f, 0.34f), matPared521, _visDetalle, true, colInt521);
+		CrearCaja(_interiorCasa521, "ParedIzq521", new Vector3(-hw, h521 * 0.5f, -d521 * 0.5f + 0.12f), Basis.Identity, new Vector3(0.36f, h521 + 0.48f, d521 + 0.46f), matPared521, _visDetalle, true, colInt521);
+		CrearCaja(_interiorCasa521, "ParedDer521", new Vector3(hw, h521 * 0.5f, -d521 * 0.5f + 0.12f), Basis.Identity, new Vector3(0.36f, h521 + 0.48f, d521 + 0.46f), matPared521, _visDetalle, true, colInt521);
+		// Volumen trasero exterior para que el fondo de #521 no se vacíe al activar interior
+		CrearCaja(_interiorCasa521, "VolumenRear521", new Vector3(0.0f, 2.25f, -d521 - 10.2f), Basis.Identity, new Vector3(vAncho, 4.70f, 20.4f), matVerdeMenta, _visHito, true, colInt521);
+
+		// Plafones LED de techo (0 OmniLights!)
+		foreach (float lx in new[] { -2.2f, 2.0f })
+			foreach (float lz in new[] { -3.2f, -8.2f })
+				CrearCaja(_interiorCasa521, $"Plafon521_{lx:F0}_{lz:F0}", new Vector3(lx, h521 - 0.07f, lz), Basis.Identity, new Vector3(1.10f, 0.05f, 0.36f), BibliotecaInteriores.MatLuzTechoOn, _visDetalle);
+
+		// Garaje abierto a la izquierda (detrás del portón blanco corredizo, completamente despejado para entrar!) + Sala/Comedor a la derecha
+		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-2.65f, 0.05f, -10.8f), 0.0f, new Vector3(2.15f, 2.00f, 0.52f), matMadera521, colInt521);
+		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/sofa_3puestos.glb", new Vector3(2.20f, 0.05f, -5.2f), 0.0f, new Vector3(2.00f, 0.88f, 0.86f), null, colInt521);
+		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/mesa_comedor.glb", new Vector3(2.20f, 0.05f, -8.5f), 0.0f, new Vector3(1.50f, 0.80f, 0.90f), matMadera521, colInt521);
+		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(2.20f, 0.05f, -7.7f), Mathf.Pi, new Vector3(0.50f, 0.86f, 0.50f), matMadera521, colInt521);
+		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(2.20f, 0.05f, -9.3f), 0.0f, new Vector3(0.50f, 0.86f, 0.50f), matMadera521, colInt521);
+		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/nevera_cocina.glb", new Vector3(3.68f, 0.05f, -10.6f), 0.0f, new Vector3(0.84f, 1.88f, 0.76f), null, colInt521);
+
+		EstablecerColisionInterior(_interiorCasa521, false);
+	}
+
+	private void ActivarCasa521Inmediato()
+	{
+		_casa521PuertaAbierta = true;
+		if (!_casa521Activa && _regCasa521 != null && !_regCasa521.Destruido && _interiorCasa521 != null)
+		{
+			_casa521Activa = true;
+			_interiorCasa521.Visible = true;
+			EstablecerColisionInterior(_interiorCasa521, true);
+			_regCasa521.InteriorActivo = true;
+			_mundo?.ReconstruirChunk(_regCasa521.Chunk);
 		}
 	}
 

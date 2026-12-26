@@ -274,7 +274,7 @@ public partial class InterioresManager : Node3D
 		{
 			if (_mundo.ObtenerEdificioPorId(ed.Id) != ed) continue;
 			if (ed.Clase == "muro_perimetral") continue;
-			if (ed.Id == 517 || ed.Id == 519) continue; // Interior, puertas de vidrio, portón doble y Carpintería gestionados bajo demanda por HitosCoromotoManager
+			if (ed.Id == 517 || ed.Id == 519 || ed.Id == 521) continue; // Interiores y accesos a medida bajo demanda en HitosCoromotoManager (#517 Panadería, #519 Tu Casa + Carpintería, #521 Muro Verde Menta)
 			var fp = ed.Footprint;
 			if (fp == null || fp.Length < 3) continue;
 

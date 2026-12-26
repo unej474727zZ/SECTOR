@@ -525,6 +525,12 @@ def main():
     modo = "SOLO ANDROID" if args.android_only else "COMPILACIÓN SIMULTÁNEA"
     print(f"\n=== {modo} v{meta['bin_version_name']} (bin={meta['bin_version']}, pck=r{meta['pck_version']}) ===")
 
+    # 0. Auditoría automática pre-compilación (mapa, esquinas, física Jolt, TV Casa #70, exclusiones y assets)
+    validador = os.path.join(PROJECT_DIR, "verificar_mapa_y_escena.py")
+    if os.path.isfile(validador):
+        print("\n[0/4] Ejecutando auditoría automática de mapa, esquinas y física...")
+        run_cmd([sys.executable, validador])
+
     # 1. Validar compilación C# .NET
     run_cmd(["dotnet", "build", os.path.join(PROJECT_DIR, "sector5.csproj")])
 

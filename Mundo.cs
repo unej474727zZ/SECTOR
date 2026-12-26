@@ -695,10 +695,23 @@ public partial class Mundo : Node3D
 			{
 				if (lm.Pos == null || lm.Pos.Length < 3) continue;
 				if (!string.IsNullOrEmpty(lm.Name) && lm.Name.Contains("antena parab", StringComparison.OrdinalIgnoreCase)) continue;
+				Vector3 lmPos = ToVec3(lm.Pos);
+				string lmNom = lm.Name ?? "Lugar";
+				// Alinear los 2 hitos reales de Calle Aragua a sus edificios exactos (#519 Tu Casa Real y #517 Panadería La Nueva Mansión del Trigo IV)
+				if (lmNom.Contains("Casa #70", StringComparison.OrdinalIgnoreCase))
+				{
+					var r519 = ObtenerEdificioPorId(519);
+					if (r519 != null) lmPos = new Vector3(r519.CentroXZ.X, ObtenerAlturaSuelo(r519.CentroXZ.X, -376.6f) + 1.2f, -376.6f);
+				}
+				else if (lmNom.Contains("Panadería (al lado)", StringComparison.OrdinalIgnoreCase))
+				{
+					var r517 = ObtenerEdificioPorId(517);
+					if (r517 != null) lmPos = new Vector3(r517.CentroXZ.X, ObtenerAlturaSuelo(r517.CentroXZ.X, -377.4f) + 1.2f, -377.4f);
+				}
 				_landmarks.Add(new LandmarkInfo
 				{
-					Nombre = lm.Name ?? "Lugar",
-					Posicion = ToVec3(lm.Pos),
+					Nombre = lmNom,
+					Posicion = lmPos,
 					Tipo = lm.Kind ?? "poi"
 				});
 			}

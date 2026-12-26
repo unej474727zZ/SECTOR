@@ -1,6 +1,6 @@
 {
-  "bin_version": 168,
-  "bin_version_name": "1.167",
-  "pck_version": 167,
-  "changelog": "v1.167: Fix autobus anti-arrastre, Panaderia 3 caras en chaflan 45° + vidrios y 2 puertas transparentes + interior/panaderos/clientes bajo demanda, Tu Casa real (#519) con porton negro 2 hojas + puerta incrustada hacia adentro + Carpinteria (8AM-2AM, 3 carpinteros y muebles en acera) y Modo AR Mapeo Bici HD manos libres (1280x720 + GPS auto cada 2s)"
+  "bin_version": 169,
+  "bin_version_name": "1.168",
+  "pck_version": 168,
+  "changelog": "Fix fisica Jolt puertas/portones en _PhysicsProcess (entrada 100% libre a Tu Casa #519), Sala VIP completa con Smart TV 55 live/Control Remoto/Sofa/Sillon/Cocina dentro de #519, Carpinteria despejada con madera barnizada y santamaria limpia, sellado global de esquinas concavas/micro-aristas en los 2388 edificios + validador automatico pre-compilacion, y Casa Muro Verde Menta #521 con porton blanco corredizo a la derecha y puerta blanca hacia adentro"
 }

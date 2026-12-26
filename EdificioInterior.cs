@@ -501,18 +501,46 @@ public partial class EdificioInterior : Node3D
 			1.0f
 		);
 
-		// 1. Paredes exteriores con vanos reales + faldón de cimiento + parapeto o hastiales/aleros inclinados
+		// 1. Paredes exteriores con vanos reales + faldón de cimiento + sellado de esquinas cóncavas + parapeto o hastiales/aleros
 		for (int i = 0; i < n; i++)
 		{
 			Vector2 p0 = fp[i];
 			Vector2 p1 = fp[(i + 1) % n];
 			float wallLen = p0.DistanceTo(p1);
-			if (wallLen < 0.10f) continue;
+			if (wallLen < 0.004f) continue;
 
 			Vector2 dir2 = (p1 - p0) / wallLen;
 			Vector3 dir3 = new Vector3(dir2.X, 0.0f, dir2.Y);
 			Vector3 outNormal = new Vector3(dir2.Y, 0.0f, -dir2.X);
 			Vector3 inOff = -outNormal * grosorPared;
+
+			// Sellar esquinas interiores cóncavas (reflex > 180°) para que NINGÚN edificio en L/U muestre grietas verticales hacia el cielo
+			int nextIdx = (i + 1) % n;
+			for (int step = 0; step < n - 1; step++)
+			{
+				Vector2 np0 = fp[nextIdx];
+				Vector2 np1 = fp[(nextIdx + 1) % n];
+				float nLen = np0.DistanceTo(np1);
+				if (nLen >= 0.004f)
+				{
+					Vector2 nDir2 = (np1 - np0) / nLen;
+					float crossCorner = dir2.X * nDir2.Y - dir2.Y * nDir2.X;
+					if (crossCorner < -0.05f)
+					{
+						Vector3 nOut = new Vector3(nDir2.Y, 0.0f, -nDir2.X);
+						Vector2 cA = p1 + new Vector2(-outNormal.X, -outNormal.Z) * grosorPared;
+						Vector2 cB = p1 + new Vector2(-nOut.X, -nOut.Z) * grosorPared;
+						if (cA.DistanceSquaredTo(cB) > 0.0004f)
+						{
+							Vector3 cNorm = (-outNormal - nOut);
+							cNorm = cNorm.LengthSquared() > 1e-4f ? cNorm.Normalized() : -outNormal;
+							EmitirCaraInterior(stInt, carasCol, cA, cB, PisoBaseY, PisoBaseY + Pisos * AltoPiso, cNorm, colIntTop, colIntBot);
+						}
+					}
+					break;
+				}
+				nextIdx = (nextIdx + 1) % n;
+			}
 			Basis wallBasis = new Basis(dir3, Vector3.Up, -outNormal);
 			// UV2.y negativo indica a fachada_maracay.gdshader que este muro ya tiene vanos reales recortados (0 ventanas pintadas falsas)
 			Vector2 uv2Wall = new Vector2(styleSeed, -wallLen);
@@ -2295,8 +2323,9 @@ public partial class EdificioInterior : Node3D
 				ocupadosPorPiso.Add((hueco.Centro - ejeRun * (halfLen + 1.05f), 1.35f));
 			}
 
-			// Sala VIP dedicada para Tu Casa #70 (id=1): Smart TV 55" en vivo + sofá 3p + sillón sentables + mesita + alfombra + lámpara
-			bool esSalaVipCasa70 = (piso == 0 && reg.Id == 1);
+			// La Sala VIP con Smart TV 55" en vivo ('casa70') vive ahora en Tu Casa Real (#519, HitosCoromotoManager)
+			// para garantizar una única instancia oficial sin duplicados en el edificio vecino (#1).
+			bool esSalaVipCasa70 = false;
 			if (esSalaVipCasa70)
 			{
 				ConstruirSalaVipCasa70(fp, reg, plan, hueco, zonaCochera, yPiso, ocupadosPorPiso);

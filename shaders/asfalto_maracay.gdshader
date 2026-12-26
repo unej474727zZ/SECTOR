@@ -5,6 +5,10 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 uniform int tipo_via = 1;
 uniform float humedad_lluvia : hint_range(0.0, 1.0) = 0.0;
 uniform bool modo_movil = false;
+uniform float grieta_activa = 0.0;
+uniform vec4 grieta_seg = vec4(0.0);
+uniform float grieta_ancho = 0.0;
+uniform vec4 crater_info = vec4(0.0);
 
 // Pack PBR Vial v1.36 (asfalto CC0 escaneado + acera concreto real)
 uniform sampler2D tex_asfalto : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -42,6 +46,42 @@ void vertex() {
 }
 
 void fragment() {
+	float borde_grieta_osc = 0.0;
+	float borde_crater_calor = 0.0;
+	if (grieta_activa > 0.5 && grieta_ancho > 0.12) {
+		vec2 ab = grieta_seg.zw - grieta_seg.xy;
+		float len_ab = max(length(ab), 0.01);
+		vec2 dir_ab = ab / len_ab;
+		vec2 rel = v_world_pos.xz - grieta_seg.xy;
+		float along = dot(rel, dir_ab);
+		float t_seg = clamp(along / len_ab, 0.0, 1.0);
+		vec2 perp = vec2(-dir_ab.y, dir_ab.x);
+		float zig = sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95;
+		vec2 closest = grieta_seg.xy + dir_ab * (t_seg * len_ab) + perp * zig;
+		float d_g = length(v_world_pos.xz - closest);
+		float taper = sin(t_seg * 3.14159265);
+		float half_w = grieta_ancho * (0.28 + 0.72 * taper);
+		if (d_g < half_w) {
+			discard;
+		}
+		if (d_g < half_w + 3.2) {
+			borde_grieta_osc = 1.0 - smoothstep(half_w, half_w + 3.2, d_g);
+		}
+	}
+	if (crater_info.z > 0.5) {
+		vec2 dc = v_world_pos.xz - crater_info.xy;
+		float ang = atan(dc.y, dc.x);
+		float jag = sin(ang * 7.0) * 1.45 + cos(ang * 13.0 + 0.9) * 0.75;
+		float r_c = crater_info.z + jag;
+		float dist_c = length(dc);
+		if (dist_c < r_c) {
+			discard;
+		}
+		if (dist_c < r_c + 14.0) {
+			borde_crater_calor = 1.0 - smoothstep(r_c, r_c + 14.0, dist_c);
+		}
+	}
+
 	float u = v_uv.x; // 0..1 a lo ancho de la vía
 	float v = v_uv.y; // metros a lo largo de la vía
 
@@ -172,4 +212,13 @@ void fragment() {
 		NORMAL = normalize((VIEW_MATRIX * vec4(wn_final, 0.0)).xyz);
 	}
 	METALLIC = 0.0;
+	if (borde_grieta_osc > 0.01) {
+		ALBEDO = mix(ALBEDO, vec3(0.08, 0.06, 0.05), borde_grieta_osc * 0.85);
+		ROUGHNESS = 0.96;
+	}
+	if (borde_crater_calor > 0.01) {
+		ALBEDO = mix(ALBEDO, vec3(0.05, 0.04, 0.04), borde_crater_calor * 0.92);
+		float brasa = smoothstep(0.58, 1.0, borde_crater_calor) * crater_info.w;
+		EMISSION = vec3(1.0, 0.34, 0.05) * (brasa * 1.65);
+	}
 }

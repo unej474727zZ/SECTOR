@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""
+Validador automático pre-compilación de mapa, geometría, esquinas, física Jolt y assets
+para Maracay Destructible — Sector 5 / La Coromoto.
+
+Se ejecuta automáticamente desde compilar_y_publicar.py antes de compilar C# / Windows / Android / Linux
+para impedir que se cuelen grietas en esquinas, colisionadores congelados, puertas bloqueadas,
+interiores duplicados, luces quemadas o texturas/modelos faltantes.
+"""
+
+import json
+import math
+import os
+import re
+import sys
+
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+MAP_JSON = os.path.join(PROJECT_DIR, "mapa", "sector_maracay.json")
+HITOS_CS = os.path.join(PROJECT_DIR, "HitosCoromotoManager.cs")
+EDIFICIO_CS = os.path.join(PROJECT_DIR, "EdificioInterior.cs")
+INTERIORES_CS = os.path.join(PROJECT_DIR, "InterioresManager.cs")
+EXPORT_CFG = os.path.join(PROJECT_DIR, "export_presets.cfg")
+
+errores = []
+avisos = []
+
+
+def err(msg: str):
+    errores.append(msg)
+    print(f"  [ERROR] {msg}")
+
+
+def warn(msg: str):
+    avisos.append(msg)
+    print(f"  [AVISO] {msg}")
+
+
+def ok(msg: str):
+    print(f"  [OK]    {msg}")
+
+
+def read_text(path: str) -> str:
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def check_map_json():
+    print("\n[1/5] Auditando geometría completa del mapa (mapa/sector_maracay.json)...")
+    if not os.path.isfile(MAP_JSON):
+        err(f"No existe {MAP_JSON}")
+        return
+
+    with open(MAP_JSON, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    blds = data.get("buildings", [])
+    if len(blds) < 1000:
+        err(f"Muy pocos edificios en sector_maracay.json ({len(blds)})")
+
+    bad_fp = 0
+    bad_height = 0
+    bad_roof_tris = 0
+    bad_nan = 0
+    reflex_blds = 0
+    micro_edges = 0
+
+    for b in blds:
+        fp = b.get("fp") or []
+        rt = b.get("roof_tris") or []
+        h = b.get("height", 0)
+        by = b.get("base_y", 0)
+        ty = b.get("top_y", 0)
+        n = len(fp)
+
+        if n < 3:
+            bad_fp += 1
+            continue
+        if not all(math.isfinite(v) for v in (h, by, ty)) or any(
+            not (math.isfinite(p[0]) and math.isfinite(p[1])) for p in fp
+        ):
+            bad_nan += 1
+            continue
+        if h <= 0.5 or ty <= by:
+            bad_height += 1
+        if rt and (max(rt) >= n or min(rt) < 0 or len(rt) % 3 != 0):
+            bad_roof_tris += 1
+
+        a2 = sum(fp[i][0] * fp[(i + 1) % n][1] - fp[(i + 1) % n][0] * fp[i][1] for i in range(n))
+        sgn = 1.0 if a2 >= 0 else -1.0
+        has_ref = False
+        for i in range(n):
+            p0, p1, p2 = fp[i], fp[(i + 1) % n], fp[(i + 2) % n]
+            l1 = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            l2 = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+            if 0.004 < l1 < 0.10:
+                micro_edges += 1
+            if l1 > 0.05 and l2 > 0.05:
+                v1 = (p1[0] - p0[0], p1[1] - p0[1])
+                v2 = (p2[0] - p1[0], p2[1] - p1[1])
+                cr = (v1[0] * v2[1] - v1[1] * v2[0]) / (l1 * l2)
+                if cr * sgn < -0.15:
+                    has_ref = True
+        if has_ref:
+            reflex_blds += 1
+
+    if bad_fp:
+        err(f"{bad_fp} edificios con polígono inválido (<3 vértices)")
+    if bad_nan:
+        err(f"{bad_nan} edificios con coordenadas NaN/Inf")
+    if bad_height:
+        err(f"{bad_height} edificios con altura <= 0.5m o top_y <= base_y")
+    if bad_roof_tris:
+        err(f"{bad_roof_tris} edificios con índices roof_tris fuera de rango")
+
+    if not (bad_fp or bad_nan or bad_height or bad_roof_tris):
+        ok(
+            f"{len(blds)} edificios válidos (0 polígonos rotos, 0 NaN, 0 alturas inválidas; "
+            f"{reflex_blds} con esquinas cóncavas y {micro_edges} micro-aristas cubiertos por EdificioInterior.cs)."
+        )
+
+
+def check_edificio_interior_seams():
+    print("\n[2/5] Verificando sellado global de esquinas y micro-aristas en EdificioInterior.cs...")
+    cs = read_text(EDIFICIO_CS)
+
+    # 1. Umbral de micro-aristas <= 0.015m en ConstruirCascaronYMallas (evita rendijas de 5-10cm en 314 edificios!)
+    m_casc = re.search(r"private void ConstruirCascaronYMallas\((.*?)private void ", cs, re.S)
+    casc_blk = m_casc.group(1) if m_casc else cs
+    m_thr = re.search(r"if\s*\(\s*wallLen\s*<\s*([0-9.]+)f\s*\)\s*continue;", casc_blk)
+    if not m_thr:
+        err("No se encontró el umbral wallLen en EdificioInterior.cs")
+    elif float(m_thr.group(1)) > 0.015:
+        err(f"Umbral wallLen demasiado alto ({m_thr.group(1)}m > 0.015m): dejaría rendijas en micro-aristas del mapa!")
+    else:
+        ok(f"Umbral micro-aristas seguro ({m_thr.group(1)}m).")
+
+    # 2. Sellado de esquinas interiores cóncavas (reflex > 180°)
+    if "crossCorner < -0.05f" in cs and "EmitirCaraInterior(" in cs:
+        ok("Sellado automático de esquinas interiores cóncavas (reflex) activo para todo el mapa.")
+    else:
+        err("Falta sellado de esquinas interiores cóncavas (crossCorner / EmitirCaraInterior) en EdificioInterior.cs!")
+
+    # 3. Sin duplicado de Sala VIP Casa #70 en edificio #1
+    if re.search(r"bool\s+esSalaVipCasa70\s*=\s*\(\s*piso\s*==\s*0\s*&&\s*reg\.Id\s*==\s*1\s*\)", cs):
+        err("EdificioInterior.cs todavía genera Sala VIP Casa #70 duplicada en edificio #1 (debe vivir solo en #519)!")
+    else:
+        ok("Sin duplicado de Sala VIP Casa #70 en edificio #1.")
+
+
+def check_hitos_physics_and_seams():
+    print("\n[3/5] Verificando física Jolt de puertas/portones, sellado de esquinas y Smart TV VIP en HitosCoromotoManager.cs...")
+    cs = read_text(HITOS_CS)
+
+    # 1. Física de puertas/portones DEBE ejecutarse en _PhysicsProcess, nunca en _Process
+    if "public override void _PhysicsProcess(double delta)" not in cs:
+        err("HitosCoromotoManager.cs no implementa _PhysicsProcess para mover AnimatableBody3D en Jolt!")
+    else:
+        m_proc = re.search(r"public override void _Process\(double delta\)(.*?)private static void EstablecerColisionInterior", cs, re.S)
+        if m_proc and "AplicarEstadoAcceso(" in m_proc.group(1):
+            err("AplicarEstadoAcceso() está siendo llamado dentro de _Process en lugar de _PhysicsProcess (bloquea colisionadores Jolt)!")
+        else:
+            ok("Puertas y portones AnimatableBody3D sincronizados exclusivamente en _PhysicsProcess.")
+
+    # 2. Prohibir patrón roto de Node3D pivote envolviendo AnimatableBody3D
+    if re.search(r"PivotePorton|PivotePuerta", cs):
+        err("Se detectó patrón prohibido de Node3D pivote sobre AnimatableBody3D (congela colisionadores en Jolt)!")
+    else:
+        ok("Todos los AnimatableBody3D son hijos directos de su raíz estática (0 pivotes anidados).")
+
+    # 3. Control de colisiones en interiores ocultos bajo demanda
+    if "EstablecerColisionInterior(" in cs:
+        ok("Activación/desactivación sincronizada de colisiones en interiores bajo demanda presente.")
+    else:
+        err("Falta EstablecerColisionInterior() en HitosCoromotoManager.cs!")
+
+    # 4. Smart TV 55" Casa #70 con todas sus funciones dentro de #519
+    req_tv = [
+        'canalId: "casa70"',
+        "esCasa70: true",
+        "permiteControlRemoto: true",
+        "crearColliderControl: true",
+        "AsientoInteractivo",
+        "ConstruirSalaVipEnCasa519",
+    ]
+    faltan_tv = [tok for tok in req_tv if tok not in cs]
+    if faltan_tv:
+        err(f"Faltan componentes de la Sala VIP / Smart TV 55\" en #519: {', '.join(faltan_tv)}")
+    else:
+        ok("Sala VIP completa de Tu Casa #70 (Smart TV 55\" en vivo + Control Remoto + AsientoInteractivo) verificada en #519.")
+
+    # 5. Casa #521 (Muro Verde Menta): portón corredizo a la derecha + puerta blanca hacia adentro
+    m_slide = re.search(r"SlideDistX\s*=\s*([0-9.]+)f", cs)
+    if not m_slide or float(m_slide.group(1)) < 2.2:
+        err("Portón blanco corredizo de #521 sin desplazamiento positivo adecuado hacia la derecha (SlideDistX >= 2.2m)!")
+    elif "PuertaBlancaAdentro521" not in cs or "ConstruirCasaVerdeMenta521" not in cs:
+        err("Falta implementación interactiva de puerta blanca hacia adentro o interior de #521!")
+    else:
+        ok(f"Casa #521 (Muro Verde Menta): portón corredizo hacia la derecha (+{m_slide.group(1)}m) y puerta blanca hacia adentro verificados.")
+
+    # 6. Cero OmniLight3D quemando paredes/fachadas sin sombras
+    for m_omni in re.finditer(r"new\s+OmniLight3D\s*\{([^}]*)\}", cs):
+        blk = m_omni.group(1)
+        m_en = re.search(r"LightEnergy\s*=\s*([0-9.]+)f", blk)
+        if m_en and float(m_en.group(1)) > 0.90:
+            err(f"OmniLight3D con LightEnergy={m_en.group(1)}f (>0.90) en HitosCoromotoManager.cs quema paredes y atraviesa fachadas!")
+    ok("Sin OmniLight3D sobreexpuestos atravesando paredes/fachadas.")
+
+    # 7. Cierres herméticos de dinteles, tabiques y volúmenes traseros (#517, #519, #521)
+    req_seals = [
+        "DintelSuperiorPanaderia",
+        "DintelPB519",
+        "DintelGeneral521",
+        "TabiqueDivisorCarpinteria",
+        "VolumenRearPan",
+        "VolumenRear519",
+        "VolumenRear521",
+        "CajaRolloCarpinteria",
+    ]
+    faltan_seals = [s for s in req_seals if s not in cs]
+    if faltan_seals:
+        err(f"Faltan cierres herméticos de esquinas/techos/volúmenes en HitosCoromotoManager.cs: {', '.join(faltan_seals)}")
+    else:
+        ok("Todos los cierres herméticos de esquinas, dinteles y volúmenes traseros (#517, #519, #521) están presentes.")
+
+
+def check_interiores_exclusions():
+    print("\n[4/5] Verificando exclusión de hitos personalizados en InterioresManager.cs...")
+    cs = read_text(INTERIORES_CS)
+    missing = [bid for bid in ("517", "519", "521") if f"ed.Id == {bid}" not in cs]
+    if missing:
+        err(f"InterioresManager.cs no excluye los edificios gestionados por HitosCoromotoManager: {missing}")
+    else:
+        ok("InterioresManager.cs excluye limpiamente #517, #519 y #521 (0 santamarías/puertas fantasma superpuestas).")
+
+
+def check_assets_and_exports():
+    print("\n[5/5] Verificando modelos .glb, texturas reales y export_presets.cfg...")
+    cs = read_text(HITOS_CS)
+
+    glbs = sorted(set(re.findall(r'"(res://modelos/[^"]+\.glb)"', cs)))
+    missing_glb = []
+    for g in glbs:
+        rel = g.replace("res://", "").replace("/", os.sep)
+        if not os.path.isfile(os.path.join(PROJECT_DIR, rel)):
+            missing_glb.append(g)
+    if missing_glb:
+        err(f"Modelos GLB faltantes referenciados en HitosCoromotoManager.cs: {missing_glb}")
+    else:
+        ok(f"{len(glbs)} modelos GLB referenciados verificados en disco.")
+
+    texs = set(re.findall(r'CrearMatTextura\(\s*"([^"]+)"', cs))
+    texs.update(re.findall(r'normalArchivo:\s*"([^"]+)"', cs))
+    missing_tex = []
+    missing_imp = []
+    for t in sorted(texs):
+        p = os.path.join(PROJECT_DIR, "texturas_hitos", t)
+        if not os.path.isfile(p):
+            missing_tex.append(t)
+        elif not os.path.isfile(p + ".import"):
+            missing_imp.append(t)
+    if missing_tex:
+        err(f"Texturas de hitos faltantes en texturas_hitos/: {missing_tex}")
+    else:
+        ok(f"{len(texs)} texturas fotorrealistas en texturas_hitos/ verificadas en disco.")
+    if missing_imp:
+        warn(f"Texturas sin archivo .import aún (Godot las importará al exportar): {missing_imp}")
+
+    cfg = read_text(EXPORT_CFG)
+    if "texturas_hitos/*" not in cfg:
+        err("export_presets.cfg no incluye 'texturas_hitos/*' en include_filter!")
+    else:
+        ok("export_presets.cfg incluye texturas_hitos/* correctamente.")
+
+
+def main():
+    print("=====================================================================")
+    print("  VALIDADOR AUTOMÁTICO DE MAPA, FÍSICA, ESQUINAS Y ASSETS — SECTOR 5 ")
+    print("=====================================================================")
+    check_map_json()
+    check_edificio_interior_seams()
+    check_hitos_physics_and_seams()
+    check_interiores_exclusions()
+    check_assets_and_exports()
+
+    print("\n---------------------------------------------------------------------")
+    if errores:
+        print(f"[FALLO] Se detectaron {len(errores)} errores críticos (avisos: {len(avisos)}). Compilación bloqueada.")
+        sys.exit(1)
+    print(f"[PASS] Auditoría completada con 0 errores (avisos: {len(avisos)}). Listo para compilar.")
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

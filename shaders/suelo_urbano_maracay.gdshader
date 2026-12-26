@@ -3,6 +3,10 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 
 // Pack PBR Terreno y Patios v1.36
 uniform bool modo_movil = false;
+uniform float grieta_activa = 0.0;
+uniform vec4 grieta_seg = vec4(0.0);
+uniform float grieta_ancho = 0.0;
+uniform vec4 crater_info = vec4(0.0);
 uniform sampler2D tex_concreto : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_grama : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -36,6 +40,40 @@ void vertex() {
 
 void fragment() {
 	vec2 wp = v_world_pos.xz;
+	float borde_grieta_osc = 0.0;
+	float borde_crater_calor = 0.0;
+	if (grieta_activa > 0.5 && grieta_ancho > 0.12) {
+		vec2 ab = grieta_seg.zw - grieta_seg.xy;
+		float len_ab = max(length(ab), 0.01);
+		vec2 dir_ab = ab / len_ab;
+		vec2 rel = wp - grieta_seg.xy;
+		float along = dot(rel, dir_ab);
+		float t_seg = clamp(along / len_ab, 0.0, 1.0);
+		vec2 perp = vec2(-dir_ab.y, dir_ab.x);
+		float zig = sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95;
+		vec2 closest = grieta_seg.xy + dir_ab * (t_seg * len_ab) + perp * zig;
+		float d_g = length(wp - closest);
+		float half_w = grieta_ancho * (0.28 + 0.72 * sin(t_seg * 3.14159265));
+		if (d_g < half_w) {
+			discard;
+		}
+		if (d_g < half_w + 3.2) {
+			borde_grieta_osc = 1.0 - smoothstep(half_w, half_w + 3.2, d_g);
+		}
+	}
+	if (crater_info.z > 0.5) {
+		vec2 dc = wp - crater_info.xy;
+		float ang = atan(dc.y, dc.x);
+		float r_c = crater_info.z + sin(ang * 7.0) * 1.45 + cos(ang * 13.0 + 0.9) * 0.75;
+		float dist_c = length(dc);
+		if (dist_c < r_c) {
+			discard;
+		}
+		if (dist_c < r_c + 14.0) {
+			borde_crater_calor = 1.0 - smoothstep(r_c, r_c + 14.0, dist_c);
+		}
+	}
+
 	// Detectar área verde / campo Fetraragua / parques / jardines (canal G dominante)
 	float es_verde = smoothstep(0.03, 0.12, v_vcol.g - v_vcol.r);
 
@@ -80,5 +118,13 @@ void fragment() {
 		ALBEDO = clamp(mix(concreto_urbano, grama, es_verde), 0.03, 1.0);
 		ROUGHNESS = mix(clamp(conc.a, 0.82, 0.96), clamp(gr1.a, 0.84, 0.98), es_verde);
 		METALLIC = 0.0;
+	}
+	if (borde_grieta_osc > 0.01) {
+		ALBEDO = mix(ALBEDO, vec3(0.09, 0.06, 0.04), borde_grieta_osc * 0.86);
+	}
+	if (borde_crater_calor > 0.01) {
+		ALBEDO = mix(ALBEDO, vec3(0.05, 0.04, 0.03), borde_crater_calor * 0.92);
+		float brasa = smoothstep(0.58, 1.0, borde_crater_calor) * crater_info.w;
+		EMISSION = vec3(1.0, 0.34, 0.05) * (brasa * 1.6);
 	}
 }
