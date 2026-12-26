@@ -648,8 +648,13 @@ public partial class Mundo : Node3D
 		}
 		MarcarFase("ambientacion");
 
-		// 6C. Casita pequeña 3D girando encima de la Casa #70 (Calle Aragua: 10°15'46.9"N 67°37'11.5"W)
-		if (datos.UserHouse?.Pos != null && datos.UserHouse.Pos.Length >= 3)
+		// 6C. Casita pequeña 3D girando encima de Tu Casa Real (#519 — portón negro + Carpintería al lado de la Panadería en Calle Aragua)
+		var regCasaReal = ObtenerEdificioPorId(519);
+		if (regCasaReal != null)
+		{
+			ConstruirCasitaGiratoria(new Vector3(regCasaReal.CentroXZ.X, regCasaReal.TopY + 2.4f, -382.5f));
+		}
+		else if (datos.UserHouse?.Pos != null && datos.UserHouse.Pos.Length >= 3)
 		{
 			ConstruirCasitaGiratoria(ToVec3(datos.UserHouse.Pos));
 		}
@@ -784,10 +789,10 @@ public partial class Mundo : Node3D
 		AddChild(MinasGrill);
 		MinasGrill.Inicializar(this, jugador, _esMovil);
 
-		// 8B5. Hitos fotorrealistas de La Coromoto (Iglesia, Panadería La Nueva Mansión del Trigo IV, Fetraragua, Casa SE VENDE y cuadra Calle Aragua)
+		// 8B5. Hitos fotorrealistas de La Coromoto (Iglesia, Panadería La Nueva Mansión del Trigo IV, Tu Casa #519 + Carpintería, Fetraragua, Casa SE VENDE y cuadra Calle Aragua)
 		HitosCoromoto = new HitosCoromotoManager();
 		AddChild(HitosCoromoto);
-		HitosCoromoto.Inicializar(this, _esMovil);
+		HitosCoromoto.Inicializar(this, jugador, Clima, _esMovil);
 		MarcarFase("parque+minas");
 
 		// 8C. Sistema Táctico (Pulso de Sonar con Rayos X + POIs reales de barrio) y Modo General Satélite

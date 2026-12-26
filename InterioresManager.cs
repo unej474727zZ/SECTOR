@@ -274,6 +274,7 @@ public partial class InterioresManager : Node3D
 		{
 			if (_mundo.ObtenerEdificioPorId(ed.Id) != ed) continue;
 			if (ed.Clase == "muro_perimetral") continue;
+			if (ed.Id == 517 || ed.Id == 519) continue; // Interior, puertas de vidrio, portón doble y Carpintería gestionados bajo demanda por HitosCoromotoManager
 			var fp = ed.Footprint;
 			if (fp == null || fp.Length < 3) continue;
 

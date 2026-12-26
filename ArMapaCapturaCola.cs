@@ -17,9 +17,11 @@ public partial class ArMapaCapturaCola : Node
 {
 	public const string UrlUploadVps = "http://162.35.32.113/maracay/ar_map/upload";
 	private const string DirCola = "user://ar_captures_queue";
-	private const long TopeDiscoBytes = 100L * 1024L * 1024L; // 100 MB maximo en telefono
+	private const long TopeDiscoBytes = 350L * 1024L * 1024L; // 350 MB maximo offline para recorridos largos en Mapeo Bici HD
 
 	public bool CapturaActiva { get; set; } = true;
+	public bool ModoBiciHd { get; set; } = false;
+	public int FotosBiciSesion { get; private set; } = 0;
 	public int PendientesEnCola { get; private set; } = 0;
 	public int SubidasExitosasSesion { get; private set; } = 0;
 	public string UltimoEstado { get; private set; } = "LISTO";
@@ -76,12 +78,15 @@ public partial class ArMapaCapturaCola : Node
 	}
 
 	/// <summary>
-	/// Evalua si corresponde tomar una captura ligera por desplazamiento (>= 6m) o giro (>= 25 grados).
+	/// Evalua si corresponde tomar una captura ligera (modo normal >=6m / >=25°) o continua manos libres (Modo Bici HD cada 2.0s / 4m).
 	/// </summary>
 	public bool DebeCapturarAhora(double lat, double lon, bool hasGps, float azimuthDeg, Vector2 localXZ)
 	{
-		if (!CapturaActiva || _cooldownCaptura > 0.0f) return false;
+		if ((!CapturaActiva && !ModoBiciHd) || _cooldownCaptura > 0.0f) return false;
 		if (!_tieneUltima) return true;
+
+		// En Mapeo Bici HD manos libres: dispara automaticamente cada 2.0s (cuando termina el cooldown) sin preocuparse!
+		if (ModoBiciHd) return true;
 
 		float dAng = Mathf.Abs(Mathf.Wrap(azimuthDeg - _ultAzimut, -180.0f, 180.0f));
 		if (dAng >= 25.0f) return true;
@@ -131,6 +136,7 @@ public partial class ArMapaCapturaCola : Node
 			["local_x"] = Math.Round(localXZ.X, 2),
 			["local_z"] = Math.Round(localXZ.Y, 2),
 			["vr_mode"] = vrMode,
+			["mode"] = ModoBiciHd ? "bici_hd" : "ar_std",
 			["player"] = string.IsNullOrWhiteSpace(AvatarCatalog.PerfilActual?.Nickname) ? "Operador" : AvatarCatalog.PerfilActual.Nickname,
 			["device"] = $"{OS.GetName()}-{OS.GetModelName()}",
 			["ts_utc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
@@ -142,7 +148,8 @@ public partial class ArMapaCapturaCola : Node
 		_ultLon = lon;
 		_ultAzimut = azimuthDeg;
 		_ultLocalXZ = localXZ;
-		_cooldownCaptura = 10.0f;
+		_cooldownCaptura = ModoBiciHd ? 2.0f : 10.0f;
+		if (ModoBiciHd) FotosBiciSesion++;
 
 		// Camino rápido 100% en RAM cuando estamos online y sin cola pendiente (0 escritura/lectura/borrado eMMC en hilo principal!)
 		if (!_subiendo && _basesCache.Count == 0 && _http != null)

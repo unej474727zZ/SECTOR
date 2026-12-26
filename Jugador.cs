@@ -5188,6 +5188,12 @@ public partial class Jugador : CharacterBody3D
 				return true;
 			}
 
+			if (_mundo?.HitosCoromoto != null && _mundo.HitosCoromoto.IntentarInteractuarCollider(col, out string msgHito))
+			{
+				if (!string.IsNullOrEmpty(msgHito)) _combate?.MostrarAlerta(msgHito, 1.4f);
+				return true;
+			}
+
 			if (col is CorotoReactivo coroto && !coroto.Destruido)
 			{
 				if (coroto.EsCargable)
@@ -9033,6 +9039,15 @@ public partial class Jugador : CharacterBody3D
 						? $"[E / USAR] {puertaObj.ObtenerEtiquetaAccion()}  |  {dist:F1} m"
 						: $"{puertaObj.ObtenerEtiquetaAccion()}  |  {dist:F1} m";
 					if (!EnVehiculo && dist <= 4.2f) EtiquetaInteraccionCercana = puertaObj.Abierta ? "CERRAR" : "ABRIR";
+				}
+				else if (_mundo?.HitosCoromoto != null && _mundo.HitosCoromoto.IntentarObtenerEtiquetaCollider(colNodo, out string lblHito, out string btnCortoHito))
+				{
+					tipoMira = ReticulaTactica.TipoObjetivoMira.Interactuable;
+					_objetivoLabel.AddThemeColorOverride("font_color", new Color(0.45f, 1.0f, 0.78f));
+					_objetivoLabel.Text = dist <= 4.4f
+						? $"[E / USAR] {lblHito}  |  {dist:F1} m"
+						: $"{lblHito}  |  {dist:F1} m";
+					if (!EnVehiculo && dist <= 4.4f) EtiquetaInteraccionCercana = btnCortoHito;
 				}
 				else if (colNodo is CorotoReactivo corotoObj && !corotoObj.Destruido)
 				{

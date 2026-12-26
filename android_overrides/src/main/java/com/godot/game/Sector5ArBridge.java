@@ -41,7 +41,9 @@ import org.godotengine.godot.plugin.UsedByGodot;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -66,6 +68,9 @@ public class Sector5ArBridge extends GodotPlugin implements SensorEventListener,
 	private CameraDevice cameraDevice;
 	private CameraCaptureSession captureSession;
 	private ImageReader imageReader;
+	private ImageReader hdJpegReader;
+	private int hdWidth = 1280;
+	private int hdHeight = 720;
 	private int sensorOrientation = 90;
 	private int outWidth = 480;
 	private int outHeight = 270;
@@ -288,6 +293,38 @@ public class Sector5ArBridge extends GodotPlugin implements SensorEventListener,
 				Log.e(TAG, "Error async JPEG snapshot: " + t.getMessage());
 			} finally {
 				jpegPending = false;
+			}
+		});
+	}
+
+	@UsedByGodot
+	public void requestHdJpegSnapshotAsync(int quality) {
+		if (!arActive || jpegPending || bgHandler == null) return;
+		if (cameraDevice == null || captureSession == null || hdJpegReader == null) {
+			requestJpegSnapshotAsync(quality);
+			return;
+		}
+		jpegPending = true;
+		final byte q = (byte) Math.max(55, Math.min(95, quality));
+		bgHandler.post(() -> {
+			try {
+				if (cameraDevice == null || captureSession == null || hdJpegReader == null) {
+					jpegPending = false;
+					requestJpegSnapshotAsync(quality);
+					return;
+				}
+				CaptureRequest.Builder cap = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+				cap.addTarget(hdJpegReader.getSurface());
+				cap.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+				cap.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+				cap.set(CaptureRequest.JPEG_QUALITY, q);
+				int jpegOri = (cachedDisplayRot == Surface.ROTATION_270) ? 180 : 0;
+				cap.set(CaptureRequest.JPEG_ORIENTATION, jpegOri);
+				captureSession.capture(cap.build(), null, bgHandler);
+			} catch (Throwable t) {
+				Log.e(TAG, "Fallback NV21 tras error HD JPEG: " + t.getMessage());
+				jpegPending = false;
+				requestJpegSnapshotAsync(quality);
 			}
 		});
 	}
@@ -541,6 +578,12 @@ public class Sector5ArBridge extends GodotPlugin implements SensorEventListener,
 								outHeight = chosen.getHeight();
 							}
 						}
+						Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
+						Size chosenHd = chooseHdJpegSize(jpegSizes, 1280, 720);
+						if (chosenHd != null) {
+							hdWidth = chosenHd.getWidth();
+							hdHeight = chosenHd.getHeight();
+						}
 					}
 					break;
 				}
@@ -554,6 +597,13 @@ public class Sector5ArBridge extends GodotPlugin implements SensorEventListener,
 			final int capH = outHeight;
 			imageReader = ImageReader.newInstance(capW, capH, ImageFormat.YUV_420_888, 3);
 			imageReader.setOnImageAvailableListener(this::onCameraImageAvailable, bgHandler);
+			try {
+				hdJpegReader = ImageReader.newInstance(hdWidth, hdHeight, ImageFormat.JPEG, 2);
+				hdJpegReader.setOnImageAvailableListener(this::onHdJpegAvailable, bgHandler);
+			} catch (Throwable t) {
+				hdJpegReader = null;
+				Log.w(TAG, "HD JPEG reader deshabilitado, usando NV21: " + t.getMessage());
+			}
 
 			mgr.openCamera(backId, new CameraDevice.StateCallback() {
 				@Override
@@ -604,6 +654,47 @@ public class Sector5ArBridge extends GodotPlugin implements SensorEventListener,
 		return best != null ? best : sizes[0];
 	}
 
+	private Size chooseHdJpegSize(Size[] sizes, int targetW, int targetH) {
+		if (sizes == null || sizes.length == 0) return null;
+		float targetAspect = 16.0f / 9.0f;
+		Size best = null;
+		float bestScore = Float.MAX_VALUE;
+		for (Size s : sizes) {
+			int w = s.getWidth();
+			int h = s.getHeight();
+			if (w < 960 || w > 1920 || h < 540 || h > 1080) continue;
+			float aspect = (h > 0) ? ((float) w / (float) h) : 1.333f;
+			float score = Math.abs(w - targetW) + Math.abs(h - targetH) * 1.4f + Math.abs(aspect - targetAspect) * 650.0f;
+			if (score < bestScore) {
+				bestScore = score;
+				best = s;
+			}
+		}
+		return best;
+	}
+
+	private void onHdJpegAvailable(ImageReader reader) {
+		Image img = null;
+		try {
+			img = reader.acquireLatestImage();
+			if (img == null) return;
+			Image.Plane[] planes = img.getPlanes();
+			if (planes != null && planes.length > 0) {
+				ByteBuffer buf = planes[0].getBuffer();
+				byte[] bytes = new byte[buf.remaining()];
+				buf.get(bytes);
+				synchronized (jpegLock) {
+					readyJpeg = (bytes.length >= 256) ? bytes : null;
+				}
+			}
+		} catch (Throwable t) {
+			Log.e(TAG, "Error leyendo HD JPEG: " + t.getMessage());
+		} finally {
+			if (img != null) img.close();
+			jpegPending = false;
+		}
+	}
+
 	private void createPreviewSession() {
 		if (cameraDevice == null || imageReader == null) return;
 		try {
@@ -613,14 +704,18 @@ public class Sector5ArBridge extends GodotPlugin implements SensorEventListener,
 			builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
 			builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
 
-			cameraDevice.createCaptureSession(Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
+			List<Surface> targets = (hdJpegReader != null)
+					? Arrays.asList(surface, hdJpegReader.getSurface())
+					: Collections.singletonList(surface);
+
+			cameraDevice.createCaptureSession(targets, new CameraCaptureSession.StateCallback() {
 				@Override
 				public void onConfigured(@NonNull CameraCaptureSession session) {
 					if (cameraDevice == null) return;
 					captureSession = session;
 					try {
 						session.setRepeatingRequest(builder.build(), null, bgHandler);
-						statusText = "CAM2_ACTIVA_" + outWidth + "x" + outHeight;
+						statusText = "CAM2_ACTIVA_" + outWidth + "x" + outHeight + (hdJpegReader != null ? ("_HD" + hdWidth) : "");
 					} catch (CameraAccessException e) {
 						statusText = "SESSION_ERR";
 					}
@@ -628,7 +723,14 @@ public class Sector5ArBridge extends GodotPlugin implements SensorEventListener,
 
 				@Override
 				public void onConfigureFailed(@NonNull CameraCaptureSession session) {
-					statusText = "CONFIG_CAM_FALLO";
+					if (hdJpegReader != null) {
+						// Fallback seguro a 1 sola superficie si el dispositivo rechaza 2 superficies simultáneas
+						try { hdJpegReader.close(); } catch (Throwable ignored) {}
+						hdJpegReader = null;
+						createPreviewSession();
+					} else {
+						statusText = "CONFIG_CAM_FALLO";
+					}
 				}
 			}, bgHandler);
 		} catch (CameraAccessException e) {
@@ -641,6 +743,7 @@ public class Sector5ArBridge extends GodotPlugin implements SensorEventListener,
 			if (captureSession != null) { captureSession.close(); captureSession = null; }
 			if (cameraDevice != null) { cameraDevice.close(); cameraDevice = null; }
 			if (imageReader != null) { imageReader.close(); imageReader = null; }
+			if (hdJpegReader != null) { hdJpegReader.close(); hdJpegReader = null; }
 		} catch (Throwable ignored) {}
 	}
 

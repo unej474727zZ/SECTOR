@@ -100,7 +100,9 @@ public partial class ModoArManager : Node3D
 	private Button _btnRecalibrar;
 	private Button _btnSpawnAr;
 	private Button _btnSueloAr;
+	private Button _btnBiciHd;
 	private Button _btnSalirAr;
+	public bool ModoBiciHdActivo { get; private set; } = false;
 	private StyleBoxFlat _sbTopAr;
 	private readonly Dictionary<Button, StyleBoxFlat> _sbBtnAr = new();
 	private readonly Dictionary<Button, StyleBoxFlat> _sbBtnArPress = new();
@@ -435,6 +437,10 @@ public partial class ModoArManager : Node3D
 		_btnSueloAr.Pressed += AlternarSueloAr;
 		_panelControlesAr.AddChild(_btnSueloAr);
 
+		_btnBiciHd = CrearBtnAr("🚴 BICI HD: OFF", new Color(1.0f, 0.72f, 0.24f));
+		_btnBiciHd.Pressed += AlternarModoBiciHd;
+		_panelControlesAr.AddChild(_btnBiciHd);
+
 		CallDeferred(MethodName.ActualizarLayoutHudAr);
 	}
 
@@ -476,7 +482,7 @@ public partial class ModoArManager : Node3D
 		_panelControlesAr.AddThemeConstantOverride("h_separation", sep);
 		_panelControlesAr.AddThemeConstantOverride("v_separation", sep);
 
-		Button[] botones = { _btnSpawnAr, _btnVistaAr, _btnRecalibrar, _btnModoGps, _btnVrBox, _btnMapear, _btnSalirAr, _btnSueloAr };
+		Button[] botones = { _btnSpawnAr, _btnVistaAr, _btnRecalibrar, _btnModoGps, _btnVrBox, _btnMapear, _btnSalirAr, _btnSueloAr, _btnBiciHd };
 		foreach (var b in botones)
 		{
 			if (b == null) continue;
@@ -676,6 +682,12 @@ public partial class ModoArManager : Node3D
 		LimpiarMarcadoresGps3D();
 		LimpiarHostilesAr();
 		SueloArActivo = false;
+		if (ModoBiciHdActivo)
+		{
+			ModoBiciHdActivo = false;
+			if (_cola != null) _cola.ModoBiciHd = false;
+			DisplayServer.ScreenSetKeepOn(false);
+		}
 		_jpegAsyncPendiente = false;
 		if (_sueloTactilAr != null) _sueloTactilAr.Visible = false;
 		if (_canalEnjambreDronesAr != null && _canalEnjambreDronesAr.Playing) _canalEnjambreDronesAr.Stop();
@@ -727,6 +739,29 @@ public partial class ModoArManager : Node3D
 	private void AlternarCapturaVps()
 	{
 		if (_cola != null) _cola.CapturaActiva = !_cola.CapturaActiva;
+		ActualizarTextosBotones();
+	}
+
+	private void AlternarModoBiciHd()
+	{
+		ModoBiciHdActivo = !ModoBiciHdActivo;
+		if (_cola != null)
+		{
+			_cola.ModoBiciHd = ModoBiciHdActivo;
+			if (ModoBiciHdActivo) _cola.CapturaActiva = true;
+		}
+		if (ModoBiciHdActivo)
+		{
+			ModoGpsReal = true; // Auto-activar GPS real para georreferenciar cada casa al pedalear!
+			DisplayServer.ScreenSetKeepOn(true); // Mantener pantalla encendida manos libres en el soporte de bicicleta
+			_mundo?.Combate?.MostrarAlerta("🔴 MAPEO BICI HD ACTIVADO · Fotos HD (1280×720) + GPS automáticas cada 2s · ¡A pedalear!", 3.2f);
+		}
+		else
+		{
+			DisplayServer.ScreenSetKeepOn(false);
+			int nFotos = _cola?.FotosBiciSesion ?? 0;
+			_mundo?.Combate?.MostrarAlerta($"🚴 MAPEO BICI HD DETENIDO ({nFotos} fotos guardadas/subiendo al VPS)", 2.6f);
+		}
 		ActualizarTextosBotones();
 	}
 
@@ -893,6 +928,8 @@ void fragment() {
 			SetTxt(_btnSpawnAr, _hostilesArActivos ? $"🎯 HOSTILES: ON ({vivos})" : "🎯 HOSTILES: OFF");
 		}
 		SetTxt(_btnSueloAr, SueloArActivo ? "🧭 MALLA: FINA" : "🧭 MALLA: OCULTA");
+		int fotosBici = _cola?.FotosBiciSesion ?? 0;
+		SetTxt(_btnBiciHd, ModoBiciHdActivo ? $"🔴 BICI HD ({fotosBici})" : "🚴 BICI HD: OFF");
 		ActualizarContrasteDinamicoHudAr(forzar: false);
 	}
 
@@ -981,6 +1018,7 @@ void fragment() {
 		AplicarEstiloDinamicoBoton(_btnMapear, mapOn, new Color(0.02f, 0.44f, 0.26f), new Color(0.48f, 1.00f, 0.76f), forzar);
 		AplicarEstiloDinamicoBoton(_btnSalirAr, true, new Color(0.72f, 0.06f, 0.12f), new Color(1.00f, 0.50f, 0.58f), forzar);
 		AplicarEstiloDinamicoBoton(_btnSueloAr, SueloArActivo, new Color(0.02f, 0.46f, 0.42f), new Color(0.32f, 1.00f, 0.90f), forzar);
+		AplicarEstiloDinamicoBoton(_btnBiciHd, ModoBiciHdActivo, new Color(0.78f, 0.08f, 0.04f), new Color(1.00f, 0.42f, 0.24f), forzar);
 
 		// Redibujar HUD táctil SOLO si cambió la zona claro/oscuro de alguna celda de luminancia
 		int hash = 0;
@@ -1556,6 +1594,7 @@ void fragment() {
 					_timerJpegAsync = 0.0f;
 					Vector2 locXZ = _jugador != null ? new Vector2(_jugador.GlobalPosition.X, _jugador.GlobalPosition.Z) : Vector2.Zero;
 					_cola.EncolarCaptura(jpgReady, _gpsLat, _gpsLon, _gpsAcc, _azimutNorteDeg, _pitchDeg, _rollDeg, locXZ, ModoVrBox);
+					if (ModoBiciHdActivo) ActualizarTextosBotones();
 				}
 				else if (_timerJpegAsync >= 4.0f)
 				{
@@ -1564,7 +1603,8 @@ void fragment() {
 				}
 			}
 			_acumCapturaCheck += dt;
-			if (_acumCapturaCheck >= 0.65f && _tieneFrameCamara && _cola != null && !_jpegAsyncPendiente)
+			float intervaloCheck = ModoBiciHdActivo ? 0.35f : 0.65f;
+			if (_acumCapturaCheck >= intervaloCheck && _tieneFrameCamara && _cola != null && !_jpegAsyncPendiente)
 			{
 				_acumCapturaCheck = 0.0f;
 				Vector2 locXZ = _jugador != null ? new Vector2(_jugador.GlobalPosition.X, _jugador.GlobalPosition.Z) : Vector2.Zero;
@@ -1572,7 +1612,14 @@ void fragment() {
 				{
 					_jpegAsyncPendiente = true;
 					_timerJpegAsync = 0.0f;
-					_bridgeAndroid.Call("requestJpegSnapshotAsync", 74);
+					if (ModoBiciHdActivo)
+					{
+						_bridgeAndroid.Call("requestHdJpegSnapshotAsync", 84);
+					}
+					else
+					{
+						_bridgeAndroid.Call("requestJpegSnapshotAsync", 74);
+					}
 				}
 			}
 		}
