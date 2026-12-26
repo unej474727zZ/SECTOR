@@ -26,6 +26,7 @@ public partial class Mundo : Node3D
 	public ParqueSantosMichelena ParqueSantos { get; private set; }
 	public EstadiosMaracay Estadios { get; private set; }
 	public MinasGrillManager MinasGrill { get; private set; }
+	public HitosCoromotoManager HitosCoromoto { get; private set; }
 	public SenalizacionMaracay Senalizacion { get; private set; }
 	public EstacionEspacialIss Iss { get; private set; }
 	public CieloAstronomicoMaracay CieloAstronomico { get; private set; }
@@ -172,6 +173,7 @@ public partial class Mundo : Node3D
 		SetSistemaAr(ParqueSantos, verCiudad);
 		SetSistemaAr(Estadios, verCiudad);
 		SetSistemaAr(MinasGrill, verCiudad);
+		SetSistemaAr(HitosCoromoto, verCiudad);
 		SetSistemaAr(Vehiculos, verCiudad);
 		SetSistemaAr(Senalizacion, verCiudad);
 		SetSistemaAr(CieloAstronomico, verCiudad);
@@ -781,6 +783,11 @@ public partial class Mundo : Node3D
 		MinasGrill = new MinasGrillManager();
 		AddChild(MinasGrill);
 		MinasGrill.Inicializar(this, jugador, _esMovil);
+
+		// 8B5. Hitos fotorrealistas de La Coromoto (Iglesia, Panadería La Nueva Mansión del Trigo IV, Fetraragua, Casa SE VENDE y cuadra Calle Aragua)
+		HitosCoromoto = new HitosCoromotoManager();
+		AddChild(HitosCoromoto);
+		HitosCoromoto.Inicializar(this, _esMovil);
 		MarcarFase("parque+minas");
 
 		// 8C. Sistema Táctico (Pulso de Sonar con Rayos X + POIs reales de barrio) y Modo General Satélite

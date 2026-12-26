@@ -1,6 +1,6 @@
 {
-  "bin_version": 166,
-  "bin_version_name": "1.165",
+  "bin_version": 167,
+  "bin_version_name": "1.166",
   "pck_version": 165,
-  "changelog": "AR HD nitido (camara 16:9 640x360 sin estiramiento + framebuffer AR 0.72x), camara AR hibrida tactil+giroscopio para jugar sentado, pools cero-GC para VFX/trazadoras, cero explosiones de edificios invisibles en AR, cola VPS en RAM sin trabones eMMC y spawn escalonado"
+  "changelog": "Hitos fotorrealistas reales de La Coromoto: Iglesia Ntra. Sra. de Coromoto (fachada real, cruz, rampa y cerco), Panaderia La Nueva Mansion del Trigo IV (marquesina roja/dorada en esquina, piedra laja PBR, banner Pan de Jamon, tachas y Rigo Licoreria), cuadra real Calle Aragua + frente Casa #70, FETRARAGUA (edificio azul/crema, Salon de Eventos, cerco y valla real), muro blanco SE VENDE TERRENO y casa rosada esquina Iglesia"
 }
