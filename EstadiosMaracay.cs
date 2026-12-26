@@ -42,17 +42,74 @@ public partial class EstadiosMaracay : Node3D
 	private float _visEstructura;
 	private float _visDetalle;
 
+	private sealed class ModuloEstadioDestructible
+	{
+		public int Indice;
+		public string Nombre;
+		public Vector3 Centro;
+		public float RadioAprox;
+		public float Vida;
+		public float VidaMax;
+		public bool Destruido;
+		public bool EsTorreLuz;
+		public int IndiceMmTorre = -1;
+		public float AlturaTorre;
+		public Vector3 PosBaseTorre;
+		public Color ColorEscombroA;
+		public Color ColorEscombroB;
+		public Vector3 TamEscombroBase = new Vector3(2.8f, 1.4f, 1.8f);
+		public bool DejarMontonEscombro = true;
+		public bool EsDanadoVisual;
+		public StaticBody3D Body;
+		public MeshInstance3D MeshInst;
+	}
+
+	private readonly List<ModuloEstadioDestructible> _modulosDest = new();
+	private StandardMaterial3D _matEstadioBase;
+	private StandardMaterial3D _matEstadioDanado;
+	private StandardMaterial3D _matEscombroConcreto;
+	private MultiMesh _mmTorresMastil;
+	private MultiMesh _mmTorresMarco;
+	private MultiMesh _mmTorresReflectores;
+	private int _totalModulosIntactos = 0;
+
+	public int TotalModulosDestructibles => _modulosDest.Count;
+	public int ModulosIntactos => _totalModulosIntactos;
+
 	public void Inicializar(Mundo mundo, Jugador jugador, bool esMovil)
 	{
 		_mundo = mundo;
 		_jugador = jugador;
 		_esMovil = esMovil;
 		Name = "ComplejoEstadios_Maracay";
+		_modulosDest.Clear();
+		_totalModulosIntactos = 0;
 
 		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
 		_visCampo = _esMovil ? 280.0f : (esIntegrada ? 360.0f : 720.0f);
 		_visEstructura = _esMovil ? 360.0f : (esIntegrada ? 480.0f : 920.0f);
 		_visDetalle = _esMovil ? 190.0f : (esIntegrada ? 260.0f : 520.0f);
+
+		_matEstadioBase = new StandardMaterial3D
+		{
+			VertexColorUseAsAlbedo = true,
+			Roughness = 0.90f,
+			Metallic = 0.0f,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled
+		};
+		_matEstadioDanado = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.62f, 0.56f, 0.52f),
+			VertexColorUseAsAlbedo = true,
+			Roughness = 0.96f,
+			Metallic = 0.0f,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled
+		};
+		_matEscombroConcreto = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.70f, 0.68f, 0.64f),
+			Roughness = 0.92f
+		};
 
 		_nodoBase = new Node3D { Name = "EstadiosEstructura" };
 		AddChild(_nodoBase);
@@ -85,7 +142,7 @@ public partial class EstadiosMaracay : Node3D
 
 		TelemetriaLive.Info("ESTADIOS",
 			$"Estadio José Pérez Colmenares + Estadio Olímpico Hermanos Ghersi Páez listos | " +
-			$"{torresLuz.Count} torres de iluminación | {columnasTecho.Count} pilares estructurales.");
+			$"{_modulosDest.Count} módulos DESTRUCTIBLES | {torresLuz.Count} torres de iluminación | {columnasTecho.Count} pilares estructurales.");
 	}
 
 	public override void _Process(double delta)
@@ -267,7 +324,7 @@ public partial class EstadiosMaracay : Node3D
 		AgregarQuadRotadoPlano(stCampo, base2, 0.62f, 0.62f, yawColm + Mathf.Pi * 0.25f, 0.24f, colBlanco);
 		AgregarQuadRotadoPlano(stCampo, base3, 0.62f, 0.62f, yawColm + Mathf.Pi * 0.25f, 0.24f, colBlanco);
 
-		// 1C. Pared del Outfield (3.2m de alto verde profundo + barra amarilla de jonrón)
+		// 1C. Pared del Outfield (3.2m de alto verde profundo + barra amarilla de jonrón — cada segmento destructible!)
 		for (int i = 0; i < segsCampo; i++)
 		{
 			float a0 = Mathf.Lerp(-Mathf.Pi * 0.255f, Mathf.Pi * 0.255f, (float)i / segsCampo);
@@ -280,15 +337,26 @@ public partial class EstadiosMaracay : Node3D
 			Vector2 p1 = ColmenaresHomeXZ + d1 * r1;
 			// Dejar 2 portones de acceso vehicular/peatonal en el muro exterior (LF y RF)
 			if (i == 2 || i == segsCampo - 3) continue;
-			AgregarMuroSegmento(stEst, carasCol, p0, p1, grosor: 0.70f, altura: 3.15f, colParedVerde);
-			AgregarMuroSegmentoElevado(stEst, null, p0, p1, grosor: 0.78f, yRelBot: 3.15f, yRelTop: 3.42f, colAmarilloHr);
+			var stSeg = new SurfaceTool();
+			stSeg.Begin(Mesh.PrimitiveType.Triangles);
+			var colSeg = new List<Vector3>(36);
+			AgregarMuroSegmento(stSeg, colSeg, p0, p1, grosor: 0.70f, altura: 3.15f, colParedVerde);
+			AgregarMuroSegmentoElevado(stSeg, null, p0, p1, grosor: 0.78f, yRelBot: 3.15f, yRelTop: 3.42f, colAmarilloHr);
+			RegistrarModuloDestructible($"Estadio Colmenares · Pared Outfield #{i + 1}", stSeg, colSeg, _visEstructura, 160.0f, colParedVerde, colAmarilloHr, new Vector3(1.8f, 0.9f, 0.8f));
 		}
 
-		// 2 Postes de Foul amarillos (16m de alto en esquinas LF y RF)
+		// 2 Postes de Foul amarillos (16m de alto en esquinas LF y RF — destructibles!)
 		Vector2 posFoulLF = ColmenaresHomeXZ + dirLF * 95.8f;
 		Vector2 posFoulRF = ColmenaresHomeXZ + dirRF * 95.8f;
-		AgregarCajaEstructural(stEst, carasCol, posFoulLF, 0.36f, 16.5f, 0.36f, yawColm, 0.0f, colAmarilloHr);
-		AgregarCajaEstructural(stEst, carasCol, posFoulRF, 0.36f, 16.5f, 0.36f, yawColm, 0.0f, colAmarilloHr);
+		{
+			var stLF = new SurfaceTool(); stLF.Begin(Mesh.PrimitiveType.Triangles); var colLF = new List<Vector3>(36);
+			AgregarCajaEstructural(stLF, colLF, posFoulLF, 0.36f, 16.5f, 0.36f, yawColm, 0.0f, colAmarilloHr);
+			RegistrarModuloDestructible("Estadio Colmenares · Poste Foul LF", stLF, colLF, _visEstructura, 120.0f, colAmarilloHr, colAcero, new Vector3(0.4f, 4.0f, 0.4f), dejarEscombro: false);
+
+			var stRF = new SurfaceTool(); stRF.Begin(Mesh.PrimitiveType.Triangles); var colRF = new List<Vector3>(36);
+			AgregarCajaEstructural(stRF, colRF, posFoulRF, 0.36f, 16.5f, 0.36f, yawColm, 0.0f, colAmarilloHr);
+			RegistrarModuloDestructible("Estadio Colmenares · Poste Foul RF", stRF, colRF, _visEstructura, 120.0f, colAmarilloHr, colAcero, new Vector3(0.4f, 4.0f, 0.4f), dejarEscombro: false);
+		}
 
 		// 1D. Gradas Escalonadas en Herradura (caminables con colisión real!) + Techo Curvo en Voladizo
 		// Envuelve desde la línea de 3B (LF) -> detrás de Home Plate -> línea de 1B (RF)
@@ -336,6 +404,10 @@ public partial class EstadiosMaracay : Node3D
 
 		for (int i = 0; i < segsGrada; i++)
 		{
+			var stBay = new SurfaceTool();
+			stBay.Begin(Mesh.PrimitiveType.Triangles);
+			var colBay = new List<Vector3>(320);
+
 			Vector2 aIn = curvaInner[i];
 			Vector2 bIn = curvaInner[i + 1];
 			Vector2 dA = curvaOutDir[i];
@@ -348,7 +420,7 @@ public partial class EstadiosMaracay : Node3D
 			bool esVomitorio = (i == 4 || i == 9 || i == 14 || i == 19);
 			if (!esVomitorio)
 			{
-				EmitQuadCol(stEst, carasCol,
+				EmitQuadCol(stBay, colBay,
 					new Vector3(aIn.X, yA - 0.5f, aIn.Y),
 					new Vector3(bIn.X, yB - 0.5f, bIn.Y),
 					new Vector3(bIn.X, yB + alturaMuroFrontal, bIn.Y),
@@ -373,7 +445,7 @@ public partial class EstadiosMaracay : Node3D
 
 				Color colTread = (e % 3 == 0) ? colAsientoAzul : ((e == numEscalones - 1) ? colConcreto : ((e % 3 == 1) ? colAsientoOro : colConcreto));
 				// Huella horizontal (donde caminas / te sientas)
-				EmitQuadCol(stEst, carasCol,
+				EmitQuadCol(stBay, colBay,
 					new Vector3(p00.X, yStepA, p00.Y),
 					new Vector3(p10.X, yStepB, p10.Y),
 					new Vector3(p11.X, yStepB, p11.Y),
@@ -383,7 +455,7 @@ public partial class EstadiosMaracay : Node3D
 				// Contrahuella vertical al siguiente escalón
 				if (e < numEscalones - 1)
 				{
-					EmitQuadCol(stEst, carasCol,
+					EmitQuadCol(stBay, colBay,
 						new Vector3(p01.X, yStepA, p01.Y),
 						new Vector3(p11.X, yStepB, p11.Y),
 						new Vector3(p11.X, yNextB, p11.Y),
@@ -400,7 +472,7 @@ public partial class EstadiosMaracay : Node3D
 			bool portalAbierto = (i == 3 || i == 8 || i == 11 || i == 12 || i == 15 || i == 20);
 			float yBotFach = portalAbierto ? 4.4f : -0.8f;
 
-			EmitQuadCol(stEst, carasCol,
+			EmitQuadCol(stBay, colBay,
 				new Vector3(oB.X, yB + yBotFach, oB.Y),
 				new Vector3(oA.X, yA + yBotFach, oA.Y),
 				new Vector3(oA.X, yA + hBack, oA.Y),
@@ -408,7 +480,7 @@ public partial class EstadiosMaracay : Node3D
 				colFachada);
 
 			// Franja azul Tigres de Aragua en la fachada exterior superior
-			EmitQuad(stEst,
+			EmitQuad(stBay,
 				new Vector3(oB.X + dB.X * 0.14f, yB + hBack - 2.1f, oB.Y + dB.Y * 0.14f),
 				new Vector3(oA.X + dA.X * 0.14f, yA + hBack - 2.1f, oA.Y + dA.Y * 0.14f),
 				new Vector3(oA.X + dA.X * 0.14f, yA + hBack - 0.55f, oA.Y + dA.Y * 0.14f),
@@ -426,21 +498,21 @@ public partial class EstadiosMaracay : Node3D
 				Vector2 rOutB = bIn + dB * (rOuter + 1.6f);
 
 				// Losa superior del techo (se puede aterrizar en helicóptero / paracaídas / dron o subir!)
-				EmitQuadCol(stEst, carasCol,
+				EmitQuadCol(stBay, colBay,
 					new Vector3(rInA.X, yA + hRoofIn, rInA.Y),
 					new Vector3(rInB.X, yB + hRoofIn, rInB.Y),
 					new Vector3(rOutB.X, yB + hRoofOut, rOutB.Y),
 					new Vector3(rOutA.X, yA + hRoofOut, rOutA.Y),
 					colTechoBlanco);
 				// Cara inferior visible desde las gradas
-				EmitQuad(stEst,
+				EmitQuad(stBay,
 					new Vector3(rOutA.X, yA + hRoofOut - 0.35f, rOutA.Y),
 					new Vector3(rOutB.X, yB + hRoofOut - 0.35f, rOutB.Y),
 					new Vector3(rInB.X, yB + hRoofIn - 0.35f, rInB.Y),
 					new Vector3(rInA.X, yA + hRoofIn - 0.35f, rInA.Y),
 					colAcero);
 				// Cenefa frontal del techo
-				EmitQuad(stEst,
+				EmitQuad(stBay,
 					new Vector3(rInA.X, yA + hRoofIn - 0.85f, rInA.Y),
 					new Vector3(rInB.X, yB + hRoofIn - 0.85f, rInB.Y),
 					new Vector3(rInB.X, yB + hRoofIn, rInB.Y),
@@ -450,16 +522,25 @@ public partial class EstadiosMaracay : Node3D
 				if (i % 2 == 0)
 				{
 					Vector2 colPos = aIn + dA * (rOuter - 1.2f);
-					columnasTecho.Add((new Vector3(colPos.X, yA + hBack - 1.2f, colPos.Y), (hRoofOut - hBack) + 1.6f, 0.34f));
+					AgregarCajaEstructural(stBay, null, colPos, 0.62f, (hRoofOut - hBack) + 1.6f, 0.62f, yawColm, hBack - 1.2f, colAcero);
 				}
 			}
+
+			RegistrarModuloDestructible($"Estadio José Pérez Colmenares · Grada #{i + 1}", stBay, colBay, _visEstructura, 420.0f, colFachada, colAsientoAzul, new Vector3(2.8f, 1.5f, 1.9f));
 		}
 
-		// 1E. Dugouts (Home 1B y Visitante 3B) + Backstop detrás de Home Plate
+		// 1E. Dugouts (Home 1B y Visitante 3B) — destructibles!
 		Vector2 dugout1B = ColmenaresHomeXZ + dirRF * 24.0f + (ColmenaresRight - ColmenaresFwd).Normalized() * 11.5f;
 		Vector2 dugout3B = ColmenaresHomeXZ + dirLF * 24.0f + (-ColmenaresRight - ColmenaresFwd).Normalized() * 11.5f;
-		AgregarCajaEstructural(stEst, carasCol, dugout1B, 14.0f, 2.3f, 3.4f, yawColm - Mathf.Pi * 0.25f, 0.0f, colConcretoOsc);
-		AgregarCajaEstructural(stEst, carasCol, dugout3B, 14.0f, 2.3f, 3.4f, yawColm + Mathf.Pi * 0.25f, 0.0f, colConcretoOsc);
+		{
+			var stD1 = new SurfaceTool(); stD1.Begin(Mesh.PrimitiveType.Triangles); var colD1 = new List<Vector3>(36);
+			AgregarCajaEstructural(stD1, colD1, dugout1B, 14.0f, 2.3f, 3.4f, yawColm - Mathf.Pi * 0.25f, 0.0f, colConcretoOsc);
+			RegistrarModuloDestructible("Estadio Colmenares · Dugout 1B", stD1, colD1, _visEstructura, 220.0f, colConcretoOsc, colAsientoAzul, new Vector3(2.0f, 1.0f, 1.2f));
+
+			var stD3 = new SurfaceTool(); stD3.Begin(Mesh.PrimitiveType.Triangles); var colD3 = new List<Vector3>(36);
+			AgregarCajaEstructural(stD3, colD3, dugout3B, 14.0f, 2.3f, 3.4f, yawColm + Mathf.Pi * 0.25f, 0.0f, colConcretoOsc);
+			RegistrarModuloDestructible("Estadio Colmenares · Dugout 3B", stD3, colD3, _visEstructura, 220.0f, colConcretoOsc, colAsientoOro, new Vector3(2.0f, 1.0f, 1.2f));
+		}
 
 		// 1F. Gran Pizarra Electrónica en Center-Right Field ("ESTADIO JOSÉ PÉREZ COLMENARES · TIGRES DE ARAGUA")
 		Vector2 pizarraXZ = PuntoColmenares(119.5f, 22.0f);
@@ -512,6 +593,7 @@ public partial class EstadiosMaracay : Node3D
 			Position = new Vector3(0.0f, 11.4f, 0.92f),
 			VisibilityRangeEnd = _visEstructura
 		});
+		RegistrarModuloStaticBodyExistente("Estadio Colmenares · Pizarra Electrónica", pizNode, new Vector3(pizarraXZ.X, yPiz + 9.0f, pizarraXZ.Y), 11.5f, 280.0f, new Color(0.18f, 0.22f, 0.28f), new Color(0.18f, 0.56f, 0.98f), new Vector3(2.8f, 1.8f, 0.8f));
 
 		// Letrero exterior en fachada sur / Av. Campo Elías
 		Vector2 fachadaSurXZ = PuntoColmenares(-38.0f, 6.0f);
@@ -542,9 +624,9 @@ public partial class EstadiosMaracay : Node3D
 			torresLuz.Add((pt, (centroJuego - pt).Normalized(), 35.0f));
 		}
 
-		// Compilar malla de campo (normales estrictamente hacia arriba para iluminación uniforme) y estructura 3D
+		// Compilar malla de campo (normales estrictamente hacia arriba para iluminación uniforme)
 		FinalizarMallaEstadio("EstadioColmenares_Campo", stCampo, null, _visCampo, dobleCara: true, generarNormales: false);
-		FinalizarMallaEstadio("EstadioColmenares_Estructura", stEst, carasCol, _visEstructura, dobleCara: true, generarNormales: true);
+		if (carasCol.Count >= 3) FinalizarMallaEstadio("EstadioColmenares_Estructura", stEst, carasCol, _visEstructura, dobleCara: true, generarNormales: true);
 	}
 
 	// =========================================================================
@@ -710,9 +792,10 @@ public partial class EstadiosMaracay : Node3D
 			ConstruirArcoFutbol3D(stEst, carasCol, s, halfL, colBlanco);
 		}
 
-		// 2C. Tribuna Principal Oeste (exacta Overture: uW en [-49..-71], uL en [-64..+46], techada + palco de prensa!)
+		// 2C. Tribuna Principal Oeste (exacta Overture: uW en [-49..-71], uL en [-64..+46], techada + palco de prensa — destructible por módulos!)
 		ConstruirTribunaRectaGhersi(
-			stEst, carasCol, columnasTecho,
+			"Estadio Olímpico Ghersi Páez · Tribuna Oeste",
+			columnasTecho,
 			uWFront: -49.0f, dirOutW: -1.0f,
 			uLStart: -64.0f, uLEnd: 48.0f,
 			numEscalones: 12, anchoEscalon: 1.85f, altoEscalon: 0.88f,
@@ -721,10 +804,14 @@ public partial class EstadiosMaracay : Node3D
 			colConcreto: colConcreto, colConcretoOsc: colConcretoOsc,
 			colFachada: colFachada, colTecho: colTecho, colAcero: colAcero);
 
-		// Palco de Prensa / Cabina VIP encima de la Tribuna Principal Oeste + Letrero Oficial
+		// Palco de Prensa / Cabina VIP encima de la Tribuna Principal Oeste + Letrero Oficial (destructible!)
 		Vector2 palcoXZ = PuntoGhersi(-67.5f, -8.0f);
 		float yPalco = _mundo.ObtenerAlturaSuelo(palcoXZ.X, palcoXZ.Y);
-		AgregarCajaEstructural(stEst, carasCol, palcoXZ, 4.6f, 3.2f, 26.0f, yawGhersi, 12.2f, new Color(0.20f, 0.26f, 0.36f));
+		{
+			var stPalco = new SurfaceTool(); stPalco.Begin(Mesh.PrimitiveType.Triangles); var colPalco = new List<Vector3>(36);
+			AgregarCajaEstructural(stPalco, colPalco, palcoXZ, 4.6f, 3.2f, 26.0f, yawGhersi, 12.2f, new Color(0.20f, 0.26f, 0.36f));
+			RegistrarModuloDestructible("Estadio Olímpico Ghersi Páez · Palco de Prensa", stPalco, colPalco, _visEstructura, 240.0f, new Color(0.20f, 0.26f, 0.36f), colAsientoAmarillo, new Vector3(2.2f, 1.2f, 2.0f), dejarEscombro: false);
+		}
 		_nodoBase.AddChild(new Label3D
 		{
 			Text = "ESTADIO OLÍMPICO HERMANOS GHERSI PÁEZ\nARAGUA F.C. · MARACAY",
@@ -736,9 +823,10 @@ public partial class EstadiosMaracay : Node3D
 			VisibilityRangeEnd = _visEstructura
 		});
 
-		// 2D. Tribuna Popular Este (exacta Overture: uW en [+49.5..+70.5], uL en [-46..+60], abierta al sol)
+		// 2D. Tribuna Popular Este (exacta Overture: uW en [+49.5..+70.5], uL en [-46..+60], abierta al sol — destructible por módulos!)
 		ConstruirTribunaRectaGhersi(
-			stEst, carasCol, columnasTecho,
+			"Estadio Olímpico Ghersi Páez · Tribuna Este",
+			columnasTecho,
 			uWFront: 49.5f, dirOutW: 1.0f,
 			uLStart: -46.0f, uLEnd: 60.0f,
 			numEscalones: 11, anchoEscalon: 1.90f, altoEscalon: 0.86f,
@@ -747,16 +835,29 @@ public partial class EstadiosMaracay : Node3D
 			colConcreto: colConcreto, colConcretoOsc: colConcretoOsc,
 			colFachada: colFachada, colTecho: colTecho, colAcero: colAcero);
 
-		// 2E. Bancas Técnicas (Local y Visitante) en la banda Oeste
-		AgregarCajaEstructural(stEst, carasCol, PuntoGhersi(-36.2f, -12.0f), 1.8f, 2.1f, 8.5f, yawGhersi, 0.0f, new Color(0.16f, 0.24f, 0.38f));
-		AgregarCajaEstructural(stEst, carasCol, PuntoGhersi(-36.2f, 12.0f), 1.8f, 2.1f, 8.5f, yawGhersi, 0.0f, new Color(0.16f, 0.24f, 0.38f));
+		// 2E. Bancas Técnicas (Local y Visitante) en la banda Oeste — destructibles!
+		{
+			var stB1 = new SurfaceTool(); stB1.Begin(Mesh.PrimitiveType.Triangles); var colB1 = new List<Vector3>(36);
+			AgregarCajaEstructural(stB1, colB1, PuntoGhersi(-36.2f, -12.0f), 1.8f, 2.1f, 8.5f, yawGhersi, 0.0f, new Color(0.16f, 0.24f, 0.38f));
+			RegistrarModuloDestructible("Estadio Ghersi · Banca Local", stB1, colB1, _visEstructura, 140.0f, new Color(0.16f, 0.24f, 0.38f), colConcreto, new Vector3(1.2f, 0.9f, 1.4f));
 
-		// 2F. Muro perimetral bajo en cabeceras Norte y Sur (con portones amplios abiertos de 16m para transitar libremente!)
+			var stB2 = new SurfaceTool(); stB2.Begin(Mesh.PrimitiveType.Triangles); var colB2 = new List<Vector3>(36);
+			AgregarCajaEstructural(stB2, colB2, PuntoGhersi(-36.2f, 12.0f), 1.8f, 2.1f, 8.5f, yawGhersi, 0.0f, new Color(0.16f, 0.24f, 0.38f));
+			RegistrarModuloDestructible("Estadio Ghersi · Banca Visitante", stB2, colB2, _visEstructura, 140.0f, new Color(0.16f, 0.24f, 0.38f), colConcreto, new Vector3(1.2f, 0.9f, 1.4f));
+		}
+
+		// 2F. Muro perimetral bajo en cabeceras Norte y Sur (destructibles por tramos!)
 		for (int endSign = -1; endSign <= 1; endSign += 2)
 		{
 			float uLMuro = endSign * 92.5f;
-			AgregarMuroSegmento(stEst, carasCol, PuntoGhersi(-46.0f, uLMuro), PuntoGhersi(-12.0f, uLMuro), 0.60f, 2.6f, colFachada);
-			AgregarMuroSegmento(stEst, carasCol, PuntoGhersi(12.0f, uLMuro), PuntoGhersi(46.0f, uLMuro), 0.60f, 2.6f, colFachada);
+			string cab = endSign < 0 ? "Norte" : "Sur";
+			var stM1 = new SurfaceTool(); stM1.Begin(Mesh.PrimitiveType.Triangles); var colM1 = new List<Vector3>(36);
+			AgregarMuroSegmento(stM1, colM1, PuntoGhersi(-46.0f, uLMuro), PuntoGhersi(-12.0f, uLMuro), 0.60f, 2.6f, colFachada);
+			RegistrarModuloDestructible($"Estadio Ghersi · Muro Cabecera {cab} O", stM1, colM1, _visEstructura, 160.0f, colFachada, colConcretoOsc, new Vector3(2.0f, 1.0f, 0.8f));
+
+			var stM2 = new SurfaceTool(); stM2.Begin(Mesh.PrimitiveType.Triangles); var colM2 = new List<Vector3>(36);
+			AgregarMuroSegmento(stM2, colM2, PuntoGhersi(12.0f, uLMuro), PuntoGhersi(46.0f, uLMuro), 0.60f, 2.6f, colFachada);
+			RegistrarModuloDestructible($"Estadio Ghersi · Muro Cabecera {cab} E", stM2, colM2, _visEstructura, 160.0f, colFachada, colConcretoOsc, new Vector3(2.0f, 1.0f, 0.8f));
 		}
 
 		// 2G. 4 Torres de Iluminación Olímpicas (36m de alto en las 4 esquinas del óvalo)
@@ -810,8 +911,7 @@ public partial class EstadiosMaracay : Node3D
 	}
 
 	private void ConstruirTribunaRectaGhersi(
-		SurfaceTool st,
-		List<Vector3> carasCol,
+		string nombreBase,
 		List<(Vector3 basePos, float altura, float radio)> columnasTecho,
 		float uWFront,
 		float dirOutW,
@@ -833,9 +933,14 @@ public partial class EstadiosMaracay : Node3D
 		const float hFront = 1.45f;
 		float depthTotal = numEscalones * anchoEscalon;
 		float hBack = hFront + numEscalones * altoEscalon + 1.3f;
+		float yawG = Mathf.Atan2(GhersiAxisL.X, GhersiAxisL.Y);
 
 		for (int i = 0; i < tramos; i++)
 		{
+			var st = new SurfaceTool();
+			st.Begin(Mesh.PrimitiveType.Triangles);
+			var carasCol = new List<Vector3>(260);
+
 			float l0 = Mathf.Lerp(uLStart, uLEnd, (float)i / tramos);
 			float l1 = Mathf.Lerp(uLStart, uLEnd, (float)(i + 1) / tramos);
 
@@ -937,27 +1042,30 @@ public partial class EstadiosMaracay : Node3D
 				if (i % 2 == 0)
 				{
 					Vector2 colPos = PuntoGhersi(wBack - dirOutW * 1.0f, l0);
-					columnasTecho.Add((new Vector3(colPos.X, yA + hBack - 1.2f, colPos.Y), (hRoofOut - hBack) + 1.6f, 0.34f));
+					AgregarCajaEstructural(st, null, colPos, 0.62f, (hRoofOut - hBack) + 1.6f, 0.62f, yawG, hBack - 1.2f, colAcero);
 				}
 			}
-		}
 
-		// Tapas laterales (Norte y Sur) para cerrar las gradas con estética limpia
-		foreach (float lCap in new[] { uLStart, uLEnd })
-		{
-			Vector2 cIn = PuntoGhersi(uWFront, lCap);
-			Vector2 cOut = PuntoGhersi(uWFront + dirOutW * depthTotal, lCap);
-			float yC = _mundo.ObtenerAlturaSuelo(cIn.X, cIn.Y);
-			EmitTriCol(st, carasCol,
-				new Vector3(cIn.X, yC - 0.5f, cIn.Y),
-				new Vector3(cOut.X, yC - 0.5f, cOut.Y),
-				new Vector3(cOut.X, yC + hBack, cOut.Y),
-				colFachada);
-			EmitTriCol(st, carasCol,
-				new Vector3(cIn.X, yC - 0.5f, cIn.Y),
-				new Vector3(cOut.X, yC + hBack, cOut.Y),
-				new Vector3(cIn.X, yC + hFront, cIn.Y),
-				colFachada);
+			// Tapas laterales (Norte y Sur) unidas a los módulos extremos
+			if (i == 0 || i == tramos - 1)
+			{
+				float lCap = i == 0 ? uLStart : uLEnd;
+				Vector2 cIn = PuntoGhersi(uWFront, lCap);
+				Vector2 cOut = PuntoGhersi(uWFront + dirOutW * depthTotal, lCap);
+				float yC = _mundo.ObtenerAlturaSuelo(cIn.X, cIn.Y);
+				EmitTriCol(st, carasCol,
+					new Vector3(cIn.X, yC - 0.5f, cIn.Y),
+					new Vector3(cOut.X, yC - 0.5f, cOut.Y),
+					new Vector3(cOut.X, yC + hBack, cOut.Y),
+					colFachada);
+				EmitTriCol(st, carasCol,
+					new Vector3(cIn.X, yC - 0.5f, cIn.Y),
+					new Vector3(cOut.X, yC + hBack, cOut.Y),
+					new Vector3(cIn.X, yC + hFront, cIn.Y),
+					colFachada);
+			}
+
+			RegistrarModuloDestructible($"{nombreBase} #{i + 1}", st, carasCol, _visEstructura, 440.0f, colFachada, colAsientoA, new Vector3(2.9f, 1.5f, 2.0f));
 		}
 	}
 
@@ -985,9 +1093,6 @@ public partial class EstadiosMaracay : Node3D
 		var tfMarcos = new List<Transform3D>(torresLuz.Count);
 		var tfPaneles = new List<Transform3D>(torresLuz.Count);
 
-		var colTorresNode = new StaticBody3D { Name = "TorresLuzEstadios_Col" };
-		_nodoBase.AddChild(colTorresNode);
-
 		for (int i = 0; i < torresLuz.Count; i++)
 		{
 			var (pt, lookDir, alt) = torresLuz[i];
@@ -1005,22 +1110,50 @@ public partial class EstadiosMaracay : Node3D
 			tfMarcos.Add(new Transform3D(bHead, posHead));
 			tfPaneles.Add(new Transform3D(bHead, posHead + bHead.Z * 0.34f));
 
-			colTorresNode.AddChild(new CollisionShape3D
+			// Cada torre de luz tiene su propio StaticBody3D destructible!
+			string nomTorre = i < 6 ? $"Estadio Colmenares · Torre Luz #{i + 1}" : $"Estadio Ghersi · Torre Luz #{i - 5}";
+			var torreBody = new StaticBody3D
 			{
-				Shape = new CylinderShape3D { Radius = 0.85f, Height = alt },
+				Name = $"TorreLuzEstadio_{i}",
 				Position = new Vector3(pt.X, y + alt * 0.5f, pt.Y)
+			};
+			torreBody.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 0.95f, Height = alt } });
+			_nodoBase.AddChild(torreBody);
+
+			int idxMod = _modulosDest.Count;
+			torreBody.SetMeta("is_estadio_destructible", true);
+			torreBody.SetMeta("estadio_mod_idx", idxMod);
+			torreBody.SetMeta("estadio_nombre", nomTorre);
+			_modulosDest.Add(new ModuloEstadioDestructible
+			{
+				Indice = idxMod,
+				Nombre = nomTorre,
+				Centro = new Vector3(pt.X, y + 6.0f, pt.Y),
+				RadioAprox = 2.8f,
+				Vida = 200.0f,
+				VidaMax = 200.0f,
+				EsTorreLuz = true,
+				IndiceMmTorre = i,
+				AlturaTorre = alt,
+				PosBaseTorre = new Vector3(pt.X, y, pt.Y),
+				ColorEscombroA = new Color(0.54f, 0.57f, 0.62f),
+				ColorEscombroB = new Color(1.0f, 0.94f, 0.72f),
+				TamEscombroBase = new Vector3(0.9f, 5.5f, 0.9f),
+				DejarMontonEscombro = false,
+				Body = torreBody
 			});
+			_totalModulosIntactos++;
 		}
 
-		AgregarMultiMesh("Estadios_TorresMastil_MM",
+		_mmTorresMastil = AgregarMultiMesh("Estadios_TorresMastil_MM",
 			new CylinderMesh { TopRadius = 0.38f, BottomRadius = 0.92f, Height = 1.0f, RadialSegments = 8 },
 			matMastil, tfMastiles, _visEstructura);
 
-		AgregarMultiMesh("Estadios_TorresMarco_MM",
+		_mmTorresMarco = AgregarMultiMesh("Estadios_TorresMarco_MM",
 			new BoxMesh { Size = new Vector3(9.4f, 4.6f, 0.55f) },
 			matMarcoLuz, tfMarcos, _visEstructura);
 
-		AgregarMultiMesh("Estadios_TorresReflectores_MM",
+		_mmTorresReflectores = AgregarMultiMesh("Estadios_TorresReflectores_MM",
 			new BoxMesh { Size = new Vector3(8.6f, 3.8f, 0.24f) },
 			_matReflectores, tfPaneles, _visEstructura);
 
@@ -1037,6 +1170,236 @@ public partial class EstadiosMaracay : Node3D
 				new CylinderMesh { TopRadius = 0.5f, BottomRadius = 0.5f, Height = 1.0f, RadialSegments = 8 },
 				matMastil, tfCols, _visDetalle);
 		}
+	}
+
+	// =========================================================================
+	// SISTEMA DE DESTRUCCIÓN REAL DE AMBOS ESTADIOS (BALAS, C-4, RPG, TANQUE T-72)
+	// =========================================================================
+	public bool DanarModuloPorCollider(Node collider, float dano, Vector3 dirImpulso, GestorDestruccion gestor = null)
+	{
+		if (collider == null || !collider.HasMeta("estadio_mod_idx")) return false;
+		int idx = (int)collider.GetMeta("estadio_mod_idx");
+		return DanarModulo(idx, dano, dirImpulso, gestor);
+	}
+
+	public bool DanarModulo(int idx, float dano, Vector3 dirImpulso, GestorDestruccion gestor = null)
+	{
+		if (idx < 0 || idx >= _modulosDest.Count) return false;
+		var m = _modulosDest[idx];
+		if (m.Destruido) return false;
+
+		m.Vida -= dano;
+		var g = gestor ?? _mundo?.Gestor;
+		g?.CrearPuffVfx(
+			m.Centro,
+			Vector3.Up * 1.8f + (dirImpulso.LengthSquared() > 0.01f ? dirImpulso.Normalized() : Vector3.Up) * 2.2f,
+			0.45f, 1.85f, 0.45f, new Color(0.78f, 0.74f, 0.68f, 0.80f), false);
+
+		if (!m.EsDanadoVisual && m.Vida > 0.0f && m.Vida <= m.VidaMax * 0.68f && m.MeshInst != null && IsInstanceValid(m.MeshInst))
+		{
+			m.EsDanadoVisual = true;
+			m.MeshInst.MaterialOverride = _matEstadioDanado;
+		}
+
+		if (m.Vida <= 0.0f)
+		{
+			DestruirModulo(m, dirImpulso, g);
+			return true;
+		}
+		return false;
+	}
+
+	public int AplicarExplosion(Vector3 centro, float radio, float danoMax, float fuerzaImpulso, GestorDestruccion gestor = null)
+	{
+		if (_modulosDest.Count == 0) return 0;
+		int derribados = 0;
+
+		for (int i = 0; i < _modulosDest.Count; i++)
+		{
+			var m = _modulosDest[i];
+			if (m.Destruido) continue;
+			float rEfectivo = radio + m.RadioAprox;
+			float dSq = m.Centro.DistanceSquaredTo(centro);
+			if (dSq > rEfectivo * rEfectivo) continue;
+
+			float d = Mathf.Sqrt(dSq);
+			float dAdj = Mathf.Max(0.0f, d - m.RadioAprox * 0.72f);
+			if (dAdj > radio + 1.8f) continue;
+
+			float factor = Mathf.Clamp(1.0f - (dAdj / Mathf.Max(1.0f, radio + 1.8f)) * 0.68f, 0.25f, 1.0f);
+			Vector3 dir = m.Centro - centro;
+			dir.Y = 0.42f;
+			dir = dir.LengthSquared() > 0.01f ? dir.Normalized() : Vector3.Up;
+			if (DanarModulo(i, danoMax * factor, dir * Mathf.Clamp(fuerzaImpulso * 0.52f, 8.0f, 22.0f), gestor))
+			{
+				derribados++;
+			}
+		}
+		return derribados;
+	}
+
+	private void DestruirModulo(ModuloEstadioDestructible m, Vector3 impulso, GestorDestruccion gestor)
+	{
+		m.Destruido = true;
+		_totalModulosIntactos = Math.Max(0, _totalModulosIntactos - 1);
+
+		if (m.EsTorreLuz && m.IndiceMmTorre >= 0)
+		{
+			// Mantener Origin en su sitio al escalar a 0 para no deformar AABB del MultiMesh
+			if (_mmTorresMastil != null) _mmTorresMastil.SetInstanceTransform(m.IndiceMmTorre, new Transform3D(Basis.FromScale(Vector3.Zero), m.PosBaseTorre));
+			if (_mmTorresMarco != null) _mmTorresMarco.SetInstanceTransform(m.IndiceMmTorre, new Transform3D(Basis.FromScale(Vector3.Zero), m.PosBaseTorre));
+			if (_mmTorresReflectores != null) _mmTorresReflectores.SetInstanceTransform(m.IndiceMmTorre, new Transform3D(Basis.FromScale(Vector3.Zero), m.PosBaseTorre));
+		}
+
+		if (m.Body != null && IsInstanceValid(m.Body))
+		{
+			m.Body.QueueFree();
+			m.Body = null;
+			m.MeshInst = null;
+		}
+
+		gestor?.Audio?.ReproducirImpacto();
+		Vector3 dirBase = impulso.LengthSquared() > 0.2f ? impulso.Normalized() : Vector3.Up;
+
+		// Gran nube de polvo y fuego de demolición
+		for (int k = 0; k < 4; k++)
+		{
+			Vector3 jitter = new Vector3((float)GD.RandRange(-2.5, 2.5), (float)GD.RandRange(0.5, 4.0), (float)GD.RandRange(-2.5, 2.5));
+			gestor?.CrearPuffVfx(m.Centro + jitter, (dirBase * 3.5f) + Vector3.Up * (float)GD.RandRange(2.0, 5.5), 1.4f, 4.6f, 1.45f,
+				k == 0 ? new Color(1.0f, 0.72f, 0.24f, 0.88f) : new Color(0.68f, 0.64f, 0.58f, 0.82f), k == 0);
+		}
+
+		// Montón bajo de escombro no-bloqueante (permite que el T-72 entre directo al campo!)
+		if (m.DejarMontonEscombro)
+		{
+			float ySuelo = _mundo.ObtenerAlturaSuelo(m.Centro.X, m.Centro.Z);
+			var monton = new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = new Vector3(Mathf.Clamp(m.RadioAprox * 0.95f, 3.0f, 8.5f), 0.36f, Mathf.Clamp(m.RadioAprox * 0.70f, 2.2f, 6.0f)) },
+				MaterialOverride = _matEscombroConcreto,
+				Position = new Vector3(m.Centro.X, ySuelo + 0.14f, m.Centro.Z),
+				Rotation = new Vector3(0.0f, (float)GD.RandRange(-0.4, 0.4), 0.0f),
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				VisibilityRangeEnd = _visDetalle
+			};
+			_nodoBase.AddChild(monton);
+		}
+
+		// Escombros físicos voladores (RigidBody3D con gravedad y rotación real, auto-limpieza en 9.0s)
+		int numChunks = m.EsTorreLuz ? 4 : (_esMovil ? 4 : 6);
+		var matA = new StandardMaterial3D { AlbedoColor = m.ColorEscombroA, Roughness = 0.88f };
+		var matB = new StandardMaterial3D { AlbedoColor = m.ColorEscombroB, Roughness = 0.72f };
+		for (int c = 0; c < numChunks; c++)
+		{
+			float esc = (float)GD.RandRange(0.62, 1.18);
+			Vector3 sz = m.TamEscombroBase * esc;
+			var rb = new RigidBody3D
+			{
+				Mass = m.EsTorreLuz ? 120.0f : 95.0f,
+				Position = m.Centro + new Vector3((float)GD.RandRange(-2.6, 2.6), (float)GD.RandRange(-1.0, 3.2), (float)GD.RandRange(-2.6, 2.6)),
+				Rotation = new Vector3((float)GD.RandRange(-0.5, 0.5), (float)GD.RandRange(0, Mathf.Tau), (float)GD.RandRange(-0.5, 0.5)),
+				CollisionLayer = 0,
+				CollisionMask = 1
+			};
+			rb.AddChild(new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = sz },
+				MaterialOverride = (c % 2 == 0) ? matA : matB
+			});
+			rb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = sz * 0.9f } });
+			AddChild(rb);
+
+			Vector3 spread = new Vector3((float)GD.RandRange(-0.7, 0.7), (float)GD.RandRange(0.35, 0.95), (float)GD.RandRange(-0.7, 0.7));
+			rb.ApplyCentralImpulse((dirBase + spread).Normalized() * (float)GD.RandRange(7.5, 16.5) * rb.Mass * 0.55f);
+			rb.ApplyTorqueImpulse(new Vector3((float)GD.RandRange(-90, 90), (float)GD.RandRange(-90, 90), (float)GD.RandRange(-90, 90)));
+
+			GetTree().CreateTimer(9.0).Timeout += () =>
+			{
+				if (IsInstanceValid(rb)) rb.QueueFree();
+			};
+		}
+	}
+
+	private void RegistrarModuloDestructible(string nombre, SurfaceTool st, List<Vector3> carasCol, float visRange, float vidaMax, Color colA, Color colB, Vector3 tamEsc, bool dejarEscombro = true)
+	{
+		if (carasCol == null || carasCol.Count < 3) return;
+		st.GenerateNormals();
+		ArrayMesh mesh = st.Commit();
+
+		Vector3 sum = Vector3.Zero;
+		Vector3 minV = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+		Vector3 maxV = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+		for (int i = 0; i < carasCol.Count; i++)
+		{
+			Vector3 v = carasCol[i];
+			sum += v;
+			minV = minV.Min(v);
+			maxV = maxV.Max(v);
+		}
+		Vector3 centro = sum / carasCol.Count;
+		float radio = Mathf.Max(2.2f, (maxV - minV).Length() * 0.5f);
+
+		int idx = _modulosDest.Count;
+		var body = new StaticBody3D { Name = $"EstadioMod_{idx}" };
+		body.SetMeta("is_estadio_destructible", true);
+		body.SetMeta("estadio_mod_idx", idx);
+		body.SetMeta("estadio_nombre", nombre);
+		_nodoBase.AddChild(body);
+
+		var mi = new MeshInstance3D
+		{
+			Name = $"EstadioMod_{idx}_Mesh",
+			Mesh = mesh,
+			MaterialOverride = _matEstadioBase,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			VisibilityRangeEnd = visRange
+		};
+		body.AddChild(mi);
+
+		var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
+		shape.SetFaces(carasCol.ToArray());
+		body.AddChild(new CollisionShape3D { Name = $"EstadioMod_{idx}_Col", Shape = shape });
+
+		_modulosDest.Add(new ModuloEstadioDestructible
+		{
+			Indice = idx,
+			Nombre = nombre,
+			Centro = centro,
+			RadioAprox = radio,
+			Vida = vidaMax,
+			VidaMax = vidaMax,
+			ColorEscombroA = colA,
+			ColorEscombroB = colB,
+			TamEscombroBase = tamEsc,
+			DejarMontonEscombro = dejarEscombro,
+			Body = body,
+			MeshInst = mi
+		});
+		_totalModulosIntactos++;
+	}
+
+	private void RegistrarModuloStaticBodyExistente(string nombre, StaticBody3D body, Vector3 centro, float radio, float vidaMax, Color colA, Color colB, Vector3 tamEsc)
+	{
+		if (body == null) return;
+		int idx = _modulosDest.Count;
+		body.SetMeta("is_estadio_destructible", true);
+		body.SetMeta("estadio_mod_idx", idx);
+		body.SetMeta("estadio_nombre", nombre);
+		_modulosDest.Add(new ModuloEstadioDestructible
+		{
+			Indice = idx,
+			Nombre = nombre,
+			Centro = centro,
+			RadioAprox = radio,
+			Vida = vidaMax,
+			VidaMax = vidaMax,
+			ColorEscombroA = colA,
+			ColorEscombroB = colB,
+			TamEscombroBase = tamEsc,
+			DejarMontonEscombro = true,
+			Body = body
+		});
+		_totalModulosIntactos++;
 	}
 
 	// =========================================================================
@@ -1073,9 +1436,9 @@ public partial class EstadiosMaracay : Node3D
 		}
 	}
 
-	private void AgregarMultiMesh(string nombre, Mesh mesh, Material mat, List<Transform3D> transforms, float visRange)
+	private MultiMesh AgregarMultiMesh(string nombre, Mesh mesh, Material mat, List<Transform3D> transforms, float visRange)
 	{
-		if (transforms == null || transforms.Count == 0) return;
+		if (transforms == null || transforms.Count == 0) return null;
 		var mm = new MultiMesh
 		{
 			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -1094,6 +1457,7 @@ public partial class EstadiosMaracay : Node3D
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 			VisibilityRangeEnd = visRange
 		});
+		return mm;
 	}
 
 	private Vector3 P3(Vector2 xz, float yOff)

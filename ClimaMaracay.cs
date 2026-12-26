@@ -44,6 +44,7 @@ public partial class ClimaMaracay : Node3D
 	public bool ClimaExtremoActivo => Extremo != null && Extremo.EstaActivo;
 	public bool TornadoActivo => Extremo != null && Extremo.TornadoActivo;
 	public bool ApagonElectricoActivo => Extremo != null && Extremo.ApagonElectricoActivo;
+	public bool PausarSkyPorAr { get; set; } = false;
 	public string EtiquetaModoPreview => _modoPreview switch
 	{
 		1 => "DÍA SOLEADO",
@@ -124,6 +125,8 @@ public partial class ClimaMaracay : Node3D
 	private float _vientoRealKmh = 6.0f;
 	private bool _ultimoApagon = false;
 	private int _modoPreview = 0; // 0=Real24h (clima real puro de Maracay, sin sorpresas), 1=Día, 2=Atardecer, 3=Noche, 4=Lluvia Nocturna, 5=Tormenta Eléctrica, 6=Huracán+Inundación, 7=Tornado EF-4, 8=Apocalipsis
+	private bool _horaMisionActiva = false;
+	private float _horaMisionDecimal = 17.30f;
 	private bool _forzarSkyUpdate = true;
 	private bool _sombraPausadaNoche = false;
 	private bool _esMovil = false;
@@ -167,7 +170,15 @@ public partial class ClimaMaracay : Node3D
 		AddChild(Extremo);
 		Extremo.Inicializar(_mundo, this, _texNubes, _esMovil);
 
-		// Calcular inmediatamente hora real local (UTC-4 Venezuela) antes de que responda el VPS
+		// Si iniciamos en Modo Misión, arrancar de inmediato con la hora cinemática de la misión (17:30 Tarde)
+		// para evitar que se cuele el sonido nocturno (grillos) o lluvia del reloj real de Maracay en el arranque!
+		if (SistemaMisiones.EnModoMision)
+		{
+			_horaMisionActiva = true;
+			_horaMisionDecimal = 17.30f;
+		}
+
+		// Calcular inmediatamente hora activa (cinemática de misión o reloj real local UTC-4 Venezuela)
 		ActualizarHoraDesdeReloj();
 		AplicarAmbiente(0.016f);
 
@@ -364,7 +375,7 @@ public partial class ClimaMaracay : Node3D
 		_atardecer = dto.AtardecerDecimal > 16.0f ? dto.AtardecerDecimal : 18.10f;
 		TemperaturaC = dto.TemperaturaC;
 		_vientoRealKmh = dto.VientoKmh;
-		VientoKmh = dto.VientoKmh;
+		if (!_horaMisionActiva || _modoPreview != 0) VientoKmh = dto.VientoKmh;
 		_nubosidadReal = Mathf.Clamp(dto.NubosidadPct / 100.0f, 0.0f, 1.0f);
 		_weatherCodeReal = dto.WeatherCode;
 		_descReal = string.IsNullOrWhiteSpace(dto.Descripcion) ? "Maracay" : dto.Descripcion;
@@ -407,8 +418,31 @@ public partial class ClimaMaracay : Node3D
 			$"Lluvia={dto.LluviaMm:F1}mm (WMO {dto.WeatherCode}: {_descReal}) | LucesAuto={LucesAutomaticasActivas}");
 	}
 
+	public void EstablecerHoraMisionCinematica(float horaDecimal, bool activar)
+	{
+		_horaMisionActiva = activar;
+		if (activar) _horaMisionDecimal = Mathf.Clamp(horaDecimal, 0.0f, 23.99f);
+		_forzarSkyUpdate = true;
+		_acumShaderEnv = 0.25f;
+		// Si el jugador NO ha cambiado manualmente el clima/hora con [N], sincronizar audio y cielo al instante
+		if (_modoPreview == 0)
+		{
+			ActualizarHoraDesdeReloj();
+			AplicarAmbiente(0.016f);
+		}
+	}
+
 	private void ActualizarHoraDesdeReloj()
 	{
+		if (_horaMisionActiva && _modoPreview == 0)
+		{
+			HoraDecimal = _horaMisionDecimal;
+			Nubosidad = 0.34f;
+			IntensidadLluvia = 0.0f;
+			VientoKmh = 9.0f;
+			DescripcionClima = HoraDecimal >= 17.75f ? "Atardecer" : "Tarde";
+			return;
+		}
 		if (_modoPreview == 1) { HoraDecimal = 13.00f; Nubosidad = 0.22f; IntensidadLluvia = 0.0f; VientoKmh = 8.0f; DescripcionClima = "Día Soleado"; return; }
 		if (_modoPreview == 2) { HoraDecimal = 18.08f; Nubosidad = 0.45f; IntensidadLluvia = 0.0f; VientoKmh = 10.0f; DescripcionClima = "Atardecer"; return; }
 		if (_modoPreview == 3) { HoraDecimal = 21.50f; Nubosidad = 0.28f; IntensidadLluvia = 0.0f; VientoKmh = 6.0f; DescripcionClima = "Noche"; return; }
@@ -451,9 +485,11 @@ public partial class ClimaMaracay : Node3D
 
 	private void AplicarAmbiente(float dt)
 	{
-		// 1. Ángulo solar real basado en amanecer/atardecer de Maracay
-		float durDia = Mathf.Max(6.0f, _atardecer - _amanecer);
-		float progresoDia = (HoraDecimal - _amanecer) / durDia; // 0 = amanecer, 0.5 = cenit, 1.0 = atardecer
+		// 1. Ángulo solar real basado en amanecer/atardecer de Maracay (fijo y determinista durante cinemática de misión)
+		float amanecerEff = _horaMisionActiva ? 6.40f : _amanecer;
+		float atardecerEff = _horaMisionActiva ? 18.10f : _atardecer;
+		float durDia = Mathf.Max(6.0f, atardecerEff - amanecerEff);
+		float progresoDia = (HoraDecimal - amanecerEff) / durDia; // 0 = amanecer, 0.5 = cenit, 1.0 = atardecer
 
 		float elevSolDeg;
 		float azimutDeg;
@@ -465,8 +501,8 @@ public partial class ClimaMaracay : Node3D
 		else
 		{
 			// Noche: elevación negativa para calcular oscuridad
-			float horasDesdePuesta = HoraDecimal > _atardecer ? (HoraDecimal - _atardecer) : (HoraDecimal + 24.0f - _atardecer);
-			float horasHastaAlba = HoraDecimal < _amanecer ? (_amanecer - HoraDecimal) : (24.0f - HoraDecimal + _amanecer);
+			float horasDesdePuesta = HoraDecimal > atardecerEff ? (HoraDecimal - atardecerEff) : (HoraDecimal + 24.0f - atardecerEff);
+			float horasHastaAlba = HoraDecimal < amanecerEff ? (amanecerEff - HoraDecimal) : (24.0f - HoraDecimal + amanecerEff);
 			float minBorde = Mathf.Min(horasDesdePuesta, horasHastaAlba);
 			elevSolDeg = -Mathf.Clamp(minBorde * 18.0f, 0.5f, 45.0f);
 			azimutDeg = 35.0f;
@@ -517,16 +553,16 @@ public partial class ClimaMaracay : Node3D
 			_flashRelampago = Mathf.MoveToward(_flashRelampago, 0.0f, dt * 3.8f);
 		}
 
-		// Actualizar motor de Extreme Weather (rayos 3D, granizo, inundación, tornado, viento)
+		// Actualizar motor de Extreme Weather (no dispara sorpresas climáticas durante cinemática de misión salvo cambio manual [N])
 		Color horRef = _ultimoHor.R >= 0.0f ? _ultimoHor : new Color(0.28f, 0.33f, 0.38f);
-		Extremo?.Actualizar(dt, _modoPreview == 0, luzDia, horRef);
+		Extremo?.Actualizar(dt, _modoPreview == 0 && !_horaMisionActiva, luzDia, horRef);
 		float flashTotal = Mathf.Max(_flashRelampago, Extremo?.FlashRelampagoExtra ?? 0.0f);
 		float nieblaExt = IntensidadNieblaExtrema;
 
-		// 2. Luz direccional + Cielo procedural: actualizar solo cada 15s (o al cambiar modo/clima/relámpago)
-		// para evitar que Godot re-hornee el cubemap HDR del cielo en cada frame (mantiene 30 FPS móvil / 60 FPS PC)
+		// 2. Luz direccional + Cielo procedural: actualizar solo cada 15s (o 0.75s en atardecer cinemático de misión)
 		_acumSkyUpdate += dt;
-		bool actualizarSkyYSol = _forzarSkyUpdate || _acumSkyUpdate >= 15.0f || flashTotal > 0.01f;
+		float intervaloSky = _horaMisionActiva ? 0.75f : 15.0f;
+		bool actualizarSkyYSol = _forzarSkyUpdate || _acumSkyUpdate >= intervaloSky || flashTotal > 0.01f;
 		if (actualizarSkyYSol)
 		{
 			_forzarSkyUpdate = false;
@@ -588,12 +624,13 @@ public partial class ClimaMaracay : Node3D
 				hor = hor.Lerp(new Color(0.88f, 0.93f, 1.0f), flashTotal * 0.72f);
 			}
 
-			if (_skyMat != null)
+			if (_skyMat != null && !PausarSkyPorAr)
 			{
 				float deltaCol =
 					Mathf.Abs(top.R - _ultimoTop.R) + Mathf.Abs(top.G - _ultimoTop.G) + Mathf.Abs(top.B - _ultimoTop.B) +
 					Mathf.Abs(hor.R - _ultimoHor.R) + Mathf.Abs(hor.G - _ultimoHor.G) + Mathf.Abs(hor.B - _ultimoHor.B);
-				if (deltaCol > 0.015f || flashTotal > 0.05f)
+				float minDeltaCol = _horaMisionActiva ? 0.005f : 0.015f;
+				if (deltaCol > minDeltaCol || flashTotal > 0.05f)
 				{
 					_ultimoTop = top;
 					_ultimoHor = hor;
@@ -604,7 +641,7 @@ public partial class ClimaMaracay : Node3D
 				}
 			}
 
-			if (_worldEnv?.Environment != null)
+			if (_worldEnv?.Environment != null && !PausarSkyPorAr)
 			{
 				var env = _worldEnv.Environment;
 				Color ambDia = conSombras ? new Color(0.74f, 0.85f, 1.0f) : new Color(0.80f, 0.88f, 0.98f);
@@ -641,7 +678,7 @@ public partial class ClimaMaracay : Node3D
 			{
 				sm?.SetShaderParameter("humedad_lluvia", HumedadSuperficie);
 			}
-			if (_worldEnv?.Environment != null)
+			if (_worldEnv?.Environment != null && !PausarSkyPorAr)
 			{
 				var env = _worldEnv.Environment;
 				float fogBase = Mathf.Lerp(0.00034f, 0.0022f, Mathf.Clamp(IntensidadLluvia * 0.85f + FactorOscuridad * 0.20f, 0.0f, 1.0f));
@@ -653,7 +690,10 @@ public partial class ClimaMaracay : Node3D
 			}
 			_mundo?.Ambientacion?.ActualizarLucesPostes(LucesAutomaticasActivas, FactorOscuridad, GetViewport()?.GetCamera3D());
 			_mundo?.Gestor?.Audio?.ActualizarAudioLluvia(IntensidadLluvia);
-			_mundo?.Gestor?.Audio?.ActualizarAudioAmbienteCiudad(HoraDecimal, IntensidadLluvia);
+			// En cinemática de misión (mientras el usuario NO haya elegido manualmente otro clima/hora con [N]),
+			// silenciar grillos nocturnos para que jamás se cuele audio de noche real; si cambia clima manual, se respeta 100%!
+			bool silenciarGrillosMision = _horaMisionActiva && _modoPreview == 0;
+			_mundo?.Gestor?.Audio?.ActualizarAudioAmbienteCiudad(HoraDecimal, IntensidadLluvia, silenciarGrillosMision);
 		}
 	}
 
@@ -714,7 +754,7 @@ public partial class ClimaMaracay : Node3D
 		if (_capaNubes != null && _matNubes != null)
 		{
 			float coberturaEf = Mathf.Clamp(Nubosidad + IntensidadLluvia * 0.35f, 0.0f, 1.0f);
-			bool mostrarNubes = coberturaEf >= 0.06f && !(_esMovil && FactorOscuridad > 0.38f);
+			bool mostrarNubes = !PausarSkyPorAr && coberturaEf >= 0.06f && !(_esMovil && FactorOscuridad > 0.38f);
 			_capaNubes.Visible = mostrarNubes;
 			if (mostrarNubes)
 			{

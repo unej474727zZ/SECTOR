@@ -41,6 +41,21 @@ public partial class GestorDestruccion : Node3D
 	private StandardMaterial3D _matMarcaEstocada;
 	private StandardMaterial3D _matMarcaPalanca;
 	private StandardMaterial3D _matMarcaMotosierra;
+	// Agujeros de bala y cráteres distintos por calibre/arma y tipo de superficie (pre-horneados 1 vez)
+	private StandardMaterial3D _matBalaSmgConcreto;
+	private StandardMaterial3D _matBalaRifleConcreto;
+	private StandardMaterial3D _matBalaMagnumConcreto;
+	private StandardMaterial3D _matBala50AeConcreto;
+	private StandardMaterial3D _matBala50BmgConcreto;
+	private StandardMaterial3D _matBalaMetalPequena;
+	private StandardMaterial3D _matBalaMetalPesada;
+	private StandardMaterial3D _matBalaMadera;
+	private StandardMaterial3D _matCraterHeat;
+	private StandardMaterial3D _matCraterExplosion;
+	private StandardMaterial3D _matQuemaduraM67;
+	private readonly List<MarcaMeleeActiva> _marcasBala = new();
+	private int _maxMarcasBala = 180;
+	private int _cursorOffsetBala = 0;
 	private SphereShape3D _shapeCalorLlamarada;
 	private sealed class MarcaMeleeActiva
 	{
@@ -414,6 +429,30 @@ public partial class GestorDestruccion : Node3D
 				}
 			}
 		}
+		if (_marcasBala.Count > 0)
+		{
+			float dtB = (float)delta;
+			for (int i = _marcasBala.Count - 1; i >= 0; i--)
+			{
+				var mb = _marcasBala[i];
+				if (mb.Nodo == null || !IsInstanceValid(mb.Nodo))
+				{
+					_marcasBala.RemoveAt(i);
+					continue;
+				}
+				mb.TiempoRestante -= dtB;
+				if (mb.TiempoRestante <= 0.0f)
+				{
+					mb.Nodo.QueueFree();
+					_marcasBala.RemoveAt(i);
+				}
+				else if (mb.TiempoRestante < 2.0f)
+				{
+					float f = Mathf.Clamp(mb.TiempoRestante / 2.0f, 0.02f, 1.0f);
+					mb.Nodo.Scale = mb.EscalaInicial * f;
+				}
+			}
+		}
 		ActualizarDesvanecimientoHuellasOrugas((float)delta);
 	}
 
@@ -663,6 +702,18 @@ public partial class GestorDestruccion : Node3D
 		_matMarcaEstocada = CrearMaterialMarcaMelee(96, 48, 4.2f, 10.8f, 1.65f, 0.35f, esPalanca: false);
 		_matMarcaPalanca = CrearMaterialMarcaMelee(96, 64, 5.0f, 14.0f, 1.9f, 1.25f, esPalanca: true);
 		_matMarcaMotosierra = CrearMaterialMarcaMotosierra();
+		_maxMarcasBala = usarLigeroDest ? 84 : 190;
+		_matBalaSmgConcreto = CrearMaterialAgujeroConcreto(96, pitR: 0.12f, spallR: 0.42f, numGrietas: 3, semilla: 11, hollin: 0.08f, tintCobrizo: true);
+		_matBalaRifleConcreto = CrearMaterialAgujeroConcreto(96, pitR: 0.14f, spallR: 0.50f, numGrietas: 5, semilla: 23, hollin: 0.14f, tintCobrizo: false);
+		_matBalaMagnumConcreto = CrearMaterialAgujeroConcreto(96, pitR: 0.21f, spallR: 0.58f, numGrietas: 5, semilla: 37, hollin: 0.18f, tintCobrizo: false);
+		_matBala50AeConcreto = CrearMaterialAgujeroConcreto(112, pitR: 0.27f, spallR: 0.68f, numGrietas: 7, semilla: 53, hollin: 0.24f, tintCobrizo: false);
+		_matBala50BmgConcreto = CrearMaterialAgujeroConcreto(128, pitR: 0.34f, spallR: 0.78f, numGrietas: 9, semilla: 71, hollin: 0.42f, tintCobrizo: false);
+		_matBalaMetalPequena = CrearMaterialAgujeroMetal(64, pitR: 0.22f, rimR: 0.44f, semilla: 19);
+		_matBalaMetalPesada = CrearMaterialAgujeroMetal(80, pitR: 0.30f, rimR: 0.58f, semilla: 41);
+		_matBalaMadera = CrearMaterialAgujeroMadera(80, semilla: 29);
+		_matCraterHeat = CrearMaterialCraterExplosivo(128, pitR: 0.20f, hollinR: 0.88f, moltenRim: true, numRayos: 12, semilla: 83);
+		_matCraterExplosion = CrearMaterialCraterExplosivo(128, pitR: 0.34f, hollinR: 0.94f, moltenRim: false, numRayos: 14, semilla: 97);
+		_matQuemaduraM67 = CrearMaterialCraterExplosivo(112, pitR: 0.08f, hollinR: 0.86f, moltenRim: false, numRayos: 10, semilla: 61);
 		_shapeCalorLlamarada = new SphereShape3D { Radius = 2.30f };
 		InicializarHuellasOrugas(usarLigeroDest);
 	}
@@ -924,6 +975,519 @@ public partial class GestorDestruccion : Node3D
 		};
 	}
 
+	private static float Hash2D(int x, int y, int seed)
+	{
+		int n = x * 374761393 + y * 668265263 + seed * 1442695041;
+		n = (n ^ (n >> 13)) * 1274126177;
+		return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0f;
+	}
+
+	private static StandardMaterial3D CrearMaterialAgujeroConcreto(int sz, float pitR, float spallR, int numGrietas, int semilla, float hollin, bool tintCobrizo)
+	{
+		byte[] bytes = new byte[sz * sz * 4];
+		float half = (sz - 1) * 0.5f;
+		float[] crackAng = new float[numGrietas];
+		float[] crackLen = new float[numGrietas];
+		for (int c = 0; c < numGrietas; c++)
+		{
+			crackAng[c] = (c / (float)Math.Max(1, numGrietas)) * Mathf.Tau + (Hash2D(c, 1, semilla) - 0.5f) * 0.55f;
+			crackLen[c] = spallR * (0.85f + Hash2D(c, 2, semilla) * 0.55f);
+		}
+
+		for (int y = 0; y < sz; y++)
+		{
+			for (int x = 0; x < sz; x++)
+			{
+				float nx = (x - half) / half;
+				float ny = (y - half) / half;
+				float r = Mathf.Sqrt(nx * nx + ny * ny);
+				float ang = Mathf.Atan2(ny, nx);
+				float jagged = Mathf.Sin(ang * 5.0f + semilla) * 0.06f + Mathf.Cos(ang * 11.0f - semilla * 1.3f) * 0.045f
+					+ (Hash2D(x >> 1, y >> 1, semilla) - 0.5f) * 0.08f;
+				float rJ = r + jagged;
+				float cr = 0, cg = 0, cb = 0, ca = 0;
+
+				// Grietas radiales sutiles saliendo del cráter de spalling
+				float minCrack = 99.0f;
+				for (int c = 0; c < numGrietas; c++)
+				{
+					float da = Mathf.Abs(Mathf.Wrap(ang - crackAng[c], -Mathf.Pi, Mathf.Pi));
+					if (da < 0.14f && r <= crackLen[c])
+					{
+						float wobble = Mathf.Sin(r * 16.0f + c * 2.1f) * 0.015f;
+						float distLine = Mathf.Abs(da * r + wobble);
+						float fadeC = Mathf.Clamp(1.0f - r / crackLen[c], 0.0f, 1.0f);
+						if (distLine < 0.022f * (0.4f + 0.6f * fadeC))
+						{
+							minCrack = Mathf.Min(minCrack, distLine / Mathf.Max(0.005f, fadeC));
+						}
+					}
+				}
+
+				if (rJ <= pitR)
+				{
+					// Núcleo oscuro profundo (agujero / cavidad interna del bloque)
+					float t = Mathf.Clamp(rJ / Mathf.Max(0.01f, pitR), 0.0f, 1.0f);
+					cr = Mathf.Lerp(10.0f, 44.0f, t * t);
+					cg = Mathf.Lerp(9.0f, 40.0f, t * t);
+					cb = Mathf.Lerp(9.0f, 38.0f, t * t);
+					ca = 0.96f;
+				}
+				else if (rJ <= spallR)
+				{
+					// Corona de concreto descascarado/pulverizado (más clara que el friso, con hollín opcional para .50/12.7mm)
+					float t = (rJ - pitR) / Mathf.Max(0.02f, spallR - pitR);
+					float chipNoise = 0.78f + 0.44f * Hash2D(x >> 1, y >> 1, semilla + 7);
+					float baseL = Mathf.Lerp(92.0f, 188.0f, Mathf.Pow(t, 0.7f)) * chipNoise;
+					float sootMix = hollin * (1.0f - t);
+					cr = Mathf.Lerp(baseL, 28.0f, sootMix);
+					cg = Mathf.Lerp(baseL * 0.97f, 25.0f, sootMix);
+					cb = Mathf.Lerp(baseL * 0.91f, 23.0f, sootMix);
+					if (tintCobrizo && t < 0.35f)
+					{
+						cr = Mathf.Lerp(cr, 165.0f, 0.35f);
+						cg = Mathf.Lerp(cg, 118.0f, 0.35f);
+						cb = Mathf.Lerp(cb, 86.0f, 0.35f);
+					}
+					ca = Mathf.Clamp((1.0f - Mathf.Pow(t, 1.75f)) * 0.90f, 0.0f, 0.92f);
+				}
+
+				if (minCrack < 0.06f && r > pitR * 0.7f)
+				{
+					float ac = Mathf.Clamp(0.84f * (1.0f - minCrack / 0.06f), 0.0f, 0.85f);
+					if (ac > ca * 0.7f)
+					{
+						cr = Mathf.Lerp(cr, 20.0f, 0.82f);
+						cg = Mathf.Lerp(cg, 18.0f, 0.82f);
+						cb = Mathf.Lerp(cb, 18.0f, 0.82f);
+						ca = Mathf.Max(ca, ac);
+					}
+				}
+
+				int idx = (y * sz + x) * 4;
+				bytes[idx] = (byte)Mathf.Clamp(Mathf.RoundToInt(cr), 0, 255);
+				bytes[idx + 1] = (byte)Mathf.Clamp(Mathf.RoundToInt(cg), 0, 255);
+				bytes[idx + 2] = (byte)Mathf.Clamp(Mathf.RoundToInt(cb), 0, 255);
+				bytes[idx + 3] = (byte)Mathf.Clamp(Mathf.RoundToInt(ca * 255.0f), 0, 255);
+			}
+		}
+
+		return new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			AlbedoTexture = ImageTexture.CreateFromImage(Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, bytes)),
+			AlbedoColor = Colors.White,
+			Roughness = 0.94f,
+			Metallic = 0.0f,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled
+		};
+	}
+
+	private static StandardMaterial3D CrearMaterialAgujeroMetal(int sz, float pitR, float rimR, int semilla)
+	{
+		byte[] bytes = new byte[sz * sz * 4];
+		float half = (sz - 1) * 0.5f;
+		for (int y = 0; y < sz; y++)
+		{
+			for (int x = 0; x < sz; x++)
+			{
+				float nx = (x - half) / half;
+				float ny = (y - half) / half;
+				float r = Mathf.Sqrt(nx * nx + ny * ny);
+				float ang = Mathf.Atan2(ny, nx);
+				float jag = Mathf.Sin(ang * 7.0f + semilla) * 0.05f + Mathf.Cos(ang * 13.0f) * 0.03f;
+				float rJ = r + jag;
+				float cr = 0, cg = 0, cb = 0, ca = 0;
+				if (rJ <= pitR)
+				{
+					cr = 12.0f; cg = 13.0f; cb = 16.0f; ca = 0.98f;
+				}
+				else if (rJ <= rimR)
+				{
+					// Labio metálico brillante desnudado alrededor de la perforación
+					float t = (rJ - pitR) / Mathf.Max(0.02f, rimR - pitR);
+					float brillo = Mathf.Lerp(218.0f, 92.0f, t);
+					cr = brillo; cg = brillo * 1.01f; cb = brillo * 1.04f;
+					ca = Mathf.Clamp((1.0f - t * t) * 0.90f, 0.0f, 0.92f);
+				}
+				int idx = (y * sz + x) * 4;
+				bytes[idx] = (byte)Mathf.Clamp(Mathf.RoundToInt(cr), 0, 255);
+				bytes[idx + 1] = (byte)Mathf.Clamp(Mathf.RoundToInt(cg), 0, 255);
+				bytes[idx + 2] = (byte)Mathf.Clamp(Mathf.RoundToInt(cb), 0, 255);
+				bytes[idx + 3] = (byte)Mathf.Clamp(Mathf.RoundToInt(ca * 255.0f), 0, 255);
+			}
+		}
+		return new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			AlbedoTexture = ImageTexture.CreateFromImage(Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, bytes)),
+			AlbedoColor = Colors.White,
+			Roughness = 0.36f,
+			Metallic = 0.72f,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled
+		};
+	}
+
+	private static StandardMaterial3D CrearMaterialAgujeroMadera(int sz, int semilla)
+	{
+		byte[] bytes = new byte[sz * sz * 4];
+		float half = (sz - 1) * 0.5f;
+		for (int y = 0; y < sz; y++)
+		{
+			for (int x = 0; x < sz; x++)
+			{
+				float nx = (x - half) / half;
+				float ny = (y - half) / half;
+				// Estiramiento horizontal para astillado de veta
+				float r = Mathf.Sqrt(nx * nx * 0.75f + ny * ny * 1.35f);
+				float ang = Mathf.Atan2(ny, nx);
+				float splinter = Mathf.Abs(Mathf.Sin(ang * 9.0f + semilla)) * 0.14f;
+				float rJ = r - splinter * 0.5f;
+				float cr = 0, cg = 0, cb = 0, ca = 0;
+				if (rJ <= 0.22f)
+				{
+					cr = 18.0f; cg = 11.0f; cb = 6.0f; ca = 0.96f;
+				}
+				else if (rJ <= 0.62f)
+				{
+					float t = (rJ - 0.22f) / 0.40f;
+					cr = Mathf.Lerp(148.0f, 108.0f, t);
+					cg = Mathf.Lerp(104.0f, 70.0f, t);
+					cb = Mathf.Lerp(62.0f, 40.0f, t);
+					ca = Mathf.Clamp((1.0f - t) * 0.85f, 0.0f, 0.88f);
+				}
+				int idx = (y * sz + x) * 4;
+				bytes[idx] = (byte)Mathf.Clamp(Mathf.RoundToInt(cr), 0, 255);
+				bytes[idx + 1] = (byte)Mathf.Clamp(Mathf.RoundToInt(cg), 0, 255);
+				bytes[idx + 2] = (byte)Mathf.Clamp(Mathf.RoundToInt(cb), 0, 255);
+				bytes[idx + 3] = (byte)Mathf.Clamp(Mathf.RoundToInt(ca * 255.0f), 0, 255);
+			}
+		}
+		return new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			AlbedoTexture = ImageTexture.CreateFromImage(Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, bytes)),
+			AlbedoColor = Colors.White,
+			Roughness = 0.92f,
+			Metallic = 0.0f,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled
+		};
+	}
+
+	private static StandardMaterial3D CrearMaterialCraterExplosivo(int sz, float pitR, float hollinR, bool moltenRim, int numRayos, int semilla)
+	{
+		byte[] bytes = new byte[sz * sz * 4];
+		float half = (sz - 1) * 0.5f;
+		for (int y = 0; y < sz; y++)
+		{
+			for (int x = 0; x < sz; x++)
+			{
+				float nx = (x - half) / half;
+				float ny = (y - half) / half;
+				float r = Mathf.Sqrt(nx * nx + ny * ny);
+				float ang = Mathf.Atan2(ny, nx);
+				float rays = Mathf.Pow(Mathf.Abs(Mathf.Sin(ang * (numRayos * 0.5f) + semilla)), 3.0f) * 0.24f
+					+ (Hash2D(x >> 2, y >> 2, semilla) - 0.5f) * 0.14f;
+				float rJ = r - rays * 0.65f;
+				float cr = 0, cg = 0, cb = 0, ca = 0;
+				if (rJ <= pitR)
+				{
+					cr = 10.0f; cg = 8.0f; cb = 8.0f; ca = 0.98f;
+				}
+				else if (moltenRim && rJ <= pitR + 0.12f)
+				{
+					float t = (rJ - pitR) / 0.12f;
+					cr = Mathf.Lerp(178.0f, 52.0f, t);
+					cg = Mathf.Lerp(78.0f, 34.0f, t);
+					cb = Mathf.Lerp(26.0f, 22.0f, t);
+					ca = 0.94f;
+				}
+				else if (rJ <= hollinR)
+				{
+					float start = moltenRim ? pitR + 0.12f : pitR;
+					float t = (rJ - start) / Mathf.Max(0.05f, hollinR - start);
+					float dust = Hash2D(x >> 1, y >> 1, semilla + 13);
+					float baseL = Mathf.Lerp(20.0f, 76.0f, t) * (0.72f + 0.45f * dust);
+					cr = baseL; cg = baseL * 0.95f; cb = baseL * 0.90f;
+					ca = Mathf.Clamp(Mathf.Pow(1.0f - t, 1.35f) * 0.90f, 0.0f, 0.90f);
+				}
+				int idx = (y * sz + x) * 4;
+				bytes[idx] = (byte)Mathf.Clamp(Mathf.RoundToInt(cr), 0, 255);
+				bytes[idx + 1] = (byte)Mathf.Clamp(Mathf.RoundToInt(cg), 0, 255);
+				bytes[idx + 2] = (byte)Mathf.Clamp(Mathf.RoundToInt(cb), 0, 255);
+				bytes[idx + 3] = (byte)Mathf.Clamp(Mathf.RoundToInt(ca * 255.0f), 0, 255);
+			}
+		}
+		return new StandardMaterial3D
+		{
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			AlbedoTexture = ImageTexture.CreateFromImage(Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, bytes)),
+			AlbedoColor = Colors.White,
+			Roughness = 0.96f,
+			Metallic = 0.0f,
+			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+			DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled
+		};
+	}
+
+	private static float CalcularCaidaBalistica(int armaSlot, float dist, float alcance)
+	{
+		if (armaSlot == 4) return 1.0f; // Minigun intacta
+		float inicioCaida = armaSlot switch
+		{
+			0 => 110.0f, // M16A2 5.56mm
+			1 => 35.0f,  // Desert Eagle .50 AE
+			2 => 32.0f,  // Dual SMGs 9mm
+			3 => 550.0f, // Sniper .50 BMG
+			7 => 450.0f, // Twin DShK 12.7x108mm
+			16 => 30.0f, // Revolver .44 Magnum
+			_ => 80.0f
+		};
+		float minFactor = armaSlot switch
+		{
+			0 => 0.52f,
+			1 => 0.45f,
+			2 => 0.42f,
+			3 => 0.62f,
+			7 => 0.58f,
+			16 => 0.45f,
+			_ => 0.50f
+		};
+		if (dist <= inicioCaida) return 1.0f;
+		float t = Mathf.Clamp((dist - inicioCaida) / Mathf.Max(1.0f, alcance - inicioCaida), 0.0f, 1.0f);
+		return Mathf.Lerp(1.0f, minFactor, t);
+	}
+
+	private static float ObtenerDanoEstructuralBaseArma(int armaSlot, float danoFallback)
+	{
+		return armaSlot switch
+		{
+			0 => 4.5f,   // M16A2 5.56mm (~107 tiros para tumbar 1 pared de bloque 480 HP)
+			1 => 9.5f,   // Desert Eagle .50 AE (~51 tiros)
+			2 => 1.6f,   // Dual SMGs 9mm (~300 tiros)
+			3 => 38.0f,  // Sniper .50 BMG (~13 tiros pared, ~29 columna)
+			4 => 174.4f, // Minigun M134: SIN CAMBIOS (misma proporción exacta que 16.71 vs 46 HP!)
+			7 => 22.0f,  // Twin DShK 12.7x108mm (~22 balas / 11 ráfagas dobles)
+			16 => 5.5f,  // Revolver .44 Magnum (~88 tiros)
+			_ => Mathf.Max(1.5f, (danoFallback / 28.0f) * 4.5f)
+		};
+	}
+
+	private static float ObtenerDanoArbolArma(int armaSlot, float danoFallback)
+	{
+		// Calibrado contra árbol real (~70-260 HP según grosor Escala² del tronco)
+		return armaSlot switch
+		{
+			0 => 1.4f,  // M16A2 5.56mm (8-14" penetración -> decenas/cientos de tiros en tronco maduro)
+			1 => 1.8f,  // Desert Eagle .50 AE
+			2 => 0.4f,  // Dual SMGs 9mm (2-5" penetración -> impráctico tumbar árbol)
+			3 => 16.0f, // Sniper .50 BMG (pasa lado a lado pero requiere ~6-16 tiros según grosor!)
+			4 => 6.0f,  // Minigun M134 (cadencia masiva corta troncos rápido)
+			7 => 11.0f, // Twin DShK 12.7x108mm (~9-22 tiros)
+			16 => 1.0f, // Revolver .44 Magnum
+			_ => Mathf.Clamp((danoFallback / 28.0f) * 1.4f, 0.4f, 16.0f)
+		};
+	}
+
+	private static float ObtenerDanoPosteArma(int armaSlot, float danoFallback)
+	{
+		// Postes de acero/concreto (120 HP) y semáforos (100 HP)
+		return armaSlot switch
+		{
+			0 => 2.2f,
+			1 => 4.5f,
+			2 => 0.8f,
+			3 => 18.0f, // ~7 tiros .50 BMG para partir un poste
+			4 => 8.0f,
+			7 => 12.0f,
+			16 => 2.5f,
+			_ => Mathf.Clamp((danoFallback / 28.0f) * 2.2f, 0.8f, 18.0f)
+		};
+	}
+
+	private static float ObtenerDanoVehiculoArma(int armaSlot, float danoFallback)
+	{
+		// Realismo: ninguna bala hace explotar un carro de 1 tiro; .50 BMG / 12.7mm perforan bloque de motor/chasis
+		return armaSlot switch
+		{
+			0 => 10.0f, // M16A2 5.56mm
+			1 => 18.0f, // Desert Eagle .50 AE
+			2 => 5.0f,  // Dual SMGs 9mm
+			3 => 42.0f, // Sniper .50 BMG (inutiliza motor tras varios tiros, sin explosión de Hollywood)
+			4 => 12.0f, // Minigun M134
+			7 => 26.0f, // Twin DShK 12.7mm
+			16 => 14.0f,// Revolver .44 Magnum
+			_ => Mathf.Clamp((danoFallback / 28.0f) * 10.0f, 5.0f, 42.0f)
+		};
+	}
+
+	public void CrearMarcaImpactoVehiculo(Vector3 pos, Vector3 normal, bool enLlamas, float escala, Node col = null)
+	{
+		if (_mallaMarcaMelee == null) return;
+		Vector3 n = normal.LengthSquared() > 0.001f ? normal.Normalized() : Vector3.Up;
+		Vector3 upRef = Mathf.Abs(n.Dot(Vector3.Up)) > 0.94f ? Vector3.Forward : Vector3.Up;
+		Vector3 right = n.Cross(upRef).Normalized();
+		Vector3 up = right.Cross(n).Normalized();
+		float rot = (float)GD.RandRange(0.0, Mathf.Tau);
+		Vector3 uAxis = right * Mathf.Cos(rot) + up * Mathf.Sin(rot);
+		Vector3 vAxis = -right * Mathf.Sin(rot) + up * Mathf.Cos(rot);
+		StandardMaterial3D mat = enLlamas ? _matCraterExplosion : _matQuemaduraM67;
+		InsertarDecalBala(pos, n, uAxis * escala, vAxis * escala, col, mat, duracion: 95.0f, visRange: 80.0f);
+	}
+
+	public void CrearMarcaBala(Vector3 hitPos, Vector3 hitNormal, Vector3 dirDisparo, Node col, int armaSlot, bool esMetal = false, bool esMadera = false)
+	{
+		if (_mallaMarcaMelee == null) return;
+		Vector3 n = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : -dirDisparo.Normalized();
+		Vector3 upRef = Mathf.Abs(n.Dot(Vector3.Up)) > 0.94f ? Vector3.Forward : Vector3.Up;
+		Vector3 right = n.Cross(upRef).Normalized();
+		Vector3 up = right.Cross(n).Normalized();
+
+		// Rotación y micro-escala aleatorias para que ningún agujero parezca clonado
+		float rot = (float)GD.RandRange(0.0, Mathf.Tau);
+		float cosR = Mathf.Cos(rot);
+		float sinR = Mathf.Sin(rot);
+		Vector3 uAxis = right * cosR + up * sinR;
+		Vector3 vAxis = -right * sinR + up * cosR;
+
+		StandardMaterial3D mat;
+		float tam;
+		if (esMetal)
+		{
+			bool pesado = armaSlot == 1 || armaSlot == 3 || armaSlot == 4 || armaSlot == 7;
+			mat = pesado ? _matBalaMetalPesada : _matBalaMetalPequena;
+			tam = pesado ? (float)GD.RandRange(0.11, 0.19) : (float)GD.RandRange(0.06, 0.105);
+		}
+		else if (esMadera)
+		{
+			mat = _matBalaMadera;
+			tam = armaSlot == 3 || armaSlot == 7 ? (float)GD.RandRange(0.14, 0.22) : (float)GD.RandRange(0.08, 0.13);
+		}
+		else
+		{
+			switch (armaSlot)
+			{
+				case 2: // 9mm SMG
+					mat = _matBalaSmgConcreto;
+					tam = (float)GD.RandRange(0.085, 0.125);
+					break;
+				case 0: // 5.56mm M16A2
+					mat = _matBalaRifleConcreto;
+					tam = (float)GD.RandRange(0.11, 0.155);
+					break;
+				case 16: // .44 Magnum
+					mat = _matBalaMagnumConcreto;
+					tam = (float)GD.RandRange(0.145, 0.205);
+					break;
+				case 1: // .50 AE Desert Eagle
+					mat = _matBala50AeConcreto;
+					tam = (float)GD.RandRange(0.20, 0.275);
+					break;
+				case 3: // .50 BMG Sniper
+				case 7: // 12.7x108mm Twin DShK / NSVT
+					mat = _matBala50BmgConcreto;
+					tam = (float)GD.RandRange(0.30, 0.43);
+					break;
+				case 4: // Minigun
+					mat = _matBalaRifleConcreto;
+					tam = (float)GD.RandRange(0.14, 0.20);
+					break;
+				default:
+					mat = _matBalaRifleConcreto;
+					tam = (float)GD.RandRange(0.11, 0.16);
+					break;
+			}
+		}
+
+		InsertarDecalBala(hitPos, n, uAxis * tam, vAxis * tam, col, mat, duracion: 65.0f, visRange: 58.0f);
+	}
+
+	public void CrearCraterExplosion(Vector3 pos, Vector3 normal, OrigenExplosion origen, Node col = null)
+	{
+		if (_mallaMarcaMelee == null) return;
+		Vector3 n = normal.LengthSquared() > 0.001f ? normal.Normalized() : Vector3.Up;
+		Vector3 upRef = Mathf.Abs(n.Dot(Vector3.Up)) > 0.94f ? Vector3.Forward : Vector3.Up;
+		Vector3 right = n.Cross(upRef).Normalized();
+		Vector3 up = right.Cross(n).Normalized();
+		float rot = (float)GD.RandRange(0.0, Mathf.Tau);
+		Vector3 uAxis = right * Mathf.Cos(rot) + up * Mathf.Sin(rot);
+		Vector3 vAxis = -right * Mathf.Sin(rot) + up * Mathf.Cos(rot);
+
+		StandardMaterial3D mat;
+		float tam;
+		switch (origen)
+		{
+			case OrigenExplosion.Granada:
+				mat = _matQuemaduraM67;
+				tam = (float)GD.RandRange(0.70, 0.98);
+				break;
+			case OrigenExplosion.GranadaAt:
+				mat = _matCraterHeat;
+				tam = (float)GD.RandRange(0.58, 0.80);
+				break;
+			case OrigenExplosion.CoheteRpg:
+				mat = _matCraterHeat;
+				tam = (float)GD.RandRange(0.88, 1.25);
+				break;
+			case OrigenExplosion.Atgm:
+				mat = _matCraterExplosion;
+				tam = (float)GD.RandRange(1.30, 1.75);
+				break;
+			case OrigenExplosion.C4:
+				mat = _matCraterExplosion;
+				tam = (float)GD.RandRange(1.40, 1.88);
+				break;
+			case OrigenExplosion.CanonTanque:
+				mat = _matCraterExplosion;
+				tam = (float)GD.RandRange(1.65, 2.25);
+				break;
+			default:
+				return;
+		}
+		InsertarDecalBala(pos, n, uAxis * tam, vAxis * tam, col, mat, duracion: 115.0f, visRange: 96.0f);
+	}
+
+	private void InsertarDecalBala(Vector3 hitPos, Vector3 n, Vector3 uVec, Vector3 vVec, Node col, StandardMaterial3D mat, float duracion, float visRange)
+	{
+		if (mat == null || _mallaMarcaMelee == null) return;
+		while (_marcasBala.Count >= _maxMarcasBala)
+		{
+			var viejo = _marcasBala[0];
+			_marcasBala.RemoveAt(0);
+			if (viejo.Nodo != null && IsInstanceValid(viejo.Nodo)) viejo.Nodo.QueueFree();
+		}
+
+		float layerOff = 0.012f + ((_cursorOffsetBala++) % 6) * 0.0010f;
+		var worldTf = new Transform3D(new Basis(uVec, vVec, n), hitPos + n * layerOff);
+		Node3D padre = this;
+		if (col is Node3D n3 && IsInstanceValid(n3)
+			&& (col is CorotoReactivo || col is VehiculoUrbano || col is MotoUrbana || col is TanqueT72 || col is PiezaEstructural || PuertaInteractiva.ResolverDesdeCollider(col) != null)
+			&& n3.GlobalTransform.Basis.Scale.DistanceSquaredTo(Vector3.One) < 0.04f)
+		{
+			padre = n3;
+		}
+
+		var mesh = new MeshInstance3D
+		{
+			Mesh = _mallaMarcaMelee,
+			MaterialOverride = mat,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			GIMode = GeometryInstance3D.GIModeEnum.Disabled,
+			VisibilityRangeEnd = visRange
+		};
+		padre.AddChild(mesh);
+		mesh.Transform = padre == this ? worldTf : (padre.GlobalTransform.AffineInverse() * worldTf);
+		_marcasBala.Add(new MarcaMeleeActiva
+		{
+			Nodo = mesh,
+			EscalaInicial = mesh.Scale,
+			TiempoRestante = duracion
+		});
+	}
+
 	private void CrearChispasMotosierra(Vector3 hitPos, Vector3 hitNormal, bool esSuperficieDura)
 	{
 		Vector3 n = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : Vector3.Up;
@@ -1043,19 +1607,66 @@ public partial class GestorDestruccion : Node3D
 		}
 
 		_combate?.CrearTrazadora(iniTrazador, puntoFin, esEnemiga: false);
-		if (hit.Count == 0) return;
+		if (hit.Count == 0)
+		{
+			// En Modo AR (edificios ocultos): simular impacto/explosión realista a distancia de sala con SFX dedicado ElevenLabs!
+			if (_jugador != null && _jugador.EnModoAr && !silenciarAudio)
+			{
+				float distAr = armaSlotAudio switch
+				{
+					7 => (float)GD.RandRange(6.2, 8.8),  // Twin DShK 12.7mm
+					3 => (float)GD.RandRange(7.5, 11.0), // Sniper .50
+					_ => (float)GD.RandRange(5.0, 8.0)
+				};
+				Vector3 posImpAr = origen + direccion * distAr;
+				if (armaSlotAudio == 7)
+				{
+					// Explosión de munición pesada 12.7mm HE en AR (bola de fuego + humo + chispas + sacudida leve)
+					CrearPuffVfx(posImpAr, Vector3.Up * 1.4f - direccion * 0.8f, 0.45f, 2.35f, 0.30f, new Color(1.0f, 0.56f, 0.12f, 0.94f), true);
+					CrearPuffVfx(posImpAr, Vector3.Up * 2.2f - direccion * 0.6f, 0.35f, 1.85f, 0.46f, new Color(0.28f, 0.25f, 0.22f, 0.72f), false);
+					_jugador.AplicarSacudida(0.055f);
+					_audio?.ReproducirImpactoArArma(7, 0.045f);
+				}
+				else if (armaSlotAudio == 3)
+				{
+					CrearPuffVfx(posImpAr, Vector3.Up * 1.2f - direccion * 1.2f, 0.36f, 1.70f, 0.26f, new Color(1.0f, 0.82f, 0.28f, 0.94f), true);
+					CrearPuffVfx(posImpAr, Vector3.Up * 1.6f, 0.28f, 1.25f, 0.40f, new Color(0.75f, 0.72f, 0.68f, 0.65f), false);
+					_jugador.AplicarSacudida(0.04f);
+					_audio?.ReproducirImpactoArArma(3, 0.035f);
+				}
+				else
+				{
+					CrearPuffVfx(posImpAr, -direccion * 1.4f + Vector3.Up * 0.6f, 0.14f, 0.62f, 0.20f, new Color(1.0f, 0.86f, 0.38f, 0.92f), true);
+					CrearPuffVfx(posImpAr, Vector3.Up * 0.8f, 0.12f, 0.46f, 0.30f, new Color(0.82f, 0.80f, 0.76f, 0.55f), false);
+					_audio?.ReproducirImpactoArArma(armaSlotAudio, 0.03f);
+				}
+			}
+			return;
+		}
+		if (_jugador != null && _jugador.EnModoAr && !silenciarAudio && (armaSlotAudio == 7 || armaSlotAudio == 3))
+		{
+			if (armaSlotAudio == 7)
+			{
+				CrearPuffVfx(puntoFin, Vector3.Up * 1.5f, 0.42f, 2.20f, 0.28f, new Color(1.0f, 0.54f, 0.12f, 0.94f), true);
+			}
+			_audio?.ReproducirImpactoArArma(armaSlotAudio, 0.0f);
+		}
 
 		Vector3 hitPos = puntoFin;
 		Vector3 hitNormal = hit["normal"].AsVector3();
 		Node col = hit["collider"].Obj as Node;
-		float factorEst = dano / 28.0f;
+		float distImpacto = origen.DistanceTo(hitPos);
+		float falloffDist = CalcularCaidaBalistica(armaSlotAudio, distImpacto, alcance);
+		float danoEff = dano * falloffDist;
+		float danoEstructural = ObtenerDanoEstructuralBaseArma(armaSlotAudio, dano) * falloffDist;
+		float factorEst = danoEff / 28.0f;
 
 		// Impacto sobre otro jugador conectado en sala multijugador
 		if (col is JugadorRemoto remoto && !remoto.EstaMuerto)
 		{
 			CrearPuffVfx(hitPos, hitNormal * 1.5f + Vector3.Up * 0.5f, 0.18f, 0.55f, 0.25f, new Color(0.95f, 0.18f, 0.14f, 0.85f), true);
 			_audio?.ReproducirImpacto();
-			RedMultijugador.Instancia?.NotificarDanoAPeer(remoto.PeerId, dano * 0.92f);
+			RedMultijugador.Instancia?.NotificarDanoAPeer(remoto.PeerId, danoEff * 0.92f);
 			_jugador?.MostrarConfirmacionImpacto(false);
 			return;
 		}
@@ -1065,20 +1676,23 @@ public partial class GestorDestruccion : Node3D
 		{
 			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.2f, esPesado ? 0.30f : 0.16f, 0.58f, 0.24f, new Color(1.0f, 0.85f, 0.35f, 0.92f), true);
 			_audio?.ReproducirImpacto();
-			tanq.RecibirImpactoTactico(hitPos, direccion, TanqueT72.TipoImpactoAntitanque.BalaFusil, 1.0f, dano, esPesado);
+			tanq.RecibirImpactoTactico(hitPos, direccion, TanqueT72.TipoImpactoAntitanque.BalaFusil, 1.0f, danoEff, esPesado);
+			if (!tanq.Destruido) CrearMarcaBala(hitPos, hitNormal, direccion, tanq, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(tanq.Destruido);
 			return;
 		}
 
-		// Impacto directo sobre Moto Urbana (daño físico realista según calibre y zona de impacto)
+		// Impacto directo sobre Moto Urbana (daño físico realista según calibre y zona de impacto; cero explosión instantánea por balas)
 		if (col is MotoUrbana motoHit)
 		{
 			CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 2.4f + Vector3.Up * 0.7f, esPesado ? 0.28f : 0.16f, 0.58f, 0.24f, new Color(1.0f, 0.84f, 0.28f, 0.94f), true);
 			_audio?.ReproducirImpacto();
-			var tipoM = (esPesado || dano >= 90.0f)
+			var tipoM = (armaSlotAudio == 3 || armaSlotAudio == 7 || armaSlotAudio == 4)
 				? MotoUrbana.TipoDanoMoto.BalaPesada
-				: (dano >= 50.0f ? MotoUrbana.TipoDanoMoto.BalaCalibreMedio : MotoUrbana.TipoDanoMoto.BalaLigera);
-			bool dest = motoHit.RecibirDano(dano, hitPos, direccion * (esPesado ? 10.0f : 4.0f), tipoM, desdeRed: false, origenAtacante: origen);
+				: ((armaSlotAudio == 1 || armaSlotAudio == 16) ? MotoUrbana.TipoDanoMoto.BalaCalibreMedio : MotoUrbana.TipoDanoMoto.BalaLigera);
+			float danoMoto = ObtenerDanoVehiculoArma(armaSlotAudio, danoEff) * falloffDist;
+			bool dest = motoHit.RecibirDano(danoMoto, hitPos, direccion * (esPesado ? 10.0f : 4.0f), tipoM, desdeRed: false, origenAtacante: origen);
+			if (!dest) CrearMarcaBala(hitPos, hitNormal, direccion, motoHit, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 			return;
 		}
@@ -1088,17 +1702,35 @@ public partial class GestorDestruccion : Node3D
 		{
 			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.3f + Vector3.Up * 0.8f, esPesado ? 0.28f : 0.18f, 0.62f, 0.26f, new Color(1.0f, 0.78f, 0.24f, 0.92f), true);
 			_audio?.ReproducirImpacto();
-			var tipoV = (esPesado || dano >= 65.0f) ? VehiculoUrbano.TipoDanoVehiculo.BalaPesada : VehiculoUrbano.TipoDanoVehiculo.BalaLigera;
-			bool dest = vehHit.RecibirDano(dano, hitPos, direccion * (esPesado ? 14.0f : 5.0f), tipoV, this);
+			var tipoV = (armaSlotAudio == 3 || armaSlotAudio == 7 || armaSlotAudio == 4 || armaSlotAudio == 1) ? VehiculoUrbano.TipoDanoVehiculo.BalaPesada : VehiculoUrbano.TipoDanoVehiculo.BalaLigera;
+			float danoVeh = ObtenerDanoVehiculoArma(armaSlotAudio, danoEff) * falloffDist;
+			bool dest = vehHit.RecibirDano(danoVeh, hitPos, direccion * (esPesado ? 14.0f : 5.0f), tipoV, this);
+			if (!dest) CrearMarcaBala(hitPos, hitNormal, direccion, vehHit, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 			return;
 		}
 
-		// Impacto directo sobre soldado enemigo
+		// Impacto directo sobre vehículo de misión (Minivan / SUV fugitivo)
+		if (col != null && col.HasMeta("mision_vehiculo_nombre") && _mundo?.DirectorMision != null &&
+			_mundo.DirectorMision.NotificarImpactoBalaVehiculo(col, hitPos, danoEff))
+		{
+			_audio?.ReproducirImpacto();
+			_jugador?.MostrarConfirmacionImpacto(false);
+			return;
+		}
+
+		// Impacto directo sobre soldado enemigo o enemigo procedural AR (drones, torretas, orbes)
+		if (col is EnemigoArProcedural eneAr)
+		{
+			CrearPuffVfx(hitPos, hitNormal * 2.0f + Vector3.Up * 0.4f, 0.16f, 0.52f, 0.22f, new Color(1.0f, 0.85f, 0.28f, 0.94f), true);
+			bool murioAr = eneAr.RecibirDano(danoEff, hitPos, direccion * (4.5f * factorEst), esExplosion: false);
+			_jugador?.MostrarConfirmacionImpacto(murioAr);
+			return;
+		}
 		if (col is EnemigoIA enemigo)
 		{
 			CrearPuffVfx(hitPos, hitNormal * 1.5f + Vector3.Up * 0.5f, 0.18f, 0.55f, 0.25f, new Color(0.95f, 0.18f, 0.14f, 0.85f), true);
-			bool murio = enemigo.RecibirDano(dano, hitPos, direccion * (4.0f * factorEst), esExplosion: false);
+			bool murio = enemigo.RecibirDano(danoEff, hitPos, direccion * (4.0f * factorEst), esExplosion: false);
 			_jugador?.MostrarConfirmacionImpacto(murio);
 			return;
 		}
@@ -1107,7 +1739,7 @@ public partial class GestorDestruccion : Node3D
 		{
 			CrearPuffVfx(hitPos, hitNormal * 1.5f + Vector3.Up * 0.5f, 0.18f, 0.52f, 0.24f, new Color(0.95f, 0.16f, 0.12f, 0.88f), true);
 			_audio?.ReproducirImpacto();
-			bool murio = civil.RecibirDano(dano, hitPos, direccion * (4.2f * factorEst), esExplosion: false, deJugador: true);
+			bool murio = civil.RecibirDano(danoEff, hitPos, direccion * (4.2f * factorEst), esExplosion: false, deJugador: true);
 			_jugador?.MostrarConfirmacionImpacto(murio);
 			return;
 		}
@@ -1117,38 +1749,45 @@ public partial class GestorDestruccion : Node3D
 		{
 			CrearPuffVfx(hitPos, hitNormal * 1.5f + Vector3.Up * 0.5f, 0.18f, 0.52f, 0.24f, new Color(0.95f, 0.16f, 0.12f, 0.88f), true);
 			_audio?.ReproducirImpacto();
-			bool murio = mgNpc.RecibirDano(dano, hitPos, direccion * (4.2f * factorEst), esExplosion: false);
+			bool murio = mgNpc.RecibirDano(danoEff, hitPos, direccion * (4.2f * factorEst), esExplosion: false);
 			_jugador?.MostrarConfirmacionImpacto(murio);
 			return;
 		}
 
-		// Impacto sobre carro parqueado (Puerta B: se incendia y explota en cadena!)
+		// Impacto sobre carro parqueado (balas perforan/inutilizan sin explosión de Hollywood; AP/API .50/12.7 baja prob. de incendio lento)
 		if (col != null && col.HasMeta("is_carros_ambient") && _mundo?.Ambientacion != null)
 		{
 			CrearPuffVfx(hitPos + hitNormal * 0.08f, hitNormal * 2.2f + Vector3.Up * 1.1f,
 				0.20f, 0.72f, 0.30f, new Color(1.0f, 0.65f, 0.18f, 0.90f), true);
 			_audio?.ReproducirImpacto();
-			if (_mundo.Ambientacion.DanarCarroEnPunto(hitPos, 22.0f * factorEst, this))
+			CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
+			float danoCarAmb = ObtenerDanoVehiculoArma(armaSlotAudio, danoEff) * falloffDist;
+			bool esIncend = armaSlotAudio == 3 || armaSlotAudio == 7 || armaSlotAudio == 4;
+			if (_mundo.Ambientacion.DanarCarroEnPunto(hitPos, danoCarAmb, this, esBala: true, permiteIgnicionIncendiaria: esIncend))
 			{
 				_jugador?.MostrarConfirmacionImpacto(false);
 			}
 			return;
 		}
 
-		// Impacto sobre árbol (tronco o copa)
+		// Impacto sobre árbol (daño calibrado por calibre vs grosor real Escala² del tronco!)
 		if (col != null && col.HasMeta("is_arboles_ambient") && _mundo?.Ambientacion != null)
 		{
 			_audio?.ReproducirImpacto();
-			bool cayo = _mundo.Ambientacion.DanarArbolEnPunto(hitPos, 22.0f * factorEst, this);
+			float danoArbol = ObtenerDanoArbolArma(armaSlotAudio, danoEff) * falloffDist;
+			bool cayo = _mundo.Ambientacion.DanarArbolEnPunto(hitPos, danoArbol, this);
+			if (!cayo) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMadera: true);
 			_jugador?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
 
-		// Impacto sobre poste de alumbrado
+		// Impacto sobre poste de alumbrado (calibrado por calibre vs poste acero/concreto 120 HP!)
 		if (col != null && col.HasMeta("is_postes_ambient") && _mundo?.Ambientacion != null)
 		{
 			_audio?.ReproducirImpacto();
-			bool cayo = _mundo.Ambientacion.DanarPosteEnPunto(hitPos, 22.0f * factorEst, this);
+			float danoPoste = ObtenerDanoPosteArma(armaSlotAudio, danoEff) * falloffDist;
+			bool cayo = _mundo.Ambientacion.DanarPosteEnPunto(hitPos, danoPoste, this);
+			if (!cayo) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
@@ -1158,6 +1797,17 @@ public partial class GestorDestruccion : Node3D
 		{
 			_audio?.ReproducirImpacto();
 			bool cayo = _mundo.ParqueSantos.DanarRejaPorCollider(col, 26.0f * factorEst, direccion, this);
+			if (!cayo) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
+			_jugador?.MostrarConfirmacionImpacto(cayo);
+			return;
+		}
+
+		// Impacto sobre módulos destructibles de los estadios (José Pérez Colmenares / Olímpico Hermanos Ghersi Páez)
+		if (col != null && col.HasMeta("is_estadio_destructible") && _mundo?.Estadios != null)
+		{
+			_audio?.ReproducirImpacto();
+			bool cayo = _mundo.Estadios.DanarModuloPorCollider(col, 28.0f * factorEst, direccion * 10.0f, this);
+			if (!cayo) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio);
 			_jugador?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
@@ -1167,6 +1817,7 @@ public partial class GestorDestruccion : Node3D
 		{
 			_audio?.ReproducirImpacto();
 			bool cayo = _mundo.ParqueSantos.DanarMobiliarioPorCollider(col, 28.0f * factorEst, direccion * 10.0f, this);
+			if (!cayo) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
@@ -1175,7 +1826,9 @@ public partial class GestorDestruccion : Node3D
 		if (col != null && col.HasMeta("is_semaforos_ambient") && _mundo?.Ambientacion != null)
 		{
 			_audio?.ReproducirImpacto();
-			bool cayo = _mundo.Ambientacion.DanarSemaforoEnPunto(hitPos, 24.0f * factorEst, this);
+			float danoSem = ObtenerDanoPosteArma(armaSlotAudio, danoEff) * falloffDist;
+			bool cayo = _mundo.Ambientacion.DanarSemaforoEnPunto(hitPos, danoSem, this);
+			if (!cayo) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
@@ -1184,6 +1837,7 @@ public partial class GestorDestruccion : Node3D
 		if (col != null && col.HasMeta("is_surtidor_gasolina") && _mundo?.Ambientacion != null)
 		{
 			_audio?.ReproducirImpacto();
+			CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
 			if (_mundo.Ambientacion.DanarSurtidorEnPunto(hitPos, 24.0f * factorEst, this))
 			{
 				_jugador?.MostrarConfirmacionImpacto(false);
@@ -1196,6 +1850,7 @@ public partial class GestorDestruccion : Node3D
 		{
 			_audio?.ReproducirImpacto();
 			bool rompio = _mundo.Ambientacion.DanarTanqueTechoEnPunto(hitPos, 18.0f * factorEst, direccion, this);
+			if (!rompio) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(rompio);
 			return;
 		}
@@ -1205,6 +1860,7 @@ public partial class GestorDestruccion : Node3D
 		{
 			_audio?.ReproducirImpacto();
 			bool rompio = _mundo.Ambientacion.DanarCasetaTechoEnPunto(hitPos, 18.0f * factorEst, direccion, this);
+			if (!rompio) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio);
 			_jugador?.MostrarConfirmacionImpacto(rompio);
 			return;
 		}
@@ -1215,6 +1871,7 @@ public partial class GestorDestruccion : Node3D
 			int tid = (int)col.GetMeta("tanque_agua_dinamico_id");
 			_audio?.ReproducirImpacto();
 			bool rompio = DanarTanqueAguaDinamico(tid, 18.0f * factorEst, hitPos, direccion);
+			if (!rompio) CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(rompio);
 			return;
 		}
@@ -1223,9 +1880,12 @@ public partial class GestorDestruccion : Node3D
 		var puertaHit = PuertaInteractiva.ResolverDesdeCollider(col);
 		if (puertaHit != null)
 		{
-			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 1.4f + Vector3.Up * 0.5f, 0.14f, 0.55f, 0.28f, new Color(1.0f, 0.85f, 0.45f, 0.85f), true);
+			bool esMaderaP = puertaHit.Tipo == TipoPuertaInteractiva.PuertaInteriorMadera;
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 1.4f + Vector3.Up * 0.5f, 0.14f, 0.55f, 0.28f,
+				esMaderaP ? new Color(0.74f, 0.56f, 0.34f, 0.85f) : new Color(1.0f, 0.85f, 0.45f, 0.85f), !esMaderaP);
 			_audio?.ReproducirImpacto();
 			bool arranco = puertaHit.RecibirDano(18.0f * factorEst, hitPos, direccion * 6.0f, this);
+			if (!arranco) CrearMarcaBala(hitPos, hitNormal, direccion, puertaHit, armaSlotAudio, esMetal: !esMaderaP, esMadera: esMaderaP);
 			_jugador?.MostrarConfirmacionImpacto(arranco);
 			return;
 		}
@@ -1238,7 +1898,9 @@ public partial class GestorDestruccion : Node3D
 		if (col is CorotoReactivo corotoHit)
 		{
 			_audio?.ReproducirImpacto();
+			bool esMetalC = corotoHit.Tipo == TipoCoroto.BombonaGas || corotoHit.Tipo == TipoCoroto.Cocina || corotoHit.Tipo == TipoCoroto.Electrodomestico;
 			bool destruyo = corotoHit.RecibirImpacto(18.0f * factorEst, hitPos, direccion, this);
+			if (!destruyo) CrearMarcaBala(hitPos, hitNormal, direccion, corotoHit, armaSlotAudio, esMetal: esMetalC, esMadera: !esMetalC);
 			_jugador?.MostrarConfirmacionImpacto(destruyo);
 			return;
 		}
@@ -1249,7 +1911,8 @@ public partial class GestorDestruccion : Node3D
 
 		if (col is PiezaEstructural piezaDirecta)
 		{
-			piezaDirecta.RecibirDano(18.0f * factorEst, hitPos, direccion * (4.5f * factorEst), this, true);
+			piezaDirecta.RecibirDano(danoEstructural, hitPos, direccion * (4.5f * factorEst), this, true);
+			if (!piezaDirecta.Destruida) CrearMarcaBala(hitPos, hitNormal, direccion, piezaDirecta, armaSlotAudio);
 			_jugador?.MostrarConfirmacionImpacto(piezaDirecta.Destruida);
 			return;
 		}
@@ -1265,12 +1928,18 @@ public partial class GestorDestruccion : Node3D
 				PiezaEstructural masCercana = BuscarPiezaMasCercana(edDest, hitPos, 3.5f);
 				if (masCercana != null)
 				{
-					masCercana.RecibirDano(18.0f * factorEst, hitPos, direccion * (4.5f * factorEst), this, true);
+					masCercana.RecibirDano(danoEstructural, hitPos, direccion * (4.5f * factorEst), this, true);
+					if (!masCercana.Destruida) CrearMarcaBala(hitPos, hitNormal, direccion, masCercana, armaSlotAudio);
 					_jugador?.MostrarConfirmacionImpacto(masCercana.Destruida);
+					return;
 				}
 			}
+			CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio);
 			return;
 		}
+
+		// Asfalto, acera, suelo o cualquier otra superficie sólida: dejar agujero realista por calibre
+		CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio);
 
 		// Si impactó un escombro ya caído, lo patea con física Jolt
 		if (col is RigidBody3D rb)
@@ -1304,7 +1973,12 @@ public partial class GestorDestruccion : Node3D
 			CrearPuffVfx(hitPos, Vector3.Up * 2.4f, 0.34f, 1.25f, 0.42f, new Color(1.0f, 0.42f, 0.08f, 0.88f), true);
 			RegistrarZonaFuego(hitPos, radio: 2.35f, duracion: 8.5f, intensidad: 1.05f, fuente: "llamas de lanzallamas");
 
-			if (col is EnemigoIA enemigo)
+			if (col is EnemigoArProcedural eneArLlama)
+			{
+				bool murioAr = eneArLlama.RecibirDano(24.0f, hitPos, direccion * 2.2f, esExplosion: false);
+				_jugador?.MostrarConfirmacionImpacto(murioAr);
+			}
+			else if (col is EnemigoIA enemigo)
 			{
 				bool murio = enemigo.RecibirDano(20.0f, hitPos, direccion * 2.0f, esExplosion: false);
 				_jugador?.MostrarConfirmacionImpacto(murio);
@@ -1414,14 +2088,30 @@ public partial class GestorDestruccion : Node3D
 		var query = PhysicsRayQueryParameters3D.Create(origen, origen + direccion * 3.5f);
 		query.Exclude = new Godot.Collections.Array<Rid> { excluirJugador };
 		var hit = spaceState.IntersectRay(query);
-		if (hit.Count == 0) return;
+		if (hit.Count == 0)
+		{
+			if (_jugador != null && _jugador.EnModoAr)
+			{
+				Vector3 punta = origen + direccion * 1.65f;
+				CrearPuffVfx(punta, (-direccion + Vector3.Up * 0.8f).Normalized() * 2.2f, 0.14f, 0.55f, 0.22f, new Color(1.0f, 0.72f, 0.18f, 0.92f), true);
+				_audio?.ReproducirImpactoArArma(6, 0.0f);
+			}
+			return;
+		}
 		_audio?.NotificarCorteMotosierra(posAudioRemoto);
 
 		Vector3 hitPos = hit["position"].AsVector3();
 		Vector3 hitNormal = hit["normal"].AsVector3();
 		Node col = hit["collider"].Obj as Node;
 
-		if (col is EnemigoIA enemigo)
+		if (col is EnemigoArProcedural eneArSierra)
+		{
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 3.0f + Vector3.Up * 1.1f, 0.18f, 0.60f, 0.24f, new Color(1.0f, 0.84f, 0.25f, 0.95f), true);
+			_audio?.ReproducirImpacto();
+			bool murioAr = eneArSierra.RecibirDano(54.0f, hitPos, direccion * 6.5f, esExplosion: false);
+			_jugador?.MostrarConfirmacionImpacto(murioAr);
+		}
+		else if (col is EnemigoIA enemigo)
 		{
 			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.8f + Vector3.Up * 1.1f, 0.16f, 0.58f, 0.24f, new Color(0.78f, 0.08f, 0.06f, 0.92f), false);
 			_audio?.ReproducirImpacto();
@@ -1645,6 +2335,12 @@ public partial class GestorDestruccion : Node3D
 		query.CollisionMask = uint.MaxValue;
 		query.Exclude = excl;
 		var hit = spaceState.IntersectRay(query);
+		if (hit.Count == 0 && _jugador != null && _jugador.EnModoAr)
+		{
+			Vector3 posCorteAr = origen + direccion * 1.45f;
+			CrearPuffVfx(posCorteAr, Vector3.Up * 0.9f - direccion * 0.8f, 0.12f, 0.46f, 0.20f, new Color(1.0f, 0.88f, 0.42f, 0.90f), true);
+			_audio?.ReproducirImpactoArArma(esPalanca ? 18 : 17, 0.02f);
+		}
 
 		Node col = hit.Count > 0 ? hit["collider"].Obj as Node : null;
 		Vector3 hitPos = hit.Count > 0 ? hit["position"].AsVector3() : (origen + direccion * (alcance * 0.72f));
@@ -1703,7 +2399,14 @@ public partial class GestorDestruccion : Node3D
 		bool dejarMarcaSuperficie = true;
 		bool audioYaReproducido = false;
 
-		if (col is EnemigoIA enemigo)
+		if (col is EnemigoArProcedural eneArMelee)
+		{
+			dejarMarcaSuperficie = false;
+			bool murioAr = eneArMelee.RecibirDano(danoNpc * 1.1f, hitPos, imp, esExplosion: esPalanca);
+			_jugador?.MostrarConfirmacionImpacto(murioAr);
+			CrearPuffVfx(hitPos, hitNormal * 2.5f + Vector3.Up * 0.8f, 0.14f, 0.48f, 0.22f, new Color(0.86f, 0.86f, 0.28f, 0.94f), true);
+		}
+		else if (col is EnemigoIA enemigo)
 		{
 			dejarMarcaSuperficie = false;
 			_combate?.DesatarCaos(esPalanca ? "palanca del jugador" : "cuchillo del jugador");
@@ -2400,8 +3103,12 @@ public partial class GestorDestruccion : Node3D
 		OrigenExplosion origen = OrigenExplosion.Estandar,
 		int c4InicialEnCadena = 0,
 		bool silenciarAudio = false,
-		VehiculoUrbano vehiculoOrigen = null)
+		VehiculoUrbano vehiculoOrigen = null,
+		float danoEstructuralMax = -1.0f,
+		Vector3? normalSuperficie = null,
+		Node nodoSuperficie = null)
 	{
+		float danoEstBase = danoEstructuralMax >= 0.0f ? danoEstructuralMax : danoMax;
 		// 0. Reacción en cadena lógica: cualquier explosión (granada, RPG, carro u otro C4)
 		// detona las minas C4 dentro de su radio y acumula todo el explosivo en una sola mega-explosión.
 		List<CargaC4> c4Atrapadas = RecolectarC4EnCadena(centro, radio + 1.4f);
@@ -2423,9 +3130,15 @@ public partial class GestorDestruccion : Node3D
 		if (c4Total > 0)
 		{
 			float cargaEquiv = c4Total + (origen == OrigenExplosion.C4 ? 0.0f : 0.65f);
-			radio = Mathf.Clamp(9.8f * Mathf.Pow(cargaEquiv, 0.40f), radio, 34.0f);
-			danoMax = Mathf.Max(danoMax, 360.0f * Mathf.Pow(cargaEquiv, 0.72f));
+			radio = Mathf.Clamp(6.8f * Mathf.Pow(cargaEquiv, 0.42f), radio, 28.0f);
+			danoMax = Mathf.Max(danoMax, 340.0f * Mathf.Pow(cargaEquiv, 0.72f));
+			danoEstBase = Mathf.Max(danoEstBase, 780.0f * Mathf.Pow(cargaEquiv, 0.76f));
 			fuerzaImpulso = Mathf.Clamp(Mathf.Max(fuerzaImpulso, 20.0f * Mathf.Pow(cargaEquiv, 0.35f)), fuerzaImpulso, 58.0f);
+		}
+		bool enAr = _jugador != null && _jugador.EnModoAr;
+		if (!enAr && normalSuperficie.HasValue && origen != OrigenExplosion.GasolineraColosal)
+		{
+			CrearCraterExplosion(centro, normalSuperficie.Value, origen, nodoSuperficie);
 		}
 
 		float escalaBlast = Mathf.Clamp(radio / 9.5f, 1.0f, 4.2f);
@@ -2440,11 +3153,18 @@ public partial class GestorDestruccion : Node3D
 			_combate?.MostrarAlerta($"¡DETONACIÓN ACUMULADA x{c4Total} C4! (Radio {radio:F0} m)", 2.6f);
 		}
 
-		// 1. Despertar y convertir a destructible cualquier edificio intacto tocado por la onda expansiva
-		var recienConvertidos = _mundo?.AsegurarEdificiosDestructiblesEnRadio(centro, radio + (esColosalGas ? 4.5f : 0.6f));
+		// 1. En Modo AR la ciudad 3D está oculta: jamás convertir edificios invisibles en cientos de RigidBody3D!
+		var recienConvertidos = enAr ? null : _mundo?.AsegurarEdificiosDestructiblesEnRadio(centro, radio + (esColosalGas ? 4.5f : 0.6f));
+
+		// 1A. Si el misil/cohete/explosivo impactó directamente una puerta, arrancarla de bisagras de inmediato!
+		if (!enAr && PuertaInteractiva.ResolverDesdeCollider(nodoSuperficie) is PuertaInteractiva puertaImpactada && !puertaImpactada.Arrancada)
+		{
+			Vector3 dirPu = normalSuperficie.HasValue ? -normalSuperficie.Value : Vector3.Up;
+			puertaImpactada.ArrancarDeBisagras((dirPu + Vector3.Up * 0.45f).Normalized() * Mathf.Max(14.0f, fuerzaImpulso), this);
+		}
 
 		// 1B. Interiores reales: revienta vidrios, arranca puertas y despierta/daña corotos (bombonas en cadena)
-		_mundo?.Interiores?.AplicarExplosionEnInteriores(centro, radio, danoMax, fuerzaImpulso);
+		if (!enAr) _mundo?.Interiores?.AplicarExplosionEnInteriores(centro, radio, danoMax, fuerzaImpulso);
 
 		// 2. Audio + Sacudida de cámara proporcional a la distancia y al explosivo acumulado
 		float distJugador = _jugador != null ? _jugador.GlobalPosition.DistanceTo(centro) : 10.0f;
@@ -2473,7 +3193,11 @@ public partial class GestorDestruccion : Node3D
 		}
 		else
 		{
-			if (!silenciarAudio) _audio?.ReproducirExplosion(factorDist, escalaBlast);
+			if (!silenciarAudio)
+			{
+				_audio?.ReproducirExplosion(factorDist, escalaBlast);
+				if (_jugador != null && _jugador.EnModoAr) _audio?.ReproducirExplosionAr(escalaBlast);
+			}
 			_jugador?.AplicarSacudida(factorDist * 0.75f * Mathf.Clamp(Mathf.Sqrt(escalaBlast), 1.0f, 2.2f));
 		}
 
@@ -2486,10 +3210,10 @@ public partial class GestorDestruccion : Node3D
 		}
 		else
 		{
-			if (esAtaqueSatelite)
+			if (esAtaqueSatelite || origen == OrigenExplosion.BombonaGas || radio >= 9.2f)
 			{
-				CrearOndaChoqueHorizontal(centro + Vector3.Up * 0.5f, radio * 1.35f, 0.52f);
-				CrearFlashLuzTemporal(centro + Vector3.Up * 4.0f, 52.0f, 12.0f, 0.62f);
+				CrearOndaChoqueHorizontal(centro + Vector3.Up * 0.45f, radio * 1.25f, 0.46f);
+				CrearFlashLuzTemporal(centro + Vector3.Up * 3.0f, esAtaqueSatelite ? 52.0f : 38.0f, esAtaqueSatelite ? 12.0f : 9.5f, esAtaqueSatelite ? 0.62f : 0.42f);
 			}
 			CrearPuffVfx(centro, Vector3.Up * (1.5f * escalaBlast), 0.8f * escalaBlast, radio * 0.90f, 0.28f * Mathf.Sqrt(escalaBlast), new Color(1.0f, 0.56f, 0.12f, 0.94f), true);
 			CrearPuffVfx(centro + Vector3.Up * 0.5f, Vector3.Up * (2.5f * escalaBlast), 0.6f * escalaBlast, radio * 0.60f, 0.20f * Mathf.Sqrt(escalaBlast), new Color(1.0f, 0.92f, 0.48f, 0.96f), true);
@@ -2498,7 +3222,7 @@ public partial class GestorDestruccion : Node3D
 				CrearPuffVfx(centro + Vector3.Up * 1.4f, Vector3.Up * (4.2f * escalaBlast), 1.0f * escalaBlast, radio * 1.08f, 0.42f * escalaBlast, new Color(1.0f, 0.42f, 0.08f, 0.86f), true);
 			}
 
-			int numHumos = Math.Min(12, 6 + c4Total);
+			int numHumos = enAr ? Math.Min(4, 3 + c4Total / 3) : Math.Min(12, 6 + c4Total);
 			for (int i = 0; i < numHumos; i++)
 			{
 				Vector3 dir = new Vector3((float)GD.RandRange(-1.0, 1.0), (float)GD.RandRange(0.2, 1.2), (float)GD.RandRange(-1.0, 1.0)).Normalized();
@@ -2519,7 +3243,7 @@ public partial class GestorDestruccion : Node3D
 		var afectados = new HashSet<EdificioDestructible>();
 		bool huboDestruccion = false;
 
-		if (_mundo != null)
+		if (_mundo != null && !enAr)
 		{
 			foreach (var ed in _mundo.ObtenerEdificiosDestructibles())
 			{
@@ -2529,18 +3253,22 @@ public partial class GestorDestruccion : Node3D
 				if (centro.X < r.MinX - radio - 2.0f || centro.X > r.MaxX + radio + 2.0f) continue;
 				if (centro.Z < r.MinZ - radio - 2.0f || centro.Z > r.MaxZ + radio + 2.0f) continue;
 
+				// Arrancar/dañar puertas propias del edificio destructible (antes quedaban intactas frente a RPG/ATGM!)
+				ed.AplicarExplosionAPuertasPropias(centro, radio, danoMax, fuerzaImpulso, this);
+
 				foreach (var pz in ed.ObtenerPiezas())
 				{
 					if (pz == null || !IsInstanceValid(pz) || pz.Destruida) continue;
 
 					Vector3 delta = pz.GlobalPosition - centro;
-					float dSq = delta.LengthSquared();
-					if (dSq > radioSq) continue;
+					float halfExt = Mathf.Min(2.8f, pz.TamanoAprox.Length() * 0.36f);
+					float distCentro = delta.Length();
+					float dist = Mathf.Max(0.0f, distCentro - halfExt);
+					if (dist > radio) continue;
 
-					float dist = Mathf.Sqrt(dSq);
 					float falloff = 1.0f - (dist / radio);
-					float dano = danoMax * (0.25f + 0.75f * falloff);
-					Vector3 dirEmpuje = dist > 0.1f ? (delta / dist) : Vector3.Up;
+					float dano = danoEstBase * (0.30f + 0.70f * falloff);
+					Vector3 dirEmpuje = distCentro > 0.1f ? (delta / distCentro) : Vector3.Up;
 					Vector3 imp = (dirEmpuje + Vector3.Up * 0.45f).Normalized() * (fuerzaImpulso * (0.4f + 0.6f * falloff));
 
 					if (pz.RecibirDano(dano, centro, imp, this, evaluarColapso: false))
@@ -2557,22 +3285,28 @@ public partial class GestorDestruccion : Node3D
 			_jugador?.MostrarConfirmacionImpacto(true);
 		}
 
-		// 4B. Daño explosivo radial a NPCs, carros parqueados, estaciones de gasolina, árboles, postes, techos y blindados
+		// 4B. Daño explosivo radial a NPCs, enemigos AR procedurales y (solo fuera de AR) props de la ciudad
 		_combate?.AplicarExplosionAEnemigos(centro, radio, danoMax, fuerzaImpulso);
-		if (!esColosalGas)
+		_mundo?.ModoAr?.AplicarExplosionAEnemigosAr(centro, radio, danoMax, fuerzaImpulso);
+		if (!enAr)
 		{
-			_mundo?.Ambientacion?.AplicarExplosionACarros(centro, radio, danoMax, this);
-			_mundo?.Ambientacion?.AplicarExplosionAEstaciones(centro, radio, danoMax, this);
-			_mundo?.Ambientacion?.AplicarExplosionAArbolesYPostes(centro, radio, danoMax, this);
-			_mundo?.Ambientacion?.AplicarExplosionATechos(centro, radio, danoMax, fuerzaImpulso, this);
+			if (!esColosalGas)
+			{
+				_mundo?.Ambientacion?.AplicarExplosionACarros(centro, radio, danoMax, this);
+				_mundo?.Ambientacion?.AplicarExplosionAEstaciones(centro, radio, danoMax, this);
+				_mundo?.Ambientacion?.AplicarExplosionAArbolesYPostes(centro, radio, danoMax, this);
+				_mundo?.Ambientacion?.AplicarExplosionATechos(centro, radio, danoMax, fuerzaImpulso, this);
+			}
+			_mundo?.Ambientacion?.ActivarPanicoPorExplosion(centro, radio, origen);
+			_mundo?.MinasGrill?.NotificarExplosion(centro, radio);
+			_mundo?.DirectorMision?.NotificarExplosionMision(centro, radio);
+			_mundo?.Vehiculos?.AplicarExplosionAVehiculos(centro, radio, danoMax, fuerzaImpulso, this, origen, vehiculoOrigen);
+			_mundo?.ParqueSantos?.AplicarExplosionAReja(centro, radio, danoMax, fuerzaImpulso, this);
+			_mundo?.ParqueSantos?.AplicarExplosionAMobiliario(centro, radio, danoMax, fuerzaImpulso, this);
+			_mundo?.Estadios?.AplicarExplosion(centro, radio, danoMax, fuerzaImpulso, this);
+			_mundo?.Senalizacion?.AplicarExplosionAPostes(centro, radio, this);
+			AplicarExplosionATanquesAguaDinamicos(centro, radio, danoMax, fuerzaImpulso);
 		}
-		_mundo?.Ambientacion?.ActivarPanicoPorExplosion(centro, radio, origen);
-		_mundo?.MinasGrill?.NotificarExplosion(centro, radio);
-		_mundo?.Vehiculos?.AplicarExplosionAVehiculos(centro, radio, danoMax, fuerzaImpulso, this, origen, vehiculoOrigen);
-		_mundo?.ParqueSantos?.AplicarExplosionAReja(centro, radio, danoMax, fuerzaImpulso, this);
-		_mundo?.ParqueSantos?.AplicarExplosionAMobiliario(centro, radio, danoMax, fuerzaImpulso, this);
-		_mundo?.Senalizacion?.AplicarExplosionAPostes(centro, radio, this);
-		AplicarExplosionATanquesAguaDinamicos(centro, radio, danoMax, fuerzaImpulso);
 
 		var tanques = _mundo?.ObtenerTanques();
 		if (tanques != null && origen != OrigenExplosion.Carro)
@@ -2649,7 +3383,7 @@ public partial class GestorDestruccion : Node3D
 		}
 		else if (origen == OrigenExplosion.BombonaGas)
 		{
-			RegistrarZonaFuego(centro, radio: 3.4f, duracion: 18.0f, intensidad: 1.20f, fuente: "fuga de gas en llamas");
+			RegistrarZonaFuego(centro, radio: 5.2f, duracion: 22.0f, intensidad: 1.45f, fuente: "fuga de gas en llamas");
 		}
 		else if (origen == OrigenExplosion.C4 || origen == OrigenExplosion.CoheteRpg || origen == OrigenExplosion.Atgm || origen == OrigenExplosion.CanonTanque)
 		{
@@ -3330,44 +4064,66 @@ public partial class GestorDestruccion : Node3D
 		}
 	}
 
+	private readonly Stack<VfxPuff> _poolVfxLibres = new();
+
 	public void CrearPuffVfx(Vector3 pos, Vector3 vel, float escIni, float escFin, float dur, Color col, bool esFuego)
 	{
+		VfxPuff slot = null;
 		if (_vfx.Count >= MaxVfxActivos)
 		{
-			var v0 = _vfx[0];
-			if (v0.Nodo != null && IsInstanceValid(v0.Nodo)) v0.Nodo.QueueFree();
+			// Reciclar el puff más antiguo en sitio (0 QueueFree, 0 allocs!)
+			slot = _vfx[0];
 			_vfx.RemoveAt(0);
 		}
-
-		var mat = new StandardMaterial3D
+		else
 		{
-			AlbedoColor = col,
-			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-			ShadingMode = esFuego ? BaseMaterial3D.ShadingModeEnum.Unshaded : BaseMaterial3D.ShadingModeEnum.PerVertex,
-			Roughness = 1.0f
-		};
+			while (_poolVfxLibres.Count > 0)
+			{
+				var cand = _poolVfxLibres.Pop();
+				if (cand?.Nodo != null && IsInstanceValid(cand.Nodo) && cand.Mat != null)
+				{
+					slot = cand;
+					break;
+				}
+			}
+		}
 
-		var mesh = new MeshInstance3D
+		if (slot == null || slot.Nodo == null || !IsInstanceValid(slot.Nodo) || slot.Mat == null)
 		{
-			Mesh = MallaEsferaVfx,
-			Position = pos,
-			Scale = Vector3.One * escIni,
-			MaterialOverride = mat,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-		};
-		AddChild(mesh);
+			var mat = new StandardMaterial3D
+			{
+				AlbedoColor = col,
+				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+				ShadingMode = esFuego ? BaseMaterial3D.ShadingModeEnum.Unshaded : BaseMaterial3D.ShadingModeEnum.PerVertex,
+				Roughness = 1.0f
+			};
+			var mesh = new MeshInstance3D
+			{
+				Mesh = MallaEsferaVfx,
+				Position = pos,
+				Scale = Vector3.One * escIni,
+				MaterialOverride = mat,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+			};
+			AddChild(mesh);
+			slot = new VfxPuff { Nodo = mesh, Mat = mat };
+		}
+		else
+		{
+			slot.Mat.AlbedoColor = col;
+			slot.Mat.ShadingMode = esFuego ? BaseMaterial3D.ShadingModeEnum.Unshaded : BaseMaterial3D.ShadingModeEnum.PerVertex;
+			slot.Nodo.Position = pos;
+			slot.Nodo.Scale = Vector3.One * escIni;
+			slot.Nodo.Visible = true;
+		}
 
-		_vfx.Add(new VfxPuff
-		{
-			Nodo = mesh,
-			Mat = mat,
-			Velocidad = vel,
-			Edad = 0.0f,
-			Duracion = dur,
-			EscalaInicial = escIni,
-			EscalaFinal = escFin,
-			ColorBase = col
-		});
+		slot.Velocidad = vel;
+		slot.Edad = 0.0f;
+		slot.Duracion = dur;
+		slot.EscalaInicial = escIni;
+		slot.EscalaFinal = escFin;
+		slot.ColorBase = col;
+		_vfx.Add(slot);
 	}
 
 	public override void _PhysicsProcess(double delta)
@@ -3517,7 +4273,7 @@ public partial class GestorDestruccion : Node3D
 					// RKG-3 detona al impacto (espoleta instantánea HEAT al tocar el objetivo!)
 					if (g.Nodo != null && IsInstanceValid(g.Nodo)) g.Nodo.QueueFree();
 					_granadas.RemoveAt(i);
-					DetonarExplosion(hitPos + n * 0.12f, radio: 6.5f, danoMax: 290.0f, fuerzaImpulso: 14.0f, OrigenExplosion.GranadaAt);
+					DetonarExplosion(hitPos + n * 0.12f, radio: 10.2f, danoMax: 380.0f, fuerzaImpulso: 25.0f, OrigenExplosion.GranadaAt, danoEstructuralMax: 1180.0f, normalSuperficie: n, nodoSuperficie: hit["collider"].Obj as Node);
 					continue;
 				}
 				g.Posicion = hitPos + n * 0.14f;
@@ -3562,7 +4318,12 @@ public partial class GestorDestruccion : Node3D
 				}
 				else
 				{
-					DetonarExplosion(posExp, radio: 8.5f, danoMax: 220.0f, fuerzaImpulso: 16.0f, esRkg ? OrigenExplosion.GranadaAt : OrigenExplosion.Granada);
+					Vector3 nM = Vector3.Up;
+					Node colM = null;
+					var hM = spaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(posExp + Vector3.Up * 0.25f, posExp + Vector3.Down * 1.15f));
+					if (hM.Count > 0) { nM = hM["normal"].AsVector3(); colM = hM["collider"].Obj as Node; }
+					// Granadas con poder real de demolición: M67 abre boquetes en casas/paredes y RKG-3 demuele estructuras y blindaje!
+					DetonarExplosion(posExp, radio: esRkg ? 10.2f : 9.6f, danoMax: esRkg ? 380.0f : 310.0f, fuerzaImpulso: esRkg ? 25.0f : 22.0f, esRkg ? OrigenExplosion.GranadaAt : OrigenExplosion.Granada, danoEstructuralMax: esRkg ? 1180.0f : 760.0f, normalSuperficie: hM.Count > 0 ? nM : (Vector3?)null, nodoSuperficie: colM);
 				}
 			}
 		}
@@ -3606,12 +4367,16 @@ public partial class GestorDestruccion : Node3D
 			}
 
 			var hit = spaceState.IntersectRay(query);
-			if (hit.Count > 0 || c.Vida <= 0.0f)
+			bool impactoSalaAr = _jugador != null && _jugador.EnModoAr && c.Posicion.DistanceSquaredTo(_jugador.GlobalPosition) >= 9.0f * 9.0f;
+			if (hit.Count > 0 || c.Vida <= 0.0f || impactoSalaAr)
 			{
 				Vector3 posImpacto = hit.Count > 0 ? hit["position"].AsVector3() : sigPos;
+				Vector3? nRpg = hit.Count > 0 ? hit["normal"].AsVector3() : (Vector3?)null;
+				Node colRpg = hit.Count > 0 ? hit["collider"].Obj as Node : null;
 				if (c.Nodo != null && IsInstanceValid(c.Nodo)) c.Nodo.QueueFree();
 				_cohetes.RemoveAt(i);
-				DetonarExplosion(posImpacto, radio: 8.0f, danoMax: 245.0f, fuerzaImpulso: 16.0f, OrigenExplosion.CoheteRpg);
+				// PG-7VL HEAT 93mm: alto poder de demolición y onda expansiva contundente contra vehículos y edificios
+				DetonarExplosion(posImpacto, radio: 8.8f, danoMax: 340.0f, fuerzaImpulso: 26.0f, OrigenExplosion.CoheteRpg, danoEstructuralMax: 1120.0f, normalSuperficie: nRpg, nodoSuperficie: colRpg);
 				continue;
 			}
 
@@ -3680,11 +4445,13 @@ public partial class GestorDestruccion : Node3D
 			if (hit.Count > 0 || m.Posicion.DistanceSquaredTo(m.Objetivo) < 2.2f * 2.2f || m.Edad > 8.5f)
 			{
 				Vector3 posImp = hit.Count > 0 ? hit["position"].AsVector3() : m.Objetivo;
+				Vector3? nAtgm = hit.Count > 0 ? hit["normal"].AsVector3() : Vector3.Up;
+				Node colAtgm = hit.Count > 0 ? hit["collider"].Obj as Node : null;
 				if (m.Nodo != null && IsInstanceValid(m.Nodo)) m.Nodo.QueueFree();
 				_atgms.RemoveAt(i);
-				// Tándem doble destello: precursor ERA + penetración principal Top-Attack
+				// Tándem doble destello: precursor ERA + penetración principal Top-Attack (8.4 kg HEAT Javelin)
 				CrearPuffVfx(posImp + Vector3.Up * 0.4f, Vector3.Up * 3.0f, 0.6f, 2.8f, 0.20f, new Color(1.0f, 0.95f, 0.72f, 0.96f), true);
-				DetonarExplosion(posImp, radio: 11.2f, danoMax: 540.0f, fuerzaImpulso: 28.0f, OrigenExplosion.Atgm);
+				DetonarExplosion(posImp, radio: 11.5f, danoMax: 560.0f, fuerzaImpulso: 34.0f, OrigenExplosion.Atgm, danoEstructuralMax: 1650.0f, normalSuperficie: nAtgm, nodoSuperficie: colAtgm);
 				continue;
 			}
 
@@ -3743,8 +4510,8 @@ public partial class GestorDestruccion : Node3D
 					Vector3 pos = c4.Posicion;
 					if (c4.Nodo != null && IsInstanceValid(c4.Nodo)) c4.Nodo.QueueFree();
 					_cargasC4.RemoveAt(i);
-					// C4 tiene mayor poder demolitivo y se acumula con cualquier otra mina cercana en cadena
-					DetonarExplosion(pos, radio: 9.8f, danoMax: 360.0f, fuerzaImpulso: 20.0f, OrigenExplosion.C4, c4InicialEnCadena: 1);
+					// C4 (RDX): carga de demolición pesada; cada mina adicional acumula energía en cadena
+					DetonarExplosion(pos, radio: 10.5f, danoMax: 440.0f, fuerzaImpulso: 28.0f, OrigenExplosion.C4, c4InicialEnCadena: 1, danoEstructuralMax: 1350.0f, normalSuperficie: Vector3.Up);
 					i = Math.Min(i, _cargasC4.Count);
 				}
 			}
@@ -4052,7 +4819,11 @@ public partial class GestorDestruccion : Node3D
 			p.Edad += dt;
 			if (p.Edad >= p.Duracion || p.Nodo == null || !IsInstanceValid(p.Nodo))
 			{
-				if (p.Nodo != null && IsInstanceValid(p.Nodo)) p.Nodo.QueueFree();
+				if (p.Nodo != null && IsInstanceValid(p.Nodo))
+				{
+					p.Nodo.Visible = false;
+					_poolVfxLibres.Push(p);
+				}
 				_vfx.RemoveAt(i);
 				continue;
 			}

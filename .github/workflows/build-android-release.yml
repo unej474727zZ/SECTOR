@@ -1,0 +1,224 @@
+name: Build Android APK & Publish Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_RELEASE: "4.7.2-stable"
+  GODOT_TEMPLATE_DIR: "4.7.2.stable.mono"
+  APK_NAME: "Sector5_Maracay.apk"
+
+jobs:
+  build-android:
+    name: Build & Publish Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version metadata
+        id: meta
+        shell: bash
+        run: |
+          python3 - << 'EOF'
+          import json, os
+          with open("build_meta.json", "r", encoding="utf-8") as f:
+              meta = json.load(f)
+          ver_name = str(meta.get("bin_version_name", "1.0"))
+          ver_code = str(meta.get("bin_version", 1))
+          pck_ver = str(meta.get("pck_version", 1))
+          changelog = str(meta.get("changelog", "")).replace("\n", " ").strip()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version_name={ver_name}\n")
+              out.write(f"version_code={ver_code}\n")
+              out.write(f"pck_version={pck_ver}\n")
+              out.write(f"changelog={changelog}\n")
+          print(f"Detected version: v{ver_name} (bin={ver_code}, pck=r{pck_ver})")
+          EOF
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup .NET 8 and .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+
+      - name: Setup Android SDK components
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMGR="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager 2>/dev/null | sort -r | head -n 1)"
+          if [ -z "$SDKMGR" ]; then
+            echo "ERROR: sdkmanager not found in $SDK_ROOT" >&2
+            exit 1
+          fi
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          echo "BUILD_TOOLS=$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_ENV"
+
+      - name: Cache Godot editor & export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/godot-ci
+          key: godot-${{ env.GODOT_RELEASE }}-mono-linux-v1
+
+      - name: Download Godot 4.7.2 mono editor & export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p ~/.cache/godot-ci
+          curl -fSL -o ~/.cache/godot-ci/godot_editor.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_mono_linux_x86_64.zip"
+          curl -fSL -o ~/.cache/godot-ci/export_templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_mono_export_templates.tpz"
+
+      - name: Install Godot editor & Android export templates
+        shell: bash
+        run: |
+          mkdir -p ~/godot_bin ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}
+          unzip -q -o ~/.cache/godot-ci/godot_editor.zip -d ~/godot_bin
+          GODOT_BIN="$(find ~/godot_bin -maxdepth 2 -type f -name 'Godot_v*.x86_64' | head -n 1)"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          echo "Godot binary: $GODOT_BIN"
+
+          unzip -q -o ~/.cache/godot-ci/export_templates.tpz -d /tmp/godot_tpl
+          mv /tmp/godot_tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/
+          rm -rf /tmp/godot_tpl
+
+      - name: Prepare Android Gradle build template + custom overrides
+        shell: bash
+        run: |
+          rm -rf android/build
+          mkdir -p android/build
+          unzip -q -o ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/android_source.zip -d android/build
+          printf "%s" "${GODOT_TEMPLATE_DIR}" > android/.build_version
+          if [ -d android_overrides/src/main ]; then
+            cp -rf android_overrides/src/main/* android/build/src/main/
+          fi
+          ls -la android/build/src/main/java/com/godot/game/
+
+      - name: Restore or create Android debug keystore
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            echo "Restored debug.keystore from GitHub Secret."
+          else
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated temporary debug.keystore (add ANDROID_DEBUG_KEYSTORE_BASE64 secret to match PC signature)."
+          fi
+
+      - name: Configure Godot editor settings
+        shell: bash
+        run: |
+          mkdir -p ~/.config/godot
+          cat << EOF > ~/.config/godot/editor_settings-4.7.tres
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_SDK_ROOT}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${HOME}/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Build .NET solution
+        shell: bash
+        run: |
+          dotnet build sector5.csproj
+
+      - name: Export Android APK
+        shell: bash
+        run: |
+          mkdir -p build/android
+          "$GODOT_BIN" --headless --path "$PWD" --import || true
+          "$GODOT_BIN" --headless --path "$PWD" --export-debug "Android" "build/android/${APK_NAME}"
+
+      - name: Re-align (16KB), sign (v1+v2+v3) & verify APK
+        shell: bash
+        run: |
+          APK="build/android/${APK_NAME}"
+          ALIGNED="build/android/${APK_NAME}.aligned.apk"
+          "$BUILD_TOOLS/zipalign" -f -P 16 4 "$APK" "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks ~/.android/debug.keystore \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$APK" \
+            "$ALIGNED"
+          rm -f "$ALIGNED" "${APK}.idsig"
+          "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$APK"
+          "$BUILD_TOOLS/zipalign" -c -P 16 4 "$APK"
+
+          VER_APK="build/android/Sector5_Maracay_v${{ steps.meta.outputs.version_name }}.apk"
+          cp -f "$APK" "$VER_APK"
+          sha256sum "$APK" "$VER_APK" > build/android/SHA256SUMS.txt
+          ls -lh build/android/
+
+      - name: Clean old versioned APKs from latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            ASSETS=$(gh release view latest --json assets --jq '.assets[].name' | grep '^Sector5_Maracay_v.*\.apk$' || true)
+            for asset in $ASSETS; do
+              echo "Deleting old asset: $asset"
+              gh release delete-asset latest "$asset" --yes || true
+            done
+          fi
+
+      - name: Publish APK to GitHub Releases (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Maracay Destructible APK — v${{ steps.meta.outputs.version_name }} (bin #${{ steps.meta.outputs.version_code }})"
+          body: |
+            Compilación automática de Android (`arm64-v8a`) generada desde `${{ github.sha }}`.
+
+            - **Versión:** `v${{ steps.meta.outputs.version_name }}` (bin `#${{ steps.meta.outputs.version_code }}`, pck `r${{ steps.meta.outputs.pck_version }}`)
+            - **Cambios:** ${{ steps.meta.outputs.changelog }}
+
+            Descarga **`Sector5_Maracay.apk`** (enlace siempre actualizado) o **`Sector5_Maracay_v${{ steps.meta.outputs.version_name }}.apk`**.
+          make_latest: "true"
+          files: |
+            build/android/Sector5_Maracay.apk
+            build/android/Sector5_Maracay_v${{ steps.meta.outputs.version_name }}.apk
+            build/android/SHA256SUMS.txt

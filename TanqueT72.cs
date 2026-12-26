@@ -31,6 +31,7 @@ public partial class TanqueT72 : CharacterBody3D
 
 	// Sistemas realistas de daño localizado y contramedidas modernas
 	public bool EsHostil { get; private set; } = false;
+	public bool ControladoPorMision { get; set; } = false;
 	public bool Destruido { get; private set; } = false;
 	public bool OrugasRotas { get; private set; } = false;
 	public bool MotorDestruido { get; private set; } = false;
@@ -810,11 +811,34 @@ void fragment() {
 		vel.X = velFinal2D.X;
 		vel.Z = velFinal2D.Y;
 
-		if (!IsOnFloor()) vel.Y -= _gravedad * dt;
-		else vel.Y = Mathf.Min(vel.Y, 0.0f);
+		if (!IsOnFloor()) vel.Y = Mathf.Clamp(vel.Y - _gravedad * 1.35f * dt, -24.0f, 1.6f);
+		else vel.Y = -0.35f;
 
 		Velocity = vel;
-		MoverConSubidaEscalon(frente, nuevaProy, dt, maxAlturaEscalon: 1.35f);
+		MoverConSubidaEscalon(frente, nuevaProy, dt, maxAlturaEscalon: 0.90f);
+
+		// Blindaje anti-catapulta para el T-72 (46 toneladas jamás pueden salir volando a las nubes!)
+		if (Velocity.Y > 1.6f) Velocity = new Vector3(Velocity.X, 1.6f, Velocity.Z);
+		if (_mundo != null)
+		{
+			float yTerreno = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
+			if (GlobalPosition.Y > yTerreno + 2.4f)
+			{
+				var spGuard = GetWorld3D()?.DirectSpaceState;
+				bool pisoCerca = false;
+				if (spGuard != null)
+				{
+					var qG = PhysicsRayQueryParameters3D.Create(GlobalPosition + Vector3.Up * 0.5f, GlobalPosition + Vector3.Down * 1.9f);
+					qG.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
+					pisoCerca = spGuard.IntersectRay(qG).Count > 0;
+				}
+				if (!pisoCerca)
+				{
+					GlobalPosition = new Vector3(GlobalPosition.X, Mathf.Min(GlobalPosition.Y, yTerreno + 1.25f), GlobalPosition.Z);
+					Velocity = new Vector3(Velocity.X, Mathf.Min(Velocity.Y, -6.5f), Velocity.Z);
+				}
+			}
+		}
 
 		// Suspensión visual al acelerar/frenar/girar
 		float pitchObj = Mathf.Clamp((nuevaProy - velProy) * 0.035f, -0.055f, 0.055f);
@@ -978,7 +1002,7 @@ void fragment() {
 			_retrocesoCanonNodo.Position = new Vector3(0.0f, 0.0f, _retrocesoCanon);
 		}
 
-		if (EsHostil && !Ocupado && !Destruido)
+		if (EsHostil && !Ocupado && !Destruido && !ControladoPorMision)
 		{
 			ActualizarIaTanqueHostil(dt);
 		}
@@ -1493,7 +1517,8 @@ void fragment() {
 		// Apuntado de torreta hostil (si las ópticas están intactas, rastrea y dispara ráfaga de aviso dentro de 95m)
 		if (!OpticasCegadas && pilotoObj != null && !pilotoObj.EstaMuerto && distJug < 95.0f && _pivoteTorreta != null)
 		{
-			Vector3 target = pilotoObj.GlobalPosition + Vector3.Up * 1.1f;
+			float altTarget = pilotoObj.EnVehiculo ? 1.15f : (pilotoObj.EnProne ? 0.34f : 1.12f);
+			Vector3 target = pilotoObj.GlobalPosition + Vector3.Up * altTarget;
 			Vector3 localAim = _chasisVisual.GlobalTransform.AffineInverse() * target;
 			float tgtYaw = Mathf.Atan2(-localAim.X, -localAim.Z);
 			_yawTorreta = Mathf.RotateToward(_yawTorreta, tgtYaw, Mathf.DegToRad(52.0f) * dt);
@@ -1504,15 +1529,24 @@ void fragment() {
 				var space = GetWorld3D().DirectSpaceState;
 				Vector3 ori = _bocaMg.GlobalPosition;
 				var q = PhysicsRayQueryParameters3D.Create(ori, target);
+				q.CollisionMask = 1;
 				q.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
 				var hit = space.IntersectRay(q);
-				if (hit.Count == 0 || hit["collider"].Obj == pilotoObj || (pilotoObj.EnVehiculo && hit["collider"].Obj is CharacterBody3D))
+				bool bloqueadoPorMuro = false;
+				if (hit.Count > 0)
+				{
+					var colH = hit["collider"].Obj;
+					bool esJugOVeh = colH == pilotoObj
+						|| (pilotoObj.EnVehiculo && (colH == pilotoObj.VehiculoActual || colH == pilotoObj.MotoActual || colH == pilotoObj.TanqueActual));
+					if (!esJugOVeh) bloqueadoPorMuro = true;
+				}
+				if (!bloqueadoPorMuro)
 				{
 					_iaDisparoCooldown = (float)GD.RandRange(2.4, 3.8);
 					Vector3 dir = (target - ori).Normalized();
 					_combate?.CrearTrazadora(ori, target, esEnemiga: true);
 					_gestor?.Audio?.ReproducirAmetralladoraTanque(GlobalPosition);
-					if (!pilotoObj.ModoSandbox && GD.Randf() < 0.45f)
+					if (!pilotoObj.ModoSandbox && !SistemaMisiones.EnModoMision && GD.Randf() < 0.45f)
 					{
 						pilotoObj.RecibirDano(pilotoObj.EnTanque ? 6.0f : 14.0f, GlobalPosition);
 					}
@@ -1529,6 +1563,7 @@ void fragment() {
 	{
 		Vector3 posAntes = GlobalPosition;
 		MoveAndSlide();
+		if (Velocity.Y > 1.6f) Velocity = new Vector3(Velocity.X, 1.6f, Velocity.Z);
 
 		if (Mathf.Abs(velLin) < 0.35f) return;
 		Vector3 avanceReal = GlobalPosition - posAntes;
@@ -1545,12 +1580,18 @@ void fragment() {
 				tocoCalleOEscalon = true;
 				break;
 			}
-			if (Mathf.Abs(col.GetNormal().Y) < 0.65f) tocoCalleOEscalon = true;
+			if (col.GetCollider() is Node nCol && !nCol.HasMeta("is_building_chunk") && !nCol.HasMeta("interior_building_id") && !nCol.HasMeta("destructible_building_id") && !(nCol is RigidBody3D) && Mathf.Abs(col.GetNormal().Y) < 0.65f)
+			{
+				tocoCalleOEscalon = true;
+			}
 		}
 		if (!tocoCalleOEscalon) return;
 
-		Vector3 pasoHoriz = dirHoriz * Mathf.Sign(velLin) * Mathf.Max(esperado, 0.45f);
-		foreach (float h in new[] { 0.38f, 0.76f, 1.12f, maxAlturaEscalon })
+		float ySueloBase = _mundo != null ? _mundo.ObtenerAlturaSuelo(posAntes.X, posAntes.Z) : posAntes.Y;
+		if (posAntes.Y > ySueloBase + 1.45f) return;
+
+		Vector3 pasoHoriz = dirHoriz * Mathf.Sign(velLin) * Mathf.Max(esperado, 0.42f);
+		foreach (float h in new[] { 0.36f, Mathf.Min(0.85f, maxAlturaEscalon) })
 		{
 			Transform3D tArriba = GlobalTransform;
 			tArriba.Origin = posAntes + Vector3.Up * h;
@@ -1558,15 +1599,16 @@ void fragment() {
 			{
 				Vector3 posSobre = tArriba.Origin + pasoHoriz;
 				var space = GetWorld3D().DirectSpaceState;
-				var q = PhysicsRayQueryParameters3D.Create(posSobre + Vector3.Up * 0.4f, posSobre + Vector3.Down * (h + 0.8f));
+				var q = PhysicsRayQueryParameters3D.Create(posSobre + Vector3.Up * 0.25f, posSobre + Vector3.Down * (h + 0.65f));
 				q.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
 				var hit = space.IntersectRay(q);
 				if (hit.Count > 0)
 				{
 					Vector3 hp = hit["position"].AsVector3();
-					if (hp.Y - posAntes.Y <= maxAlturaEscalon + 0.15f)
+					Vector3 hn = hit["normal"].AsVector3();
+					if (hn.Y >= 0.72f && hp.Y - posAntes.Y >= -0.25f && hp.Y - posAntes.Y <= maxAlturaEscalon && hp.Y <= ySueloBase + 1.45f)
 					{
-						GlobalPosition = new Vector3(posSobre.X, hp.Y + 0.04f, posSobre.Z);
+						GlobalPosition = new Vector3(posSobre.X, hp.Y + 0.03f, posSobre.Z);
 						return;
 					}
 				}
@@ -1727,9 +1769,10 @@ void fragment() {
 				else if (colC.HasMeta("is_semaforos_ambient")) _mundo?.Ambientacion?.DanarSemaforoEnPunto(posBocaImp, 500.0f, _gestor);
 				else if (colC.HasMeta("is_mobiliario_parque")) _mundo?.ParqueSantos?.DanarMobiliarioPorCollider(colC, 500.0f, dir, _gestor);
 				else if (colC.HasMeta("is_reja_parque")) _mundo?.ParqueSantos?.DanarRejaPorCollider(colC, 500.0f, dir, _gestor);
+				else if (colC.HasMeta("is_estadio_destructible")) _mundo?.Estadios?.DanarModuloPorCollider(colC, 520.0f, dir * 18.0f, _gestor);
 				else if (colC.HasMeta("is_carros_ambient")) _mundo?.Ambientacion?.DanarCarroEnPunto(posBocaImp, 500.0f, _gestor);
 			}
-			_gestor.DetonarExplosion(posBocaImp, radio: 14.5f, danoMax: 520.0f, fuerzaImpulso: 34.0f, GestorDestruccion.OrigenExplosion.CanonTanque);
+			_gestor.DetonarExplosion(posBocaImp, radio: 8.8f, danoMax: 480.0f, fuerzaImpulso: 30.0f, GestorDestruccion.OrigenExplosion.CanonTanque, danoEstructuralMax: 680.0f, normalSuperficie: hitC["normal"].AsVector3(), nodoSuperficie: hitC["collider"].Obj as Node);
 			return;
 		}
 
@@ -1751,8 +1794,9 @@ void fragment() {
 		{
 			Nodo = nodo,
 			Posicion = origen,
-			Velocidad = dir * 120.0f,
-			Vida = 3.2f,
+			// 125mm 2A46 HE-FRAG 3OF26 (real 750-850 m/s; escalado a 280 m/s para trazador visible y alcance ~840m en mapa)
+			Velocidad = dir * 280.0f,
+			Vida = 3.0f,
 			AcumHumo = 0.0f
 		});
 	}
@@ -1776,7 +1820,8 @@ void fragment() {
 		_gestor.CrearPuffVfx(origen, dir * 3.0f, 0.14f, 0.42f, 0.09f, new Color(1.0f, 0.85f, 0.35f, 0.92f), true);
 
 		var space = GetWorld3D().DirectSpaceState;
-		Vector3 destino = origen + dir * 210.0f;
+		// NSVT 12.7x108mm: ~17-18 kJ, alcance efectivo terrestre 1,200m (real 1,500-2,000m)
+		Vector3 destino = origen + dir * 1200.0f;
 		var q = PhysicsRayQueryParameters3D.Create(origen, destino);
 		q.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
 		if (_piloto != null) q.Exclude.Add(_piloto.GetRid());
@@ -1793,7 +1838,7 @@ void fragment() {
 		if (col is EnemigoIA en)
 		{
 			_gestor.CrearPuffVfx(puntoFin, hitNormal * 1.5f, 0.18f, 0.55f, 0.25f, new Color(0.95f, 0.18f, 0.14f, 0.85f), true);
-			bool murio = en.RecibirDano(46.0f, puntoFin, dir * 6.5f, esExplosion: false);
+			bool murio = en.RecibirDano(68.0f, puntoFin, dir * 6.5f, esExplosion: false);
 			_piloto?.MostrarConfirmacionImpacto(murio);
 			return;
 		}
@@ -1814,39 +1859,45 @@ void fragment() {
 		if (col is MotoUrbana motoMg)
 		{
 			_gestor.CrearPuffVfx(puntoFin + hitNormal * 0.05f, hitNormal * 2.5f + Vector3.Up * 0.7f, 0.24f, 0.58f, 0.24f, new Color(1.0f, 0.84f, 0.28f, 0.94f), true);
-			bool dest = motoMg.RecibirDano(46.0f, puntoFin, dir * 8.0f, MotoUrbana.TipoDanoMoto.BalaPesada, desdeRed: false, origenAtacante: origen);
+			bool dest = motoMg.RecibirDano(26.0f, puntoFin, dir * 8.0f, MotoUrbana.TipoDanoMoto.BalaPesada, desdeRed: false, origenAtacante: origen);
+			if (!dest) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, motoMg, armaSlot: 7, esMetal: true);
 			_piloto?.MostrarConfirmacionImpacto(dest);
 			return;
 		}
 		if (VehiculoUrbano.ResolverDesdeCollider(col, out _, out _) is VehiculoUrbano vehMg)
 		{
 			_gestor.CrearPuffVfx(puntoFin + hitNormal * 0.06f, hitNormal * 2.5f + Vector3.Up * 0.8f, 0.24f, 0.68f, 0.26f, new Color(1.0f, 0.72f, 0.20f, 0.92f), true);
-			bool dest = vehMg.RecibirDano(44.0f, puntoFin, dir * 12.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestor);
+			bool dest = vehMg.RecibirDano(26.0f, puntoFin, dir * 14.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestor);
+			if (!dest) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, vehMg, armaSlot: 7, esMetal: true);
 			_piloto?.MostrarConfirmacionImpacto(dest);
 			return;
 		}
 		if (col != null && col.HasMeta("is_carros_ambient") && _mundo?.Ambientacion != null)
 		{
 			_gestor.CrearPuffVfx(puntoFin, hitNormal * 2.0f + Vector3.Up, 0.22f, 0.78f, 0.28f, new Color(1.0f, 0.65f, 0.18f, 0.90f), true);
-			_mundo.Ambientacion.DanarCarroEnPunto(puntoFin, 38.0f, _gestor);
+			_gestor.CrearMarcaBala(puntoFin, hitNormal, dir, col, armaSlot: 7, esMetal: true);
+			_mundo.Ambientacion.DanarCarroEnPunto(puntoFin, 26.0f, _gestor, esBala: true, permiteIgnicionIncendiaria: true);
 			_piloto?.MostrarConfirmacionImpacto(false);
 			return;
 		}
 		if (col != null && col.HasMeta("is_arboles_ambient") && _mundo?.Ambientacion != null)
 		{
-			bool cayo = _mundo.Ambientacion.DanarArbolEnPunto(puntoFin, 36.0f, _gestor);
+			bool cayo = _mundo.Ambientacion.DanarArbolEnPunto(puntoFin, 11.0f, _gestor);
+			if (!cayo) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, col, armaSlot: 7, esMadera: true);
 			_piloto?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
 		if (col != null && col.HasMeta("is_postes_ambient") && _mundo?.Ambientacion != null)
 		{
-			bool cayo = _mundo.Ambientacion.DanarPosteEnPunto(puntoFin, 36.0f, _gestor);
+			bool cayo = _mundo.Ambientacion.DanarPosteEnPunto(puntoFin, 12.0f, _gestor);
+			if (!cayo) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, col, armaSlot: 7, esMetal: true);
 			_piloto?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
 		if (col != null && col.HasMeta("is_semaforos_ambient") && _mundo?.Ambientacion != null)
 		{
-			bool cayo = _mundo.Ambientacion.DanarSemaforoEnPunto(puntoFin, 38.0f, _gestor);
+			bool cayo = _mundo.Ambientacion.DanarSemaforoEnPunto(puntoFin, 12.0f, _gestor);
+			if (!cayo) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, col, armaSlot: 7, esMetal: true);
 			_piloto?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
@@ -1862,11 +1913,19 @@ void fragment() {
 			_piloto?.MostrarConfirmacionImpacto(cayo);
 			return;
 		}
+		if (col != null && col.HasMeta("is_estadio_destructible") && _mundo?.Estadios != null)
+		{
+			bool cayo = _mundo.Estadios.DanarModuloPorCollider(col, 46.0f, dir * 10.0f, _gestor);
+			_piloto?.MostrarConfirmacionImpacto(cayo);
+			return;
+		}
 
 		_gestor.CrearPuffVfx(puntoFin + hitNormal * 0.08f, hitNormal * 1.6f + Vector3.Up * 0.8f, 0.22f, 0.78f, 0.32f, new Color(0.76f, 0.68f, 0.58f, 0.75f), false);
 		if (col is PiezaEstructural pz)
 		{
-			pz.RecibirDano(42.0f, puntoFin, dir * 7.5f, _gestor, true);
+			// NSVT 12.7x108mm: ~100-120mm penetración en concreto -> ~24 tiros para derribar 1 panel CMU (480 HP)
+			pz.RecibirDano(20.0f, puntoFin, dir * 7.5f, _gestor, true);
+			if (!pz.Destruida) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, pz, armaSlot: 7);
 			_piloto?.MostrarConfirmacionImpacto(pz.Destruida);
 		}
 		else if (col != null && col.HasMeta("is_building_chunk") && _mundo != null)
@@ -1878,16 +1937,26 @@ void fragment() {
 				{
 					if (p != null && IsInstanceValid(p) && !p.Destruida && p.GlobalPosition.DistanceSquaredTo(puntoFin) < 3.0f * 3.0f)
 					{
-						p.RecibirDano(42.0f, puntoFin, dir * 7.5f, _gestor, true);
+						p.RecibirDano(20.0f, puntoFin, dir * 7.5f, _gestor, true);
+						if (!p.Destruida) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, p, armaSlot: 7);
 						break;
 					}
 				}
 			}
+			else
+			{
+				_gestor.CrearMarcaBala(puntoFin, hitNormal, dir, col, armaSlot: 7);
+			}
 		}
 		else if (col is RigidBody3D rb)
 		{
+			_gestor.CrearMarcaBala(puntoFin, hitNormal, dir, col, armaSlot: 7);
 			rb.Freeze = false;
 			rb.ApplyImpulse(dir * 14.0f, puntoFin - rb.GlobalPosition);
+		}
+		else
+		{
+			_gestor.CrearMarcaBala(puntoFin, hitNormal, dir, col, armaSlot: 7);
 		}
 	}
 
@@ -1952,6 +2021,7 @@ void fragment() {
 			else if (colSlide.HasMeta("is_semaforos_ambient")) _mundo.Ambientacion?.DanarSemaforoEnPunto(shp, 140.0f, _gestor);
 			else if (colSlide.HasMeta("is_mobiliario_parque")) _mundo.ParqueSantos?.DanarMobiliarioPorCollider(colSlide, 200.0f, dirMov * 12.0f, _gestor);
 			else if (colSlide.HasMeta("is_reja_parque")) _mundo.ParqueSantos?.DanarRejaPorCollider(colSlide, 200.0f, dirMov * 12.0f, _gestor);
+			else if (permitirDemolerEdificios && colSlide.HasMeta("is_estadio_destructible")) _mundo.Estadios?.DanarModuloPorCollider(colSlide, 240.0f, dirMov * 14.0f, _gestor);
 			else if (colSlide.HasMeta("is_carros_ambient")) _mundo.Ambientacion?.DanarCarroEnPunto(shp, 140.0f, _gestor);
 			else if (colSlide.HasMeta("is_surtidor_gasolina")) _mundo.Ambientacion?.DanarSurtidorEnPunto(shp, 140.0f, _gestor);
 			else if (colSlide is VidrioRompible vidSlide) vidSlide.Romper(shp, dirMov, _gestor);
@@ -1959,20 +2029,24 @@ void fragment() {
 			else if (PuertaInteractiva.ResolverDesdeCollider(colSlide) is PuertaInteractiva pSlide) pSlide.ArrancarDeBisagras((dirMov + Vector3.Up * 0.35f) * Mathf.Max(12.0f, rapidez * 1.8f), _gestor);
 			else if (permitirDemolerEdificios && colSlide is PiezaEstructural pzSlide && !pzSlide.Destruida)
 			{
-				pzSlide.RecibirDano(280.0f, shp, (dirMov + Vector3.Up * 0.35f) * rapidez * 1.35f, _gestor, true);
+				pzSlide.RecibirDano(980.0f, shp, (dirMov + Vector3.Up * 0.35f) * rapidez * 1.35f, _gestor, true);
 			}
-			else if (permitirDemolerEdificios && (colSlide.HasMeta("is_building_chunk") || colSlide.HasMeta("interior_building_id")))
+			else if (permitirDemolerEdificios && (colSlide.HasMeta("is_building_chunk") || colSlide.HasMeta("interior_building_id") || colSlide.HasMeta("destructible_building_id")))
 			{
 				var edSlide = colSlide.HasMeta("interior_building_id")
 					? _mundo.ConvertirADestructiblePorId((int)colSlide.GetMeta("interior_building_id"))
-					: _mundo.ConvertirADestructibleEnPunto(shp, shn);
+					: (colSlide.HasMeta("destructible_building_id")
+						? _mundo.ConvertirADestructiblePorId((int)colSlide.GetMeta("destructible_building_id"))
+						: _mundo.ConvertirADestructibleEnPunto(shp, shn));
 				if (edSlide != null)
 				{
 					foreach (var p in edSlide.ObtenerPiezas())
 					{
-						if (p != null && IsInstanceValid(p) && !p.Destruida && p.GlobalPosition.DistanceSquaredTo(shp) < 3.9f * 3.9f)
+						if (p == null || !IsInstanceValid(p) || p.Destruida) continue;
+						float radP = Mathf.Max(4.6f, p.TamanoAprox.Length() * 0.65f + 1.8f);
+						if (p.GlobalPosition.DistanceSquaredTo(shp) < radP * radP)
 						{
-							p.RecibirDano(280.0f, shp, (dirMov + Vector3.Up * 0.35f) * rapidez * 1.35f, _gestor, false);
+							p.RecibirDano(1250.0f, shp, (dirMov + Vector3.Up * 0.35f) * rapidez * 1.35f, _gestor, false);
 						}
 					}
 					edSlide.EvaluarIntegridad(_gestor);
@@ -2034,6 +2108,10 @@ void fragment() {
 			{
 				_mundo.ParqueSantos.DanarRejaPorCollider(col, 200.0f, dirMov * 12.0f, _gestor);
 			}
+			else if (permitirDemolerEdificios && col != null && col.HasMeta("is_estadio_destructible") && _mundo.Estadios != null)
+			{
+				_mundo.Estadios.DanarModuloPorCollider(col, 240.0f, dirMov * 14.0f, _gestor);
+			}
 			else if (col is VidrioRompible vidRay)
 			{
 				vidRay.Romper(hp, dirMov, _gestor);
@@ -2048,22 +2126,26 @@ void fragment() {
 			}
 			else if (permitirDemolerEdificios && col is PiezaEstructural pz && !pz.Destruida)
 			{
-				pz.RecibirDano(260.0f, hp, (dirMov + Vector3.Up * 0.35f) * rapidez * 1.3f, _gestor, true);
+				pz.RecibirDano(920.0f, hp, (dirMov + Vector3.Up * 0.35f) * rapidez * 1.3f, _gestor, true);
 				if (_cooldownSonidoChoque <= 0.0f) { _gestor.Audio?.ReproducirAplastamientoTanque(posAudio); _cooldownSonidoChoque = 0.45f; }
 				_piloto?.AplicarSacudida(0.18f);
 			}
-			else if (permitirDemolerEdificios && col != null && (col.HasMeta("is_building_chunk") || col.HasMeta("interior_building_id")))
+			else if (permitirDemolerEdificios && col != null && (col.HasMeta("is_building_chunk") || col.HasMeta("interior_building_id") || col.HasMeta("destructible_building_id")))
 			{
 				var ed = col.HasMeta("interior_building_id")
 					? _mundo.ConvertirADestructiblePorId((int)col.GetMeta("interior_building_id"))
-					: _mundo.ConvertirADestructibleEnPunto(hp, hn);
+					: (col.HasMeta("destructible_building_id")
+						? _mundo.ConvertirADestructiblePorId((int)col.GetMeta("destructible_building_id"))
+						: _mundo.ConvertirADestructibleEnPunto(hp, hn));
 				if (ed != null)
 				{
 					foreach (var p in ed.ObtenerPiezas())
 					{
-						if (p != null && IsInstanceValid(p) && !p.Destruida && p.GlobalPosition.DistanceSquaredTo(hp) < 3.6f * 3.6f)
+						if (p == null || !IsInstanceValid(p) || p.Destruida) continue;
+						float radP = Mathf.Max(4.6f, p.TamanoAprox.Length() * 0.65f + 1.8f);
+						if (p.GlobalPosition.DistanceSquaredTo(hp) < radP * radP)
 						{
-							p.RecibirDano(260.0f, hp, (dirMov + Vector3.Up * 0.35f) * rapidez * 1.3f, _gestor, false);
+							p.RecibirDano(1250.0f, hp, (dirMov + Vector3.Up * 0.35f) * rapidez * 1.3f, _gestor, false);
 						}
 					}
 					ed.EvaluarIntegridad(_gestor);
@@ -2088,7 +2170,7 @@ void fragment() {
 		{
 			var p = _proyectiles[i];
 			p.Vida -= dt;
-			p.Velocidad += Vector3.Down * 4.5f * dt;
+			p.Velocidad += Vector3.Down * 6.0f * dt;
 
 			Vector3 sig = p.Posicion + p.Velocidad * dt;
 			var q = PhysicsRayQueryParameters3D.Create(p.Posicion, sig);
@@ -2100,20 +2182,23 @@ void fragment() {
 			if (hit.Count > 0 || p.Vida <= 0.0f)
 			{
 				Vector3 posImp = hit.Count > 0 ? hit["position"].AsVector3() : sig;
-				if (hit.Count > 0 && hit["collider"].Obj is Node colImp)
+				Vector3? n125 = hit.Count > 0 ? hit["normal"].AsVector3() : (Vector3?)null;
+				Node col125 = hit.Count > 0 ? hit["collider"].Obj as Node : null;
+				if (col125 != null)
 				{
-					if (colImp.HasMeta("is_arboles_ambient")) _mundo?.Ambientacion?.DanarArbolEnPunto(posImp, 500.0f, _gestor);
-					else if (colImp.HasMeta("is_postes_ambient")) _mundo?.Ambientacion?.DanarPosteEnPunto(posImp, 500.0f, _gestor);
-					else if (colImp.HasMeta("is_semaforos_ambient")) _mundo?.Ambientacion?.DanarSemaforoEnPunto(posImp, 500.0f, _gestor);
-					else if (colImp.HasMeta("is_mobiliario_parque")) _mundo?.ParqueSantos?.DanarMobiliarioPorCollider(colImp, 500.0f, p.Velocidad.Normalized() * 14.0f, _gestor);
-					else if (colImp.HasMeta("is_reja_parque")) _mundo?.ParqueSantos?.DanarRejaPorCollider(colImp, 500.0f, p.Velocidad.Normalized() * 14.0f, _gestor);
-					else if (colImp.HasMeta("is_carros_ambient")) _mundo?.Ambientacion?.DanarCarroEnPunto(posImp, 500.0f, _gestor);
+					if (col125.HasMeta("is_arboles_ambient")) _mundo?.Ambientacion?.DanarArbolEnPunto(posImp, 500.0f, _gestor);
+					else if (col125.HasMeta("is_postes_ambient")) _mundo?.Ambientacion?.DanarPosteEnPunto(posImp, 500.0f, _gestor);
+					else if (col125.HasMeta("is_semaforos_ambient")) _mundo?.Ambientacion?.DanarSemaforoEnPunto(posImp, 500.0f, _gestor);
+					else if (col125.HasMeta("is_mobiliario_parque")) _mundo?.ParqueSantos?.DanarMobiliarioPorCollider(col125, 500.0f, p.Velocidad.Normalized() * 14.0f, _gestor);
+					else if (col125.HasMeta("is_reja_parque")) _mundo?.ParqueSantos?.DanarRejaPorCollider(col125, 500.0f, p.Velocidad.Normalized() * 14.0f, _gestor);
+					else if (col125.HasMeta("is_estadio_destructible")) _mundo?.Estadios?.DanarModuloPorCollider(col125, 520.0f, p.Velocidad.Normalized() * 18.0f, _gestor);
+					else if (col125.HasMeta("is_carros_ambient")) _mundo?.Ambientacion?.DanarCarroEnPunto(posImp, 500.0f, _gestor);
 				}
 				if (p.Nodo != null && IsInstanceValid(p.Nodo)) p.Nodo.QueueFree();
 				_proyectiles.RemoveAt(i);
 
-				// Impacto masivo de obús 125mm HE-FRAG (destruye muros, edificios, carros, árboles, postes y detona C4 en cadena)
-				_gestor.DetonarExplosion(posImp, radio: 14.5f, danoMax: 520.0f, fuerzaImpulso: 34.0f, GestorDestruccion.OrigenExplosion.CanonTanque);
+				// 125mm HE-FRAG 3OF26 (~3.4-5.2 kg A-IX-2): onda HE realista ~8.8m, brecha muros de bloque (~680 HP) sin evaporar media cuadra
+				_gestor.DetonarExplosion(posImp, radio: 8.8f, danoMax: 480.0f, fuerzaImpulso: 30.0f, GestorDestruccion.OrigenExplosion.CanonTanque, danoEstructuralMax: 680.0f, normalSuperficie: n125, nodoSuperficie: col125);
 				continue;
 			}
 

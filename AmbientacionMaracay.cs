@@ -65,7 +65,7 @@ public partial class AmbientacionMaracay : Node3D
 		public int Indice = 0;
 		public Vector3 Pos = Vector3.Zero;
 		public float Yaw = 0.0f;
-		public float Hp = 55.0f;
+		public float Hp = 160.0f;
 		public bool VidriosRotos;
 		public bool Ardiendo;
 		public bool Explotado;
@@ -107,13 +107,14 @@ public partial class AmbientacionMaracay : Node3D
 		public MultiMesh MmCono;
 		public Vector3 Pos;
 		public float Yaw;
-		public float Hp = 48.0f;
+		public float Hp = 120.0f;
 		public bool Derribado;
 		public bool Cayendo;
 		public bool Rebotado;
 		public Vector3 EjeCaida;
 		public float AnguloCaida;
 		public float VelocidadCaida;
+		public bool AplastadoPorPickup;
 		public CollisionShape3D ColPoste;
 		public List<int> TramosConectados;
 	}
@@ -170,7 +171,7 @@ public partial class AmbientacionMaracay : Node3D
 		public Vector3 Pos;
 		public Vector3 Tam;
 		public float Yaw;
-		public float Hp = 55.0f;
+		public float Hp = 160.0f;
 		public bool Destruida;
 		public CollisionShape3D ColCaseta;
 	}
@@ -182,13 +183,14 @@ public partial class AmbientacionMaracay : Node3D
 		public float Yaw;
 		public int Fase; // 0 = eje principal A, 1 = eje perpendicular B
 		public int CruceId;
-		public float Hp = 52.0f;
+		public float Hp = 100.0f;
 		public bool Derribado;
 		public int EstadoActual = -1; // -2 = apagado, 0 = verde, 1 = ámbar, 2 = rojo
 		public Node3D Nodo;
 		public MeshInstance3D[] LentesRojas;
 		public MeshInstance3D[] LentesAmbar;
 		public MeshInstance3D[] LentesVerdes;
+		public bool AplastadoPorPickup;
 		public CollisionShape3D ColPoste;
 		public CollisionShape3D ColBrazo;
 	}
@@ -355,7 +357,7 @@ public partial class AmbientacionMaracay : Node3D
 	// -----------------------------------------------------------------------
 	// Daño directo por balas a Carros, Árboles y Postes
 	// -----------------------------------------------------------------------
-	public bool DanarCarroEnPunto(Vector3 punto, float dano, GestorDestruccion gestor)
+	public bool DanarCarroEnPunto(Vector3 punto, float dano, GestorDestruccion gestor, bool esBala = false, bool permiteIgnicionIncendiaria = false)
 	{
 		_gestorPendiente = gestor;
 		CarroEstado mejor = null;
@@ -372,7 +374,7 @@ public partial class AmbientacionMaracay : Node3D
 		}
 		if (mejor == null) return false;
 
-		AplicarDanoACarro(mejor, dano, 0.85f);
+		AplicarDanoACarro(mejor, dano, 0.85f, esBala, permiteIgnicionIncendiaria);
 		return true;
 	}
 
@@ -438,11 +440,11 @@ public partial class AmbientacionMaracay : Node3D
 		return false;
 	}
 
-	public bool DanarArbolEnPunto(Vector3 punto, float dano, GestorDestruccion gestor)
+	public bool DanarArbolEnPunto(Vector3 punto, float dano, GestorDestruccion gestor, bool incendiar = false, float radioBusqueda = 2.4f)
 	{
 		_gestorPendiente = gestor;
 		ArbolEstado mejor = null;
-		float mejorSq = 2.4f * 2.4f;
+		float mejorSq = radioBusqueda * radioBusqueda;
 		foreach (var a in _arboles)
 		{
 			if (a.Destruido) continue;
@@ -457,12 +459,17 @@ public partial class AmbientacionMaracay : Node3D
 		if (mejor == null) return false;
 
 		mejor.Hp -= dano;
-		gestor.CrearPuffVfx(punto, Vector3.Up * 1.4f, 0.25f, 1.05f, 0.45f,
+		gestor?.CrearPuffVfx(punto, Vector3.Up * 1.4f, 0.25f, 1.05f, 0.45f,
 			new Color(mejor.ColorCopa.R, mejor.ColorCopa.G, mejor.ColorCopa.B, 0.85f), false);
+
+		if (incendiar && !mejor.Ardiendo && !mejor.CopaQuemada && mejor.Hp > 0.0f)
+		{
+			IncendiarArbolEnPunto(mejor.Pos + Vector3.Up * 1.5f, 12.0f, gestor, 2.8f);
+		}
 
 		if (mejor.Hp <= 0.0f)
 		{
-			DestruirArbol(mejor, gestor);
+			DestruirArbol(mejor, gestor, conservarFuego: incendiar || mejor.Ardiendo);
 			return true;
 		}
 		return false;
@@ -1446,9 +1453,215 @@ public partial class AmbientacionMaracay : Node3D
 		return aplastoAlgo;
 	}
 
-	private void DestruirArbol(ArbolEstado a, GestorDestruccion gestor)
+	private static float DistPuntoASegmentoXZ(Vector2 p, Vector2 a, Vector2 b)
+	{
+		Vector2 ab = b - a;
+		float lenSq = ab.LengthSquared();
+		if (lenSq < 1e-5f) return p.DistanceTo(a);
+		float t = Mathf.Clamp((p - a).Dot(ab) / lenSq, 0.0f, 1.0f);
+		return p.DistanceTo(a + ab * t);
+	}
+
+	/// <summary>
+	/// Permite a la Pickup de Misión 01 pasar por encima de postes (de pie o caídos), semáforos,
+	/// árboles y carros estacionados SIN frenar jamás, devolviendo la intensidad del tumbo gráfico/físico según el objeto.
+	/// </summary>
+	public bool PasarPickupSobreObstaculos(
+		Vector3 posPickup,
+		Vector3 dirMov,
+		float radioXZ,
+		GestorDestruccion gestor,
+		out Vector3 puntoImpacto,
+		out float intensidadTumbo,
+		out bool esMetal)
+	{
+		_gestorPendiente = gestor;
+		puntoImpacto = posPickup;
+		intensidadTumbo = 0.0f;
+		esMetal = false;
+		bool pasoPorEncima = false;
+
+		Vector3 focoDelante = posPickup + dirMov * 2.55f;
+		Vector2 pPick2 = new Vector2(posPickup.X, posPickup.Z);
+		Vector2 pFoco2 = new Vector2(focoDelante.X, focoDelante.Z);
+		float rSq = (radioXZ + 0.55f) * (radioXZ + 0.55f);
+
+		// 1. Postes (de pie o CAÍDOS atravesados sobre la calle!)
+		for (int i = 0; i < _postes.Count; i++)
+		{
+			var p = _postes[i];
+			if (Mathf.Abs(p.Pos.Y - posPickup.Y) > 5.0f) continue;
+
+			if (!p.Derribado)
+			{
+				float d1 = (p.Pos.X - posPickup.X) * (p.Pos.X - posPickup.X) + (p.Pos.Z - posPickup.Z) * (p.Pos.Z - posPickup.Z);
+				float d2 = (p.Pos.X - focoDelante.X) * (p.Pos.X - focoDelante.X) + (p.Pos.Z - focoDelante.Z) * (p.Pos.Z - focoDelante.Z);
+				if (d1 <= rSq || d2 <= rSq)
+				{
+					p.AplastadoPorPickup = true;
+					DerribarPoste(p, gestor);
+					if (0.62f > intensidadTumbo) { intensidadTumbo = 0.62f; puntoImpacto = p.Pos + Vector3.Up * 0.8f; esMetal = true; }
+					pasoPorEncima = true;
+				}
+			}
+			else if (!p.AplastadoPorPickup)
+			{
+				// Verificar el tubo completo del poste tendido en el asfalto (7.2m)
+				Basis rotYaw = Basis.FromEuler(new Vector3(0.0f, p.Yaw, 0.0f));
+				Basis rotAct = new Basis(p.EjeCaida, p.AnguloCaida) * rotYaw;
+				Vector3 punta = p.Pos + rotAct * new Vector3(0.0f, 7.2f, 0.0f);
+				Vector2 a2 = new Vector2(p.Pos.X, p.Pos.Z);
+				Vector2 b2 = new Vector2(punta.X, punta.Z);
+				float distSeg = Mathf.Min(DistPuntoASegmentoXZ(pPick2, a2, b2), DistPuntoASegmentoXZ(pFoco2, a2, b2));
+				if (distSeg <= radioXZ + 0.95f)
+				{
+					p.AplastadoPorPickup = true;
+					if (p.ColPoste != null && IsInstanceValid(p.ColPoste))
+					{
+						p.ColPoste.Disabled = true;
+						p.ColPoste.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+					}
+					if (0.68f > intensidadTumbo) { intensidadTumbo = 0.68f; puntoImpacto = (p.Pos + punta) * 0.5f; esMetal = true; }
+					pasoPorEncima = true;
+				}
+			}
+		}
+
+		// 2. Semáforos (de pie o caídos)
+		for (int i = 0; i < _semaforos.Count; i++)
+		{
+			var s = _semaforos[i];
+			if (Mathf.Abs(s.Pos.Y - posPickup.Y) > 5.0f) continue;
+			float d1 = (s.Pos.X - posPickup.X) * (s.Pos.X - posPickup.X) + (s.Pos.Z - posPickup.Z) * (s.Pos.Z - posPickup.Z);
+			float d2 = (s.Pos.X - focoDelante.X) * (s.Pos.X - focoDelante.X) + (s.Pos.Z - focoDelante.Z) * (s.Pos.Z - focoDelante.Z);
+			if (!s.Derribado && (d1 <= rSq || d2 <= rSq))
+			{
+				s.AplastadoPorPickup = true;
+				DerribarSemaforo(s, gestor);
+				if (0.64f > intensidadTumbo) { intensidadTumbo = 0.64f; puntoImpacto = s.Pos + Vector3.Up * 0.8f; esMetal = true; }
+				pasoPorEncima = true;
+			}
+			else if (s.Derribado && !s.AplastadoPorPickup && (d1 <= 52.0f || d2 <= 52.0f))
+			{
+				s.AplastadoPorPickup = true;
+				if (s.ColPoste != null && IsInstanceValid(s.ColPoste))
+				{
+					s.ColPoste.Disabled = true;
+					s.ColPoste.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+				}
+				if (0.66f > intensidadTumbo) { intensidadTumbo = 0.66f; puntoImpacto = s.Pos + Vector3.Up * 0.4f; esMetal = true; }
+				pasoPorEncima = true;
+			}
+		}
+
+		// 3. Árboles en el camino (especialmente al cruzar el parque)
+		for (int i = 0; i < _arboles.Count; i++)
+		{
+			var a = _arboles[i];
+			if (a.Destruido || Mathf.Abs(a.Pos.Y - posPickup.Y) > 5.0f) continue;
+			float d1 = (a.Pos.X - posPickup.X) * (a.Pos.X - posPickup.X) + (a.Pos.Z - posPickup.Z) * (a.Pos.Z - posPickup.Z);
+			float d2 = (a.Pos.X - focoDelante.X) * (a.Pos.X - focoDelante.X) + (a.Pos.Z - focoDelante.Z) * (a.Pos.Z - focoDelante.Z);
+			if (d1 <= rSq || d2 <= rSq)
+			{
+				DestruirArbol(a, gestor);
+				if (0.74f > intensidadTumbo) { intensidadTumbo = 0.74f; puntoImpacto = a.Pos + Vector3.Up * 0.9f; esMetal = false; }
+				pasoPorEncima = true;
+			}
+		}
+
+		// 4. Carros estáticos ambientales atravesados (desactivar colisión + tumbo pesado)
+		float rCarSq = (radioXZ + 1.15f) * (radioXZ + 1.15f);
+		for (int i = 0; i < _carros.Count; i++)
+		{
+			var c = _carros[i];
+			if (Mathf.Abs(c.Pos.Y - posPickup.Y) > 5.0f) continue;
+			float d1 = (c.Pos.X - posPickup.X) * (c.Pos.X - posPickup.X) + (c.Pos.Z - posPickup.Z) * (c.Pos.Z - posPickup.Z);
+			float d2 = (c.Pos.X - focoDelante.X) * (c.Pos.X - focoDelante.X) + (c.Pos.Z - focoDelante.Z) * (c.Pos.Z - focoDelante.Z);
+			if (d1 <= rCarSq || d2 <= rCarSq)
+			{
+				bool estabaSolido = c.ColCarro != null && IsInstanceValid(c.ColCarro) && !c.ColCarro.Disabled;
+				if (c.ColCarro != null && IsInstanceValid(c.ColCarro))
+				{
+					c.ColCarro.Disabled = true;
+					c.ColCarro.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+				}
+				if (!c.Explotado || estabaSolido)
+				{
+					if (!c.Explotado) AplicarDanoACarro(c, 120.0f, 0.25f);
+					if (0.96f > intensidadTumbo) { intensidadTumbo = 0.96f; puntoImpacto = c.Pos + Vector3.Up * 0.9f; esMetal = true; }
+					pasoPorEncima = true;
+				}
+			}
+		}
+
+		return pasoPorEncima;
+	}
+
+	/// <summary>
+	/// Derrumba al azar entre 1 y maxProps objetos ambientales distintos alrededor de un tiroteo o persecución
+	/// (postes, semáforos, árboles, carros estáticos y objetos de azotea) para que NINGÚN combate repita las mismas caídas.
+	/// </summary>
+	public int DerribarPropsAleatoriosEnArea(Vector3 centro, float radioMin, float radioMax, int maxProps, GestorDestruccion gestor)
+	{
+		_gestorPendiente = gestor;
+		float rMinSq = radioMin * radioMin;
+		float rMaxSq = radioMax * radioMax;
+		var cands = new List<Action>(24);
+
+		for (int i = 0; i < _postes.Count; i++)
+		{
+			var p = _postes[i];
+			if (p.Derribado) continue;
+			float dSq = (p.Pos.X - centro.X) * (p.Pos.X - centro.X) + (p.Pos.Z - centro.Z) * (p.Pos.Z - centro.Z);
+			if (dSq >= rMinSq && dSq <= rMaxSq) cands.Add(() => DerribarPoste(p, gestor));
+		}
+		for (int i = 0; i < _arboles.Count; i++)
+		{
+			var a = _arboles[i];
+			if (a.Destruido) continue;
+			float dSq = (a.Pos.X - centro.X) * (a.Pos.X - centro.X) + (a.Pos.Z - centro.Z) * (a.Pos.Z - centro.Z);
+			if (dSq >= rMinSq && dSq <= rMaxSq) cands.Add(() => DestruirArbol(a, gestor));
+		}
+		for (int i = 0; i < _semaforos.Count; i++)
+		{
+			var s = _semaforos[i];
+			if (s.Derribado) continue;
+			float dSq = (s.Pos.X - centro.X) * (s.Pos.X - centro.X) + (s.Pos.Z - centro.Z) * (s.Pos.Z - centro.Z);
+			if (dSq >= rMinSq && dSq <= rMaxSq) cands.Add(() => DerribarSemaforo(s, gestor));
+		}
+		for (int i = 0; i < _carros.Count; i++)
+		{
+			var c = _carros[i];
+			if (c.Explotado) continue;
+			float dSq = (c.Pos.X - centro.X) * (c.Pos.X - centro.X) + (c.Pos.Z - centro.Z) * (c.Pos.Z - centro.Z);
+			if (dSq >= rMinSq && dSq <= rMaxSq) cands.Add(() => AplicarDanoACarro(c, 120.0f, 0.25f));
+		}
+
+		if (cands.Count == 0)
+		{
+			SoltarObjetosTechoEnArea(centro, radioMax, gestor);
+			return 0;
+		}
+
+		var rng = System.Random.Shared;
+		int nEjec = Math.Min(maxProps, cands.Count);
+		for (int k = 0; k < nEjec; k++)
+		{
+			int j = rng.Next(k, cands.Count);
+			(cands[k], cands[j]) = (cands[j], cands[k]);
+			cands[k]();
+		}
+		if (rng.NextDouble() < 0.45)
+		{
+			SoltarObjetosTechoEnArea(centro, radioMax * 0.9f, gestor);
+		}
+		return nEjec;
+	}
+
+	private void DestruirArbol(ArbolEstado a, GestorDestruccion gestor, bool conservarFuego = false)
 	{
 		if (a.Destruido) return;
+		bool estabaArdiendo = a.Ardiendo || conservarFuego;
 		a.Destruido = true;
 		a.Ardiendo = false;
 		_arbolesArdiendo.Remove(a);
@@ -1475,7 +1688,33 @@ public partial class AmbientacionMaracay : Node3D
 			a.ColCopa.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
 		}
 
-		gestor?.CrearEscombrosArbol(a.Pos + new Vector3(0, 2.8f * a.Escala, 0), a.ColorCopa);
+		gestor?.CrearEscombrosArbol(a.Pos + new Vector3(0, 2.8f * a.Escala, 0), estabaArdiendo ? new Color(0.18f, 0.14f, 0.12f) : a.ColorCopa);
+		gestor?.CrearMarcaImpactoVehiculo(a.Pos + Vector3.Up * 0.03f, Vector3.Up, enLlamas: estabaArdiendo, escala: Mathf.Clamp(1.35f * a.Escala, 1.1f, 2.6f));
+
+		if (estabaArdiendo && gestor != null)
+		{
+			// Si el árbol estaba encendido o fue derribado por un auto en llamas: los restos siguen ardiendo y propagan calor!
+			float radFuego = Mathf.Clamp(2.8f * a.Escala, 2.6f, 5.2f);
+			gestor.RegistrarZonaFuego(a.Pos + Vector3.Up * 0.2f, radio: radFuego, duracion: 24.0f, intensidad: 1.25f, fuente: "árbol caído en llamas");
+			for (int j = 0; j < _arboles.Count; j++)
+			{
+				var vec = _arboles[j];
+				if (vec.Destruido || vec == a || vec.Ardiendo || vec.CopaQuemada) continue;
+				if (vec.Pos.DistanceSquaredTo(a.Pos) <= 4.8f * 4.8f)
+				{
+					IncendiarArbolEnPunto(vec.Pos + Vector3.Up * 1.4f, 10.0f, gestor, 2.6f);
+				}
+			}
+			for (int j = 0; j < _carros.Count; j++)
+			{
+				var car = _carros[j];
+				if (car.Explotado || car.Ardiendo) continue;
+				if (car.Pos.DistanceSquaredTo(a.Pos) <= 4.2f * 4.2f)
+				{
+					AplicarDanoACarro(car, 45.0f, 3.8f, esBala: false, permiteIgnicionIncendiaria: true);
+				}
+			}
+		}
 	}
 
 	private void DerribarPoste(PosteEstado p, GestorDestruccion gestor)
@@ -1532,8 +1771,8 @@ public partial class AmbientacionMaracay : Node3D
 
 		p.MmTubo?.SetInstanceTransform(p.IndiceLocal, new Transform3D(rotActual, localPivot));
 		p.MmBrazo?.SetInstanceTransform(p.IndiceLocal, new Transform3D(rotActual, localPivot + rotActual * new Vector3(0.0f, 7.25f, -0.75f)));
-		// Cuando el poste ya cayó y reposa en el suelo, alinear y reactivar su colisionador para que sea 100% sólido (no atravesable)
-		if (p.Derribado && !p.Cayendo && p.ColPoste != null && IsInstanceValid(p.ColPoste))
+		// Cuando el poste ya cayó y reposa en el suelo, alinear y reactivar su colisionador (salvo si la pickup de misión pasó por encima)
+		if (p.Derribado && !p.Cayendo && !p.AplastadoPorPickup && p.ColPoste != null && IsInstanceValid(p.ColPoste))
 		{
 			p.ColPoste.Transform = new Transform3D(rotActual, pivot + rotActual * new Vector3(0.0f, 3.65f, 0.0f));
 			p.ColPoste.Disabled = false;
@@ -1735,11 +1974,19 @@ public partial class AmbientacionMaracay : Node3D
 
 		if (s.ColPoste != null && IsInstanceValid(s.ColPoste) && s.Nodo != null && IsInstanceValid(s.Nodo))
 		{
-			// Mantener el poste del semáforo caído como objeto físico sólido sobre el suelo (no atravesable por el jugador)
-			Basis bCaido = s.Nodo.Basis;
-			s.ColPoste.Transform = new Transform3D(bCaido, s.Nodo.Position + bCaido * new Vector3(0.0f, 3.1f, 0.0f));
-			s.ColPoste.Disabled = false;
-			s.ColPoste.SetDeferred(CollisionShape3D.PropertyName.Disabled, false);
+			if (s.AplastadoPorPickup)
+			{
+				s.ColPoste.Disabled = true;
+				s.ColPoste.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+			}
+			else
+			{
+				// Mantener el poste del semáforo caído como objeto físico sólido sobre el suelo (no atravesable por el jugador)
+				Basis bCaido = s.Nodo.Basis;
+				s.ColPoste.Transform = new Transform3D(bCaido, s.Nodo.Position + bCaido * new Vector3(0.0f, 3.1f, 0.0f));
+				s.ColPoste.Disabled = false;
+				s.ColPoste.SetDeferred(CollisionShape3D.PropertyName.Disabled, false);
+			}
 		}
 		if (s.ColBrazo != null && IsInstanceValid(s.ColBrazo))
 		{
@@ -2721,15 +2968,43 @@ public partial class AmbientacionMaracay : Node3D
 		return civil;
 	}
 
-	private void AplicarDanoACarro(CarroEstado c, float dano, float retardoSiMuere)
+	private void AplicarDanoACarro(CarroEstado c, float dano, float retardoSiMuere, bool esBala = false, bool permiteIgnicionIncendiaria = false)
 	{
 		if (c.Explotado) return;
 		c.Hp -= dano;
 
-		if (!c.Ardiendo && c.Hp <= 32.0f)
+		if (esBala)
+		{
+			// Realismo balístico: balas estándar perforan/inutilizan el motor sin hacer explotar el tanque de gasolina.
+			// Solo munición pesada AP/API (.50 BMG / 12.7mm) tiene baja probabilidad de iniciar incendio lento de vapores.
+			if (!c.Ardiendo && c.Hp <= 30.0f && permiteIgnicionIncendiaria && GD.Randf() < 0.18f)
+			{
+				c.Ardiendo = true;
+				c.MechaExplosion = (float)GD.RandRange(5.5, 8.8);
+				if (!_carrosArdiendo.Contains(c)) _carrosArdiendo.Add(c);
+				_mmCarrosCuerpos?.SetInstanceColor(c.Indice, new Color(0.24f, 0.16f, 0.12f));
+			}
+			else if (c.Hp <= 0.0f && !c.Ardiendo)
+			{
+				c.Explotado = true;
+				c.VidriosRotos = true;
+				CarrosExplotados++;
+				if (c.ColCarro != null && IsInstanceValid(c.ColCarro))
+				{
+					c.ColCarro.Disabled = true;
+					c.ColCarro.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+				}
+				_mmCarrosCuerpos?.SetInstanceColor(c.Indice, new Color(0.16f, 0.15f, 0.15f));
+				_mmCarrosCabinas?.SetInstanceColor(c.Indice, new Color(0.05f, 0.06f, 0.08f));
+				_gestorPendiente?.CrearPuffVfx(c.Pos + Vector3.Up * 0.9f, Vector3.Up * 2.2f, 0.35f, 1.35f, 0.95f, new Color(0.20f, 0.20f, 0.22f, 0.72f), false);
+			}
+			return;
+		}
+
+		if (!c.Ardiendo && c.Hp <= 38.0f)
 		{
 			c.Ardiendo = true;
-			c.MechaExplosion = c.Hp <= 0.0f ? retardoSiMuere : (float)GD.RandRange(0.75, 1.45);
+			c.MechaExplosion = c.Hp <= 0.0f ? retardoSiMuere : (float)GD.RandRange(1.25, 2.65);
 			if (!_carrosArdiendo.Contains(c)) _carrosArdiendo.Add(c);
 			_mmCarrosCuerpos?.SetInstanceColor(c.Indice, new Color(0.24f, 0.16f, 0.12f));
 		}
@@ -3169,7 +3444,8 @@ public partial class AmbientacionMaracay : Node3D
 					Pos = it.pos,
 					Escala = it.scXZ,
 					ColorCopa = it.col,
-					Hp = 44.0f,
+					// Resistencia proporcional al área transversal del tronco (Escala²): un .50 BMG requiere varios tiros!
+					Hp = Mathf.Clamp(95.0f * (it.scXZ * it.scXZ), 70.0f, 260.0f),
 					ColTronco = colT,
 					ColCopa = colC
 				});
@@ -3231,7 +3507,8 @@ public partial class AmbientacionMaracay : Node3D
 					Pos = it.pos,
 					Escala = it.scXZ,
 					ColorCopa = it.col,
-					Hp = 36.0f,
+					// Palmera de tronco más esbelto pero fibroso
+					Hp = Mathf.Clamp(72.0f * (it.scXZ * it.scXZ), 55.0f, 180.0f),
 					ColTronco = colT,
 					ColCopa = colC
 				});
@@ -3944,7 +4221,7 @@ void fragment() {
 				Indice = i,
 				Pos = pos,
 				Yaw = yaw,
-				Hp = 48.0f
+				Hp = 120.0f
 			};
 			_postes.Add(estado);
 
@@ -4849,7 +5126,7 @@ void fragment() {
 				Yaw = yaw,
 				Fase = fase,
 				CruceId = cruceId,
-				Hp = 52.0f,
+				Hp = 100.0f,
 				Nodo = nodo,
 				LentesRojas = lentesR,
 				LentesAmbar = lentesA,

@@ -56,6 +56,9 @@ public partial class MotoUrbana : CharacterBody3D
 	public bool Ocupada { get; private set; } = false;
 	public bool Aplastada { get; private set; } = false;
 	public bool Desintegrada { get; private set; } = false;
+	public bool EnSaltoRampa { get; private set; } = false;
+	public bool EnAireSalto => !IsOnFloor() && (EnSaltoRampa || Velocity.Y > 1.2f || Velocity.Y < -2.2f);
+	public float GravedadActual => _gravedad;
 	public float Salud { get; private set; } = SaludMaxima;
 	public float SaludPorcentaje => Mathf.Clamp(Salud / SaludMaxima, 0.0f, 1.0f);
 	public bool Destruida => Aplastada || Salud <= 0.0f;
@@ -804,6 +807,23 @@ void fragment() {
 		}
 	}
 
+	public float VelocidadKmh => Mathf.Abs(_velocidadLineal) * 3.6f;
+
+	public void ImpulsarSaltoRampa(float velVertical, float boostAdelante = 5.0f)
+	{
+		if (Destruida || Aplastada || TumbadaEnSuelo) return;
+		_velocidadLineal = Mathf.Max(_velocidadLineal + boostAdelante, 24.5f);
+		Vector3 frente = -GlobalTransform.Basis.Z;
+		frente.Y = 0.0f;
+		frente = frente.LengthSquared() > 0.001f ? frente.Normalized() : Vector3.Forward;
+		FloorSnapLength = 0.0f;
+		EnSaltoRampa = true;
+		_pitchCaballito = Mathf.DegToRad(26.0f);
+		Velocity = new Vector3(frente.X * _velocidadLineal, Mathf.Max(Velocity.Y, velVertical), frente.Z * _velocidadLineal);
+		GlobalPosition += Vector3.Up * 0.16f;
+		_gestor?.Audio?.ReproducirArranqueMoto(true);
+	}
+
 	public void AplicarFuerzaClima(Vector3 deltaVel, float giroRad)
 	{
 		if (Destruida || Aplastada) return;
@@ -1104,7 +1124,10 @@ void fragment() {
 		float sentido = _velocidadLineal < -0.3f ? -1.0f : 1.0f;
 		float deltaYaw = -inputDir.X * sentido * velGiro * dt + (_coleoYaw * 0.45f * dt);
 		RotateY(deltaYaw);
-		_camYaw += deltaYaw * 0.72f; // La cámara sigue suavemente las curvas en 3ª persona
+		if (_sinInputCamTimer > 0.15f)
+		{
+			_camYaw += deltaYaw; // Acompañamiento 100% en curvas cuando no rotas cámara manualmente
+		}
 
 		// Inclinación dinámica en curvas (hasta 30°) + wobble por baches/estorbos + caballito + coleo visual
 		float ratioVel = Mathf.Clamp(Mathf.Abs(_velocidadLineal) / 28.0f, 0.0f, 1.0f);
@@ -1155,8 +1178,22 @@ void fragment() {
 		Vector3 vel = Velocity;
 		vel.X = frente.X * _velocidadLineal + derecha.X * _velDerrapeLateral;
 		vel.Z = frente.Z * _velocidadLineal + derecha.Z * _velDerrapeLateral;
-		if (!IsOnFloor()) vel.Y -= _gravedad * dt;
-		else vel.Y = Mathf.Min(vel.Y, 0.0f);
+		if (vel.Y > 0.4f)
+		{
+			FloorSnapLength = 0.0f;
+			vel.Y -= _gravedad * dt;
+		}
+		else if (!IsOnFloor())
+		{
+			FloorSnapLength = EnSaltoRampa ? 0.12f : 0.65f;
+			vel.Y -= _gravedad * dt;
+		}
+		else
+		{
+			FloorSnapLength = 0.65f;
+			vel.Y = Mathf.Min(vel.Y, 0.0f);
+			EnSaltoRampa = false;
+		}
 
 		Velocity = vel;
 
@@ -1652,9 +1689,9 @@ void fragment() {
 
 		float danoFinal = tipo switch
 		{
-			TipoDanoMoto.BalaLigera => danoBase * (enMotor ? 0.92f : 0.72f),
-			TipoDanoMoto.BalaCalibreMedio => danoBase * (enMotor ? 1.08f : 0.90f),
-			TipoDanoMoto.BalaPesada => danoBase * (enMotor ? 1.32f : 1.12f),
+			TipoDanoMoto.BalaLigera => Mathf.Min(danoBase * (enMotor ? 0.85f : 0.62f), 20.0f),
+			TipoDanoMoto.BalaCalibreMedio => Mathf.Min(danoBase * (enMotor ? 0.95f : 0.72f), 32.0f),
+			TipoDanoMoto.BalaPesada => Mathf.Min(danoBase * (enMotor ? 1.0f : 0.75f), 55.0f),
 			TipoDanoMoto.Motosierra => danoBase * 1.10f,
 			TipoDanoMoto.Lanzallamas => danoBase * 1.20f,
 			TipoDanoMoto.Explosion => danoBase * 1.25f,
@@ -1706,8 +1743,11 @@ void fragment() {
 			}
 		}
 
+		// Realismo: balas estándar perforan/apagan el motor y tumban la moto sin hacerla explotar de 1 tiro;
+		// solo llamas, explosiones o disparos pesados AP/API con baja probabilidad inician incendio progresivo.
 		if (Salud > 0.0f && ((tipo == TipoDanoMoto.Lanzallamas && (Salud < SaludMaxima * 0.78f || GD.Randf() < 0.38f)) ||
-							 (Salud <= SaludMaxima * 0.32f && (esArmaFuego || tipo == TipoDanoMoto.Explosion || tipo == TipoDanoMoto.Choque || tipo == TipoDanoMoto.Motosierra))))
+							 (Salud <= SaludMaxima * 0.32f && (tipo == TipoDanoMoto.Explosion || tipo == TipoDanoMoto.Choque || tipo == TipoDanoMoto.Motosierra)) ||
+							 (Salud <= SaludMaxima * 0.25f && tipo == TipoDanoMoto.BalaPesada && GD.Randf() < 0.16f)))
 		{
 			EnFuego = true;
 		}
@@ -1739,7 +1779,13 @@ void fragment() {
 
 		if (Salud <= 0.0f)
 		{
-			bool detonarTanque = tipo != TipoDanoMoto.Explosion;
+			// Realismo: balas estándar inutilizan/tumban la moto sin detonar el tanque de combustible;
+			// solo explosivos, lanzallamas o fuego ya encendido generan bola de fuego.
+			bool detonarTanque = tipo == TipoDanoMoto.Lanzallamas || tipo == TipoDanoMoto.Choque || EnFuego;
+			if (!detonarTanque && esArmaFuego && tipo == TipoDanoMoto.BalaPesada && GD.Randf() < 0.16f)
+			{
+				EnFuego = true;
+			}
 			ExplotarYDestruir(puntoImpacto, direccionOImpulso, desdeRed, detonarTanqueCombustible: detonarTanque);
 			return true;
 		}
@@ -2427,6 +2473,13 @@ void fragment() {
 			float fov1P = Mathf.Clamp(Mathf.Lerp(86.0f, 102.0f, velRatio) + _zoomOffsetFov, 18.0f, 102.0f);
 			_camara.Fov = Mathf.Lerp(_camara.Fov, fov1P, Mathf.Clamp(dt * 12.0f, 0.0f, 1.0f));
 			return;
+		}
+
+		_sinInputCamTimer += dt;
+		if (Mathf.Abs(_velocidadLineal) > 2.5f && _sinInputCamTimer > 0.70f && _cooldownDisparo <= 0.0f)
+		{
+			_camYaw = Mathf.LerpAngle(_camYaw, Rotation.Y, Mathf.Clamp(dt * 3.8f, 0.0f, 1.0f));
+			_camPitch = Mathf.Lerp(_camPitch, -0.18f, Mathf.Clamp(dt * 2.2f, 0.0f, 1.0f));
 		}
 
 		Basis orb = Basis.FromEuler(new Vector3(_camPitch, _camYaw, 0.0f));

@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
@@ -14,7 +15,7 @@ using System.Threading.Tasks;
 /// Envía por HTTP puerto 80 vía Nginx (http://162.35.32.113/maracay/log — nunca bloqueado por operadoras móviles),
 /// UDP directo (162.35.32.113:8766) y servidor local PC (127.0.0.1:8765/log)
 /// sin bloquear nunca el hilo principal de Godot.
-/// También conserva un búfer en memoria para copiar los logs al portapapeles en Android.
+/// También conserva un búfer en memoria y escribe session_live.log (se reinicia en 0 al abrir el juego).
 /// </summary>
 public partial class TelemetriaLive : Node
 {
@@ -22,8 +23,9 @@ public partial class TelemetriaLive : Node
 	private const string VpsHost = "162.35.32.113";
 	private const int VpsUdpPort = 8766;
 	private const string VpsHttpPort80Endpoint = "http://162.35.32.113/maracay/log";
-	private const int MaxHistorial = 250;
+	private const int MaxHistorial = 400;
 	private const int MaxReporteChars = 24000;
+	private const long MaxSessionLogBytes = 2 * 1024 * 1024;
 
 	private static readonly System.Net.Http.HttpClient _http = new System.Net.Http.HttpClient
 	{
@@ -32,8 +34,12 @@ public partial class TelemetriaLive : Node
 
 	private static readonly UdpClient _udp = new UdpClient();
 	private static readonly ConcurrentQueue<string> _cola = new();
+	private static readonly ConcurrentQueue<string> _colaArchivo = new();
 	private static readonly object _histLock = new();
+	private static readonly object _fileLock = new();
 	private static readonly Queue<string> _historial = new();
+	private static string _sessionLogPath = "";
+	private static long _sessionLogBytes = 0;
 	private static int _workerActivo = 0;
 	private static int _hookRegistrado = 0;
 	private static readonly string _deviceTag = $"{OS.GetName()}-{OS.GetUniqueId().GetHashCode():X4}";
@@ -47,6 +53,25 @@ public partial class TelemetriaLive : Node
 				Error("CRASH", $"UnhandledException: {e.ExceptionObject}");
 			};
 		}
+
+		try
+		{
+			string userDir = OS.GetUserDataDir();
+			if (!string.IsNullOrWhiteSpace(userDir))
+			{
+				Directory.CreateDirectory(userDir);
+				string path = Path.Combine(userDir, "session_live.log");
+				string cab = $"=== SESSION START {DateTime.Now:yyyy-MM-dd HH:mm:ss} | App=v{BootUpdater.LocalBinVersionName} (bin={BootUpdater.LocalBinVersion}, pck=r{BootUpdater.DefaultLocalPckVersion}) | Device={_deviceTag} | Model={OS.GetModelName()} | OS={OS.GetName()} {OS.GetVersion()} ==={System.Environment.NewLine}";
+				lock (_fileLock)
+				{
+					_sessionLogPath = path;
+					File.WriteAllText(path, cab, Encoding.UTF8);
+					_sessionLogBytes = Encoding.UTF8.GetByteCount(cab);
+				}
+			}
+		}
+		catch { }
+
 		Encolar("SESSION_START", "BOOT", $"Inicio de partida en {_deviceTag} | Model={OS.GetModelName()} | OS={OS.GetVersion()}");
 	}
 
@@ -78,6 +103,11 @@ public partial class TelemetriaLive : Node
 				_historial.Dequeue();
 			}
 			_historial.Enqueue(lineaHist);
+		}
+
+		if (!string.IsNullOrEmpty(_sessionLogPath) && _colaArchivo.Count < 400)
+		{
+			_colaArchivo.Enqueue(lineaHist);
 		}
 
 		if (_cola.Count > 120) return;
@@ -174,12 +204,38 @@ public partial class TelemetriaLive : Node
 		return lineas;
 	}
 
+	private static void VolcarColaArchivo()
+	{
+		if (string.IsNullOrEmpty(_sessionLogPath) || _colaArchivo.IsEmpty) return;
+		var lote = new List<string>();
+		while (lote.Count < 64 && _colaArchivo.TryDequeue(out string linea))
+		{
+			lote.Add(linea);
+		}
+		if (lote.Count == 0) return;
+		try
+		{
+			lock (_fileLock)
+			{
+				if (_sessionLogBytes >= MaxSessionLogBytes) return;
+				File.AppendAllLines(_sessionLogPath, lote, Encoding.UTF8);
+				for (int i = 0; i < lote.Count; i++)
+				{
+					_sessionLogBytes += Encoding.UTF8.GetByteCount(lote[i]) + 2;
+				}
+			}
+		}
+		catch { }
+	}
+
 	private static async Task ProcesarColaAsync()
 	{
 		try
 		{
+			VolcarColaArchivo();
 			while (_cola.TryDequeue(out string payload))
 			{
+				VolcarColaArchivo();
 				// 1. HTTP puerto 80 vía Nginx (/maracay/log — pasa cualquier firewall/operadora 4G)
 				try
 				{
@@ -210,8 +266,9 @@ public partial class TelemetriaLive : Node
 		}
 		finally
 		{
+			VolcarColaArchivo();
 			Interlocked.Exchange(ref _workerActivo, 0);
-			if (!_cola.IsEmpty && Interlocked.CompareExchange(ref _workerActivo, 1, 0) == 0)
+			if ((!_cola.IsEmpty || !_colaArchivo.IsEmpty) && Interlocked.CompareExchange(ref _workerActivo, 1, 0) == 0)
 			{
 				_ = Task.Run(ProcesarColaAsync);
 			}

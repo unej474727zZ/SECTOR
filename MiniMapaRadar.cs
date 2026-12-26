@@ -47,6 +47,13 @@ public partial class MiniMapaRadar : Control
 	private Control _rippleOverlay;
 
 	public bool MapaGrandeAbierto { get; private set; } = false;
+	public bool SenalRadarPerdida { get; set; } = false;
+	public string TextoRadarMision { get; set; } = "";
+	public Vector3? ObjetivoMisionPos { get; set; }
+	public Color ObjetivoMisionColor { get; set; } = new Color(1.0f, 0.22f, 0.18f, 0.98f);
+	public string ObjetivoMisionEtiqueta { get; set; } = "OBJETIVO";
+	public Vector3? VehiculoAliadoMisionPos { get; set; }
+	public string VehiculoAliadoMisionEtiqueta { get; set; } = "VEHÍCULO";
 
 	private Vector2 _minimapSize = new Vector2(156.0f, 156.0f);
 	private Vector2 _lastVpSize = Vector2.Zero;
@@ -151,9 +158,9 @@ public partial class MiniMapaRadar : Control
 
 	private void ConstruirUi()
 	{
-		// En PC (incluyendo GPUs integradas) activamos contraste dinámico compartiendo un único ShaderMaterial;
-		// en móvil se omite por ancho de banda (ColOutlineSentinel ya da contraste).
-		var shMapaDinamico = (_esMovil || _esGpuIntegrada) ? null : ResourceLoader.Load<Shader>("res://shaders/mapa_contraste_dinamico.gdshader");
+		// En PC (incluyendo GPUs integradas Intel HD 4600) activamos contraste dinámico compartiendo un único ShaderMaterial;
+		// en móvil se omite por ancho de banda del radar completo (ColOutlineSentinel ya da contraste).
+		var shMapaDinamico = _esMovil ? null : ResourceLoader.Load<Shader>("res://shaders/mapa_contraste_dinamico.gdshader");
 		var matMapaDinamico = shMapaDinamico != null ? new ShaderMaterial { Shader = shMapaDinamico } : null;
 
 		// 1. Minimapa arriba a la derecha (Button plano sin fondo ni marco, tocable/clickeable)
@@ -347,6 +354,7 @@ public partial class MiniMapaRadar : Control
 
 	public override void _Process(double delta)
 	{
+		if (!Visible) return;
 		float dt = (float)delta;
 		SincronizarLayout();
 
@@ -873,6 +881,78 @@ public partial class MiniMapaRadar : Control
 				canvas.DrawCircle(em, r * 2.1f + pulse * 1.4f, colHalo);
 				canvas.DrawCircle(em, r + 1.2f, ColOutlineSentinel);
 				canvas.DrawCircle(em, r, colCore);
+			}
+		}
+
+		// 5B. Indicadores de Misión (Objetivo, Vehículo Aliado o Interferencia de Señal Perdida)
+		if (SenalRadarPerdida)
+		{
+			float tMs = Time.GetTicksMsec() * 0.012f;
+			for (int k = 0; k < 5; k++)
+			{
+				float yLine = bounds.Position.Y + ((tMs * 18.0f + k * 27.0f) % Mathf.Max(20.0f, bounds.Size.Y));
+				canvas.DrawLine(new Vector2(bounds.Position.X, yLine), new Vector2(bounds.End.X, yLine), new Color(1.0f, 0.56f, 0.14f, 0.48f), 1.6f);
+			}
+			Font fS = ThemeDB.FallbackFont;
+			if (fS != null)
+			{
+				string msgS = string.IsNullOrEmpty(TextoRadarMision) ? "SEÑAL PERDIDA" : TextoRadarMision;
+				int fsS = esGrande ? Math.Max(13, fsLbl + 2) : 9;
+				Vector2 tsS = fS.GetStringSize(msgS, HorizontalAlignment.Left, -1, fsS);
+				DibujarTextoContraste(canvas, fS, new Vector2(center.X - tsS.X * 0.5f, bounds.Position.Y + (esGrande ? 68.0f : 26.0f)), msgS, fsS, new Color(1.0f, 0.68f, 0.20f, 0.98f), 3);
+			}
+		}
+		else if (ObjetivoMisionPos.HasValue)
+		{
+			Vector3 oPos = ObjetivoMisionPos.Value;
+			Vector2 op = Xform(oPos.X, oPos.Z);
+			int distO = Mathf.RoundToInt(new Vector2(oPos.X - pPos.X, oPos.Z - pPos.Z).Length());
+			if (bounds.HasPoint(op))
+			{
+				float rO = esGrande ? 8.0f : 5.2f;
+				canvas.DrawCircle(op, rO * (1.8f + pulse * 0.8f), new Color(ObjetivoMisionColor.R, ObjetivoMisionColor.G, ObjetivoMisionColor.B, 0.30f));
+				DibujarRombo(canvas, op, rO, ObjetivoMisionColor, true);
+				if (font != null)
+				{
+					DibujarTextoContraste(canvas, font, op + new Vector2(rO + 6, 4), $"{ObjetivoMisionEtiqueta} ({distO}m)", fsLbl, ObjetivoMisionColor, 3);
+				}
+			}
+			else
+			{
+				Vector2 dirO = (op - center);
+				if (dirO.LengthSquared() > 1.0f)
+				{
+					dirO = dirO.Normalized();
+					float padO = esGrande ? 24.0f : 8.0f;
+					float hxO = Mathf.Max(10.0f, bounds.Size.X * 0.5f - padO);
+					float hyO = Mathf.Max(10.0f, bounds.Size.Y * 0.5f - padO);
+					float txO = Mathf.Abs(dirO.X) > 1e-4f ? hxO / Mathf.Abs(dirO.X) : 1e6f;
+					float tyO = Mathf.Abs(dirO.Y) > 1e-4f ? hyO / Mathf.Abs(dirO.Y) : 1e6f;
+					Vector2 edgeO = center + dirO * Mathf.Min(txO, tyO);
+					Vector2 perpO = new Vector2(-dirO.Y, dirO.X);
+					float szO = esGrande ? 12.0f : 6.8f;
+					canvas.DrawCircle(edgeO, szO * (1.25f + pulse * 0.4f), new Color(ObjetivoMisionColor.R, ObjetivoMisionColor.G, ObjetivoMisionColor.B, 0.30f));
+					Vector2 tipO = edgeO + dirO * szO;
+					Vector2 b1O = edgeO - dirO * (szO * 0.65f) + perpO * (szO * 0.72f);
+					Vector2 b2O = edgeO - dirO * (szO * 0.65f) - perpO * (szO * 0.72f);
+					canvas.DrawColoredPolygon(new[] { tipO + dirO * 2.0f, b1O + perpO * 1.8f, b2O - perpO * 1.8f }, ColOutlineSentinel);
+					canvas.DrawColoredPolygon(new[] { tipO, b1O, b2O }, ObjetivoMisionColor);
+				}
+			}
+		}
+
+		if (VehiculoAliadoMisionPos.HasValue)
+		{
+			Vector3 vPos = VehiculoAliadoMisionPos.Value;
+			Vector2 vp = Xform(vPos.X, vPos.Z);
+			Color colV = new Color(0.24f, 0.96f, 0.54f, 0.98f);
+			if (bounds.HasPoint(vp))
+			{
+				DibujarRombo(canvas, vp, esGrande ? 6.5f : 4.2f, colV, true);
+				if (font != null)
+				{
+					DibujarTextoContraste(canvas, font, vp + new Vector2(8, 4), VehiculoAliadoMisionEtiqueta, fsLbl, colV, 3);
+				}
 			}
 		}
 

@@ -36,7 +36,7 @@ void fragment() {
 
 	vec3 bg_hsv = rgb2hsv(bg);
 	float bg_luma = dot(bg, vec3(0.299, 0.587, 0.114));
-	float fondo_claro = step(0.49, bg_luma);
+	float fondo_claro = smoothstep(0.44, 0.54, bg_luma);
 
 	// Tono complementario real (opuesto 180° en la rueda cromática HSV según el color real del fondo):
 	// Cielo azul -> naranja/ámbar vivo | Tejas terracota -> cian/azul eléctrico | Grama verde -> magenta neón | Crema/amarillo -> azul cobalto

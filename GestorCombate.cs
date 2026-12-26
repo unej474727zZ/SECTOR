@@ -185,10 +185,21 @@ public partial class GestorCombate : Node3D
 
 	public void DesatarCaos(string motivo = null)
 	{
+		if (_jugador != null && _jugador.EnModoAr) return;
 		if (CaosDesatado) return;
 		CaosDesatado = true;
 		CombateActivo = true;
 		MostrarAlerta("⚠ ¡CAOS DESATADO EN LA COROMOTO! Hostiles y blindados activados", 3.4f);
+	}
+
+	public void LimpiarEnemigosMundoAbiertoParaAr()
+	{
+		for (int i = _enemigos.Count - 1; i >= 0; i--)
+		{
+			var e = _enemigos[i];
+			if (e != null && IsInstanceValid(e)) e.QueueFree();
+		}
+		_enemigos.Clear();
 	}
 
 	public void AlternarCombate()
@@ -348,30 +359,46 @@ public partial class GestorCombate : Node3D
 		_pickups.Add(new PickupInfo { Nodo = nodo, PosBase = pos, EsBotiquin = esBotiquin, Edad = 0.0f });
 	}
 
+	private readonly Stack<MeshInstance3D> _poolTrazadorasLibres = new();
+
 	public void CrearTrazadora(Vector3 origen, Vector3 destino, bool esEnemiga)
 	{
 		float largo = origen.DistanceTo(destino);
 		if (largo < 0.4f) return;
 
+		MeshInstance3D nodo = null;
 		if (_trazadoras.Count >= 24)
 		{
 			var v0 = _trazadoras[0];
-			if (v0.Nodo != null && IsInstanceValid(v0.Nodo)) v0.Nodo.QueueFree();
 			_trazadoras.RemoveAt(0);
+			if (v0.Nodo != null && IsInstanceValid(v0.Nodo)) nodo = v0.Nodo;
+		}
+		else
+		{
+			while (_poolTrazadorasLibres.Count > 0)
+			{
+				var cand = _poolTrazadorasLibres.Pop();
+				if (cand != null && IsInstanceValid(cand)) { nodo = cand; break; }
+			}
 		}
 
 		float largoVis = Mathf.Min(largo, 85.0f);
 		Vector3 dir = (destino - origen).Normalized();
 		Vector3 mid = origen + dir * (largoVis * 0.5f);
-		var nodo = new MeshInstance3D
+		if (nodo == null)
 		{
-			Mesh = MallaCaja,
-			Scale = new Vector3(0.032f, 0.032f, largoVis),
-			MaterialOverride = esEnemiga ? _matTrazadoraEnemiga : _matTrazadoraJugador
-		};
-		AddChild(nodo);
+			nodo = new MeshInstance3D
+			{
+				Mesh = MallaCaja,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			};
+			AddChild(nodo);
+		}
+		nodo.MaterialOverride = esEnemiga ? _matTrazadoraEnemiga : _matTrazadoraJugador;
+		nodo.Visible = true;
 		Vector3 upRef = Mathf.Abs(dir.Dot(Vector3.Up)) > 0.96f ? Vector3.Right : Vector3.Up;
 		nodo.LookAtFromPosition(mid, destino, upRef);
+		nodo.Scale = new Vector3(0.032f, 0.032f, largoVis);
 
 		_trazadoras.Add(new TrazadoraInfo { Nodo = nodo, Vida = esEnemiga ? 0.085f : 0.055f });
 
@@ -399,7 +426,7 @@ public partial class GestorCombate : Node3D
 	public override void _Process(double delta)
 	{
 		float dt = (float)delta;
-		if (!CombateActivo || _jugador == null || _jugador.EstaMuerto) return;
+		if (!CombateActivo || SistemaMisiones.EnModoMision || _jugador == null || _jugador.EstaMuerto || _jugador.EnModoAr) return;
 
 		// Spawns de enemigos y snipers fuera de _PhysicsProcess para evitar tirones de Jolt CPU en móvil
 		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
@@ -617,7 +644,11 @@ public partial class GestorCombate : Node3D
 			tr.Vida -= dt;
 			if (tr.Vida <= 0.0f)
 			{
-				if (tr.Nodo != null && IsInstanceValid(tr.Nodo)) tr.Nodo.QueueFree();
+				if (tr.Nodo != null && IsInstanceValid(tr.Nodo))
+				{
+					tr.Nodo.Visible = false;
+					_poolTrazadorasLibres.Push(tr.Nodo);
+				}
 				_trazadoras.RemoveAt(i);
 			}
 		}

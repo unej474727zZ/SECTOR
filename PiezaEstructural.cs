@@ -40,7 +40,7 @@ public partial class PiezaEstructural : StaticBody3D
 		Hp -= dano;
 
 		// Estado agrietado: revela el bloque de arcilla rojo / concreto fracturado bajo el friso
-		if (Hp > 0.0f && Hp <= HpMax * 0.58f && Malla != null && MaterialDanado != null)
+		if (Hp > 0.0f && Hp <= HpMax * 0.68f && Malla != null && MaterialDanado != null)
 		{
 			Malla.MaterialOverride = MaterialDanado;
 		}

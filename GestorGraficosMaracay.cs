@@ -66,7 +66,7 @@ public sealed class GestorGraficosMaracay
 		int defecto = EsForwardPlus ? 3 : (EsMovil ? 0 : (EsGpuDedicada ? 2 : 1));
 		NivelActual = CargarNivelGuardado(defecto);
 
-		Engine.PhysicsTicksPerSecond = EsMovil ? 20 : (EsGpuDedicada ? 60 : 30);
+		Engine.PhysicsTicksPerSecond = EsMovil ? 30 : 60;
 		Engine.MaxPhysicsStepsPerFrame = 2;
 		if (!EsMovil && !EsGpuDedicada)
 		{
@@ -174,7 +174,7 @@ public sealed class GestorGraficosMaracay
 				vp.Msaa3D = Viewport.Msaa.Disabled;
 				vp.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
 				vp.MeshLodThreshold = EsMovil ? 3.5f : (!EsGpuDedicada ? 2.6f : 1.0f);
-				AplicarEscalaResolucion(vp, EsMovil ? 0.42f : (EsGpuDedicada ? 0.95f : 0.62f), maxCortoIntegrada: 500);
+				AplicarEscalaResolucion(vp, EsMovil ? 0.50f : (EsGpuDedicada ? 0.95f : 0.62f), maxCortoIntegrada: 500);
 			}
 			AplicarEfectosForwardPlus(env, ssao: false, ssil: false, sdfgi: false, glow: false, volFog: false, radSize: Sky.RadianceSizeEnum.Size64);
 		}
@@ -287,9 +287,30 @@ public sealed class GestorGraficosMaracay
 	}
 
 	private float _ultimoFactorEscala = 1.0f;
+	private float _factorAntesAr = -1.0f;
 	private int _ultimoMaxCortoIntegrada = 0;
 	private bool _resizeHookConectado = false;
 	private Vector2I _ultimaVentanaFisica = Vector2I.Zero;
+
+	/// <summary>
+	/// En Modo AR la ciudad de 2,388 edificios está oculta (~80 draw calls): eleva limpiamente la resolución
+	/// móvil a 0.72x (1728x778 en Moto G15) para cámara y HUD súper nítidos, y restaura al salir.
+	/// </summary>
+	public void EstablecerEscalaAr(Viewport vp, bool activo)
+	{
+		if (vp == null || !EsMovil) return;
+		if (activo)
+		{
+			if (_factorAntesAr < 0.0f) _factorAntesAr = _ultimoFactorEscala;
+			AplicarEscalaResolucion(vp, Mathf.Max(_ultimoFactorEscala, 0.72f), _ultimoMaxCortoIntegrada);
+		}
+		else if (_factorAntesAr > 0.0f)
+		{
+			float orig = _factorAntesAr;
+			_factorAntesAr = -1.0f;
+			AplicarEscalaResolucion(vp, orig, _ultimoMaxCortoIntegrada);
+		}
+	}
 
 	private void AplicarEscalaResolucion(Viewport vp, float factor, int maxCortoIntegrada = 0)
 	{

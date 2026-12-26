@@ -29,6 +29,12 @@ public partial class Mundo : Node3D
 	public SenalizacionMaracay Senalizacion { get; private set; }
 	public EstacionEspacialIss Iss { get; private set; }
 	public CieloAstronomicoMaracay CieloAstronomico { get; private set; }
+	public GestorMultitudProximidad MultitudProximidad { get; private set; }
+	public MiniTanquePuma MiniTanqueActivo { get; set; }
+	public EfectosCinematicosMision EfectosMision { get; private set; }
+	public MisionPersecucionDirector DirectorMision { get; private set; }
+	public MenuPausaStartUi MenuPausaStart { get; private set; }
+	public ModoArManager ModoAr { get; private set; }
 	public Material MaterialEdificiosChunk => _matEdificios;
 	public WorldEnvironment EntornoMundo => _worldEnv;
 	public int ChunksVisiblesActivos { get; private set; } = 0;
@@ -38,6 +44,8 @@ public partial class Mundo : Node3D
 	public Jugador JugadorActual => _jugador;
 
 	private DirectionalLight3D _sol;
+	private bool _solVisibleAntesAr = true;
+	private bool _solShadowAntesAr = false;
 	private WorldEnvironment _worldEnv;
 	private readonly List<Material> _materialesAsfalto = new();
 	private Node3D _contenedorChunks;
@@ -135,6 +143,112 @@ public partial class Mundo : Node3D
 		float x = (float)((lon - CentroLonMaracay) * MetrosPorGradoLon);
 		float z = (float)((CentroLatMaracay - lat) * MetrosPorGradoLat);
 		return new Vector2(x, z);
+	}
+
+	/// <summary>
+	/// Activa/desactiva la geometría y simulación pesada de la ciudad 3D para Modo AR / VR Mixta
+	/// (45-60 FPS reales en Moto G15 manteniendo el suelo físico invisible para caminar y combatir).
+	/// </summary>
+	public void EstablecerModoArEntorno(bool activo)
+	{
+		bool verCiudad = !activo;
+		void SetSistemaAr(Node n, bool habilitar)
+		{
+			if (n == null || !IsInstanceValid(n)) return;
+			if (n is Node3D n3) n3.Visible = habilitar;
+			n.ProcessMode = habilitar ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+		}
+
+		if (_contenedorChunks != null) _contenedorChunks.Visible = verCiudad;
+		if (_contenedorDestructibles != null) _contenedorDestructibles.Visible = verCiudad;
+		if (_casitaGiratoria != null) _casitaGiratoria.Visible = verCiudad;
+
+		if (Interiores != null)
+		{
+			if (activo) Interiores.DescargarTodosParaAr();
+			SetSistemaAr(Interiores, verCiudad);
+		}
+		SetSistemaAr(Ambientacion, verCiudad);
+		SetSistemaAr(ParqueSantos, verCiudad);
+		SetSistemaAr(Estadios, verCiudad);
+		SetSistemaAr(MinasGrill, verCiudad);
+		SetSistemaAr(Vehiculos, verCiudad);
+		SetSistemaAr(Senalizacion, verCiudad);
+		SetSistemaAr(CieloAstronomico, verCiudad);
+		SetSistemaAr(Iss, verCiudad);
+		SetSistemaAr(Tactico, verCiudad);
+		SetSistemaAr(MultitudProximidad, verCiudad);
+		SetSistemaAr(MonopatinesNpc, verCiudad);
+		SetSistemaAr(Clima, verCiudad);
+
+		// Apagar el sol direccional de la ciudad y su shadow pass mientras _luzAr sin sombras ilumina la escena AR
+		if (_sol != null && IsInstanceValid(_sol))
+		{
+			if (activo)
+			{
+				_solVisibleAntesAr = _sol.Visible;
+				_solShadowAntesAr = _sol.ShadowEnabled;
+				_sol.ShadowEnabled = false;
+				_sol.Visible = false;
+			}
+			else
+			{
+				_sol.Visible = _solVisibleAntesAr;
+				_sol.ShadowEnabled = _solShadowAntesAr;
+			}
+		}
+
+		// Ocultar y pausar tanques/motos de mundo abierto en AR (se reactivan al instante si el jugador invoca T-72 o MOTO)
+		foreach (var t in _tanques)
+		{
+			if (t == null || !IsInstanceValid(t)) continue;
+			if (activo && !t.Ocupado) SetSistemaAr(t, false);
+			else if (!activo) SetSistemaAr(t, true);
+		}
+		foreach (var m in _motos)
+		{
+			if (m == null || !IsInstanceValid(m)) continue;
+			if (activo && !m.Ocupada) SetSistemaAr(m, false);
+			else if (!activo) SetSistemaAr(m, true);
+		}
+
+		// Desactivar colisiones de edificios invisibles en AR para que nunca bloqueen balas, enemigos ni cámara 3P!
+		uint layerEdif = verCiudad ? 1u : 0u;
+		foreach (var kv in _estadosChunks)
+		{
+			var est = kv.Value;
+			if (est?.Body != null && GodotObject.IsInstanceValid(est.Body))
+			{
+				est.Body.CollisionLayer = layerEdif;
+				est.Body.CollisionMask = layerEdif;
+			}
+		}
+		if (verCiudad)
+		{
+			ActualizarCullingChunks(forzar: true);
+		}
+
+		// Ocultar mallas visuales de terreno, calles y quebradas (manteniendo sus CollisionShape3D intactos) + corotos/botiquines sueltos
+		foreach (Node child in GetChildren())
+		{
+			if (child is CorotoReactivo cor)
+			{
+				SetSistemaAr(cor, verCiudad);
+				continue;
+			}
+			string nm = child.Name.ToString();
+			if (nm.Contains("Terreno") || nm.Contains("Calles_") || nm.Contains("Quebradas") || nm.Contains("Vereda") || nm.Contains("Cebra") || nm.Contains("Borde") || nm.Contains("Intersecciones") || nm.Contains("Pasos_Peatonales"))
+			{
+				if (child is MeshInstance3D mi) mi.Visible = verCiudad;
+				else
+				{
+					foreach (Node sub in child.GetChildren())
+					{
+						if (sub is MeshInstance3D smi) smi.Visible = verCiudad;
+					}
+				}
+			}
+		}
 	}
 
 	public sealed class WaypointInfo
@@ -694,6 +808,11 @@ public partial class Mundo : Node3D
 
 		// 8F. Botiquines de 1ros Auxilios escondidos en callejones, patios y azoteas (sin marcadores, para descubrir explorando)
 		SpawnBotiquinesOcultosSector();
+
+		// 8G. Streaming de peatones urbanos por proximidad (mantiene la ciudad viva cuidando FPS)
+		MultitudProximidad = new GestorMultitudProximidad();
+		AddChild(MultitudProximidad);
+		MultitudProximidad.Inicializar(this, jugador, _esMovil);
 		MarcarFase("tactico+npc+cielo");
 
 		if (jugador != null)
@@ -702,6 +821,34 @@ public partial class Mundo : Node3D
 		}
 		ActualizarCullingChunks(forzar: true);
 		RedMultijugador.Instancia?.VincularMundo(this, jugador, Gestor);
+
+		// 8H. Botón START permanente + Menú de Pausa (siempre activo en Misiones y en Mundo Abierto)
+		if (jugador != null && DisplayServer.GetName() != "headless")
+		{
+			MenuPausaStart = new MenuPausaStartUi();
+			MenuPausaStart.Inicializar(this, jugador);
+			AddChild(MenuPausaStart);
+
+			// 8H-AR. Gestor de Visor AR / Realidad Mixta + VR Box Passthrough + Captura Offline al VPS
+			ModoAr = new ModoArManager();
+			AddChild(ModoAr);
+			ModoAr.Inicializar(this, jugador);
+		}
+
+		// 8I. Modo Misiones o Modo Visor AR Mixta
+		if (SistemaMisiones.EnModoMision && jugador != null)
+		{
+			EfectosMision = new EfectosCinematicosMision();
+			AddChild(EfectosMision);
+
+			DirectorMision = new MisionPersecucionDirector();
+			AddChild(DirectorMision);
+			DirectorMision.Inicializar(this, jugador, EfectosMision);
+		}
+		else if (SistemaMisiones.EnModoArMixta && ModoAr != null)
+		{
+			ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoAr, false);
+		}
 
 		ulong elapsed = Time.GetTicksMsec() - t0;
 		MarcarFase("jugador");
@@ -713,6 +860,22 @@ public partial class Mundo : Node3D
 			$"{Ambientacion?.TotalPostes ?? 0} postes ({Ambientacion?.TotalCablesElectricos ?? 0} cables) | " +
 			$"{Ambientacion?.TotalSemaforos ?? 0} semáforos | {Ambientacion?.TotalSurtidores ?? 0} surtidores | " +
 			$"{_tanques.Count} tanques T-72 | {_motos.Count} motos.");
+
+		// Director automatizado SOLO si se pasa --showcase-dir=<ruta> por línea de comandos (0 impacto en juego normal)
+		foreach (string arg in OS.GetCmdlineUserArgs())
+		{
+			if (arg.StartsWith("--showcase-dir=", StringComparison.OrdinalIgnoreCase))
+			{
+				string dir = arg.Substring("--showcase-dir=".Length).Trim('"');
+				if (!string.IsNullOrEmpty(dir))
+				{
+					var sc = new ShowcaseDirector();
+					AddChild(sc);
+					sc.Iniciar(this, jugador, dir);
+				}
+				break;
+			}
+		}
 	}
 
 	public IReadOnlyList<TramoCalleInfo> ObtenerTramosCalles() => _callesNombradas;
@@ -851,6 +1014,15 @@ public partial class Mundo : Node3D
 		if (frentePlano.LengthSquared() < 0.01f) frentePlano = Vector3.Forward;
 		frentePlano = frentePlano.Normalized();
 
+		// En Modo AR desplegar la moto justo frente a la cámara real en sala (sin desviar por edificios ocultos!)
+		if (ModoAr != null && ModoAr.ArActivo)
+		{
+			Vector3 cAr = posJugador + frentePlano * 4.2f;
+			posFinal = new Vector3(cAr.X, posJugador.Y + 0.25f, cAr.Z);
+			yawFinal = Mathf.Atan2(-frentePlano.X, -frentePlano.Z) + Mathf.DegToRad(32.0f);
+			return true;
+		}
+
 		Vector3? posEl = null;
 		foreach (float d in new[] { 4.8f, 6.8f, 9.0f, 3.6f })
 		{
@@ -903,6 +1075,8 @@ public partial class Mundo : Node3D
 
 		if (cand == null) return null;
 
+		cand.Visible = true;
+		cand.ProcessMode = ProcessModeEnum.Inherit;
 		if (restaurarSalud) cand.RestaurarMoto();
 		cand.GlobalPosition = posFinal;
 		cand.Rotation = new Vector3(0, yaw, 0);
@@ -1020,6 +1194,20 @@ public partial class Mundo : Node3D
 		Vector3 frentePlano = new Vector3(frenteJugador.X, 0.0f, frenteJugador.Z);
 		if (frentePlano.LengthSquared() < 0.01f) frentePlano = Vector3.Forward;
 		frentePlano = frentePlano.Normalized();
+
+		// En Modo AR desplegar el T-72 justo frente a tu cámara real (sin buscar calles lejanas!)
+		if (ModoAr != null && ModoAr.ArActivo)
+		{
+			candidato.Visible = true;
+			candidato.ProcessMode = ProcessModeEnum.Inherit;
+			Vector3 posAr = posJugador + frentePlano * 6.5f;
+			posAr.Y = posJugador.Y + 0.25f;
+			float yawAr = Mathf.Atan2(-frentePlano.X, -frentePlano.Z) + Mathf.DegToRad(24.0f);
+			candidato.GlobalPosition = posAr;
+			candidato.Rotation = new Vector3(0.0f, yawAr, 0.0f);
+			candidato.Velocity = Vector3.Zero;
+			return candidato;
+		}
 
 		Vector3? posElegida = null;
 		foreach (float d in new[] { 6.8f, 9.0f, 12.0f, 5.2f })
@@ -1353,11 +1541,11 @@ public partial class Mundo : Node3D
 					{
 						bool teniaInterior = ed.InteriorActivo;
 						bool yaExistia = _edificiosDestructibles.ContainsKey(ed.Id);
-						var conv = ConvertirRegistroADestructible(ed, reconstruirChunk: false);
+						var conv = ConvertirRegistroADestructible(ed, reconstruirChunk: false, esExplosion: true, puntoImpacto: centro);
 						if (conv != null)
 						{
 							chunksSucios.Add(ed.Chunk);
-							if (!yaExistia && !teniaInterior) recienConvertidos.Add(conv);
+							if (!yaExistia && !teniaInterior && ed.Id != 1) recienConvertidos.Add(conv);
 						}
 					}
 				}
@@ -1403,17 +1591,23 @@ public partial class Mundo : Node3D
 		}
 	}
 
-	private EdificioDestructible ConvertirRegistroADestructible(EdificioRegistro reg, bool reconstruirChunk)
+	private EdificioDestructible ConvertirRegistroADestructible(EdificioRegistro reg, bool reconstruirChunk, bool esExplosion = false, Vector3? puntoImpacto = null)
 	{
 		if (reg == null || Gestor == null) return null;
 		if (_edificiosDestructibles.TryGetValue(reg.Id, out var existente)) return existente;
 
+		bool teniaInterior = reg.InteriorActivo;
+		if (!teniaInterior && reg.Id == 1 && Interiores != null && Interiores.HidratarInmediato(reg.Id))
+		{
+			teniaInterior = reg.InteriorActivo;
+		}
 		EdificioInterior.HuecoVertical huecoPrev = default;
-		if (reg.InteriorActivo)
+		if (teniaInterior)
 		{
 			var interPrev = Interiores?.ObtenerInteriorActivo(reg.Id);
 			if (interPrev != null) huecoPrev = interPrev.Hueco;
-			Interiores?.PromoverInteriorADestructible(reg.Id, new Vector3(reg.CentroXZ.X, reg.BaseY + 1.5f, reg.CentroXZ.Y));
+			Vector3 pImp = puntoImpacto ?? new Vector3(reg.CentroXZ.X, reg.BaseY + 1.5f, reg.CentroXZ.Y);
+			Interiores?.PromoverInteriorADestructible(reg.Id, pImp, esExplosion);
 			reg.InteriorActivo = false;
 		}
 
@@ -1424,7 +1618,7 @@ public partial class Mundo : Node3D
 		var edDest = new EdificioDestructible();
 		_contenedorDestructibles.AddChild(edDest);
 		var planAcc = Interiores?.ObtenerPlanAccesos(reg.Id);
-		edDest.Inicializar(reg, this, Gestor, huecoPrev, planAcc);
+		edDest.Inicializar(reg, this, Gestor, huecoPrev, planAcc, crearPuertasFaltantes: !teniaInterior);
 		_edificiosDestructibles[reg.Id] = edDest;
 
 		if (reconstruirChunk)
@@ -1924,7 +2118,7 @@ public partial class Mundo : Node3D
 					if (ed.Destruido) continue;
 					if (pIn.X < ed.MinX - 0.35f || pIn.X > ed.MaxX + 0.35f) continue;
 					if (pIn.Z < ed.MinZ - 0.35f || pIn.Z > ed.MaxZ + 0.35f) continue;
-					if (pIn.Y < ed.BaseY - 0.5f || pIn.Y > ed.TopY + 0.5f) continue;
+					if (pIn.Y < ed.BaseY - 0.5f || pIn.Y > ed.TopY + 1.15f) continue;
 
 					if (PuntoEnPoligonoXZ(pIn.X, pIn.Z, ed.Footprint))
 					{
@@ -2856,7 +3050,7 @@ public partial class Mundo : Node3D
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 			});
 
-			var shape = new ConcavePolygonShape3D();
+			var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
 			shape.SetFaces(ExtraerCarasColision(data.Vertices, data.Indices));
 			body.AddChild(new CollisionShape3D { Name = "Collision", Shape = shape });
 			AddChild(body);
@@ -2934,6 +3128,25 @@ public partial class Mundo : Node3D
 			};
 		}
 
+		// Pre-escanear IDs duplicados en sector_maracay.json: conservar el ID original en el edificio canónico
+		// (con nombre, Casa #70, Minas Grill, Torre Central 16P o el de mayor altura/área) y asignar IDs únicos
+		// >= 10000 a los duplicados para que NINGÚN edificio bloquee la destrucción o el interior de otro!
+		int maxIdJson = 0;
+		var mejorPorId = new Dictionary<int, (BuildingDto dto, double score)>(edificios.Count);
+		foreach (var d in edificios)
+		{
+			if (d.Fp == null || d.Fp.Count < 3 || d.RoofTris == null || d.RoofTris.Count < 3) continue;
+			if (d.Id > maxIdJson) maxIdJson = d.Id;
+			double sc = (!string.IsNullOrWhiteSpace(d.Name) ? 1_000_000.0 : 0.0)
+				+ Math.Max(1, d.Floors) * 10_000.0 + d.Area;
+			if (!mejorPorId.TryGetValue(d.Id, out var prev) || sc > prev.score)
+			{
+				mejorPorId[d.Id] = (d, sc);
+			}
+		}
+		int siguienteIdUnico = Math.Max(10000, maxIdJson + 1);
+		int duplicadosResueltos = 0;
+
 		int filtradosFalsos = 0;
 		foreach (var dto in edificios)
 		{
@@ -2956,6 +3169,18 @@ public partial class Mundo : Node3D
 				continue;
 			}
 
+			int idAsignado = dto.Id;
+			if (mejorPorId.TryGetValue(dto.Id, out var canon) && !ReferenceEquals(canon.dto, dto))
+			{
+				idAsignado = siguienteIdUnico++;
+				duplicadosResueltos++;
+			}
+			else if (_registroPorId.ContainsKey(idAsignado))
+			{
+				idAsignado = siguienteIdUnico++;
+				duplicadosResueltos++;
+			}
+
 			// Calcular cimiento profundo real respecto al terreno más bajo bajo TODA la huella (cero edificios flotando en pendientes!)
 			float minGroundFp = ObtenerAlturaSuelo(dto.Cx, dto.Cz);
 			for (int i = 0; i < fp.Length; i++)
@@ -2976,7 +3201,7 @@ public partial class Mundo : Node3D
 
 			var reg = new EdificioRegistro
 			{
-				Id = dto.Id,
+				Id = idAsignado,
 				Nombre = dto.Name ?? "",
 				Clase = dto.BClass ?? "residential",
 				CentroXZ = new Vector2(dto.Cx, dto.Cz),
@@ -3011,9 +3236,9 @@ public partial class Mundo : Node3D
 			}
 			TotalEdificios++;
 		}
-		if (filtradosFalsos > 0)
+		if (filtradosFalsos > 0 || duplicadosResueltos > 0)
 		{
-			TelemetriaLive.Info("MUNDO", $"Filtradas {filtradosFalsos} estructuras degeneradas (<4m² o muro <0.08m²). Reales={TotalEdificios}");
+			TelemetriaLive.Info("MUNDO", $"Estructuras reales={TotalEdificios} | filtradas={filtradosFalsos} | IDs duplicados resueltos={duplicadosResueltos} (100% únicos)");
 		}
 
 		bool esHeadless = DisplayServer.GetName() == "headless";
@@ -3154,8 +3379,8 @@ public partial class Mundo : Node3D
 
 			bool esMuroPerimetral = ed.Clase == "muro_perimetral";
 			bool esInclinado = techoInfo.EsInclinado;
-			// Murete / parapeto arquitectónico solo en azoteas planas (platabandas y torres); las casas inclinadas llevan hastial + alero
-			float parapetH = esInclinado ? 0.0f : (esMuroPerimetral ? 0.08f : ((ed.Pisos >= 2 || ed.RoofStyle == 0) ? 0.42f : 0.22f));
+			// Murete / parapeto arquitectónico solo en azoteas planas (platabandas y torres); altura 0.92m coherente con EdificioInterior para cobertura real cuerpo a tierra!
+			float parapetH = esInclinado ? 0.0f : (esMuroPerimetral ? 0.08f : ((ed.Pisos >= 2 || ed.RoofStyle == 0) ? 0.92f : 0.28f));
 			float wallTopY = ed.TopY + parapetH;
 			Color corniceCol = new Color(
 				Mathf.Min(1.0f, wallBase.R * 0.94f + 0.12f),
@@ -3380,7 +3605,7 @@ public partial class Mundo : Node3D
 		var colShape = new CollisionShape3D { Name = "Collision", Disabled = !construirColisionInmediata };
 		if (construirColisionInmediata)
 		{
-			var shape = new ConcavePolygonShape3D();
+			var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
 			shape.SetFaces(carasArr);
 			colShape.Shape = shape;
 		}
@@ -3405,9 +3630,10 @@ public partial class Mundo : Node3D
 		};
 	}
 
-	private void ActualizarCullingChunks(bool forzar = false)
+	public void ActualizarCullingChunks(bool forzar = false)
 	{
 		if (_estadosChunks.Count == 0) return;
+		if (ModoAr != null && ModoAr.ArActivo) return;
 		if (DisplayServer.GetName() == "headless")
 		{
 			ChunksVisiblesActivos = _estadosChunks.Count;
@@ -3489,7 +3715,7 @@ public partial class Mundo : Node3D
 				bool esMuyCercano = dJug < 26.0f || dFoco < 26.0f;
 				if (esMuyCercano || colConstruidasTick < maxColLazy)
 				{
-					var lazyShape = new ConcavePolygonShape3D();
+					var lazyShape = new ConcavePolygonShape3D { BackfaceCollision = true };
 					lazyShape.SetFaces(est.CarasColisionPendientes);
 					est.Collision.Shape = lazyShape;
 					est.CarasColisionPendientes = null;
@@ -3712,6 +3938,7 @@ public partial class Mundo : Node3D
 
 	public override void _Process(double delta)
 	{
+		if (ModoAr != null && ModoAr.ArActivo) return;
 		float dt = (float)delta;
 		_acumCullingChunks += dt;
 		if (_acumCullingChunks >= (_esMovil ? 0.35f : 0.22f))

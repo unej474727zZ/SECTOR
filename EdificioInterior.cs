@@ -855,7 +855,7 @@ public partial class EdificioInterior : Node3D
 
 		if (carasCol.Count >= 3)
 		{
-			var colShape = new ConcavePolygonShape3D();
+			var colShape = new ConcavePolygonShape3D { BackfaceCollision = true };
 			colShape.SetFaces(carasCol.ToArray());
 			body.AddChild(new CollisionShape3D { Name = "ColisionCascaron", Shape = colShape });
 		}
@@ -2302,11 +2302,18 @@ public partial class EdificioInterior : Node3D
 				ConstruirSalaVipCasa70(fp, reg, plan, hueco, zonaCochera, yPiso, ocupadosPorPiso);
 			}
 
+			// Lobby y oficinas ricas para Torre Central de Misión 01 (id=25, 16 pisos, 49.9m)
+			bool esTorreMisionLobby = (piso == 0 && EsTorreMisionInicial(reg));
+			if (esTorreMisionLobby)
+			{
+				ConstruirLobbyTorreMision(fp, reg, plan, hueco, yPiso, ocupadosPorPiso);
+			}
+
 			// 1. Tabique divisor de cuarto con puerta interior de madera real (si el piso tiene holgura y no choca con hueco, cochera ni Sala VIP)
 			(Vector2 a, Vector2 b)? segTabique = null;
 			bool chocaCochera = zonaCochera.HasValue &&
 				DistanciaPuntoASegmento(reg.CentroXZ, zonaCochera.Value.posPuerta, zonaCochera.Value.posPuerta + zonaCochera.Value.dirIn * zonaCochera.Value.fondo) < 2.35f;
-			if (!esSalaVipCasa70 && !chocaCochera && reg.Area >= 46.0f && (!hueco.Existe || reg.CentroXZ.DistanceTo(hueco.Centro) > 2.4f))
+			if (!esSalaVipCasa70 && !esTorreMisionLobby && !chocaCochera && reg.Area >= 46.0f && (!hueco.Existe || reg.CentroXZ.DistanceTo(hueco.Centro) > 2.4f))
 			{
 				segTabique = IntentarCrearTabiqueConPuerta(fp, reg, piso, yPiso, hueco, plan, estado, ref idxPuertaInt, out Vector2? puertaIntPos);
 				if (segTabique.HasValue)
@@ -2478,7 +2485,8 @@ public partial class EdificioInterior : Node3D
 		float yawHaciaTv = Mathf.Atan2(-mejorDirIn.X, -mejorDirIn.Y);
 
 		var salaRoot = new Node3D { Name = "SalaVipCasa70" };
-		_cascaronEstatico.AddChild(salaRoot);
+		// Vive fuera de _cascaronEstatico para que el Smart TV 55", sofá y muebles NO desaparezcan si Casa #70 recibe daño estructural.
+		AddChild(salaRoot);
 
 		// Materiales limpios y cálidos para la sala de Casa #70 (cero sombras ni luces costosas)
 		var matMaderaRack = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.15f, 0.10f), Roughness = 0.62f, Metallic = 0.05f };
@@ -2655,6 +2663,172 @@ public partial class EdificioInterior : Node3D
 		ocupadosPorPiso.Add((mejorWallPt + mejorDirIn * 1.95f - mejorDirWall * 1.0f, 1.15f));
 
 		TelemetriaLive.Info("CASA70", $"Sala VIP Casa #70 construida con Smart TV 55\" en ({tvXZ.X:F1}, {tvXZ.Y:F1}) y sofá 3p en ({sofaXZ.X:F1}, {sofaXZ.Y:F1}).");
+	}
+
+	public static bool EsTorreMisionInicial(Mundo.EdificioRegistro reg)
+	{
+		return reg != null && reg.Id == 25 && reg.Alto >= 35.0f;
+	}
+
+	/// <summary>
+	/// Decora ricamente la Planta Baja de la Torre Central (id=25, 16 pisos, 49.9m) para que no se vea desértica:
+	/// columnas estructurales, mostrador de recepción con pantallas táctiles, alfombras, macetas, 6 luminarias
+	/// y mobiliario interactivo (CorotoReactivo dormidos -> 0 overhead hasta recibir impacto).
+	/// </summary>
+	private void ConstruirLobbyTorreMision(
+		Vector2[] fp,
+		Mundo.EdificioRegistro reg,
+		InterioresManager.PlanAccesosEdificio plan,
+		HuecoVertical hueco,
+		float yPiso,
+		List<(Vector2 pos, float radio)> ocupadosPorPiso)
+	{
+		if (fp == null || fp.Length < 3) return;
+		var lobbyRoot = new Node3D { Name = "LobbyTorreCentral_Mision01" };
+		AddChild(lobbyRoot);
+
+		var matColumna = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.70f, 0.73f), Roughness = 0.72f };
+		var matMostrador = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.19f, 0.26f), Roughness = 0.42f, Metallic = 0.25f };
+		var matTope = new StandardMaterial3D { AlbedoColor = new Color(0.84f, 0.86f, 0.88f), Roughness = 0.28f, Metallic = 0.12f };
+		var matPantalla = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.16f, 0.76f, 0.96f),
+			EmissionEnabled = true,
+			Emission = new Color(0.14f, 0.70f, 0.98f),
+			EmissionEnergyMultiplier = 1.6f,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+		};
+		var matAlfombra = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.20f, 0.28f), Roughness = 0.95f };
+		var matMaceta = new StandardMaterial3D { AlbedoColor = new Color(0.42f, 0.34f, 0.26f), Roughness = 0.85f };
+		var matPlanta = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.48f, 0.22f), Roughness = 0.80f };
+
+		bool PuntoSeguroLobby(Vector2 p, float margenPerim = 0.85f)
+		{
+			if (!PuntoEnPoligono(p, fp) || DistanciaMinimaAPerimetro(p, fp) < margenPerim) return false;
+			if (hueco.Existe && p.DistanceTo(hueco.Centro) < 2.2f) return false;
+			foreach (var acc in plan.Accesos)
+			{
+				if (p.DistanceTo(acc.PosicionXZ) < 2.4f) return false;
+			}
+			return true;
+		}
+
+		Vector2 c = reg.CentroXZ;
+		float spanX = reg.MaxX - reg.MinX;
+		float spanZ = reg.MaxZ - reg.MinZ;
+
+		// 1. Luminarias fluorescentes en techo (sin OmniLight extra -> 0 costo GPU)
+		for (int ix = -1; ix <= 1; ix++)
+		{
+			for (int iz = -1; iz <= 1; iz += 2)
+			{
+				Vector2 lp = c + new Vector2(ix * spanX * 0.22f, iz * spanZ * 0.20f);
+				if (!PuntoEnPoligono(lp, fp)) continue;
+				lobbyRoot.AddChild(new MeshInstance3D
+				{
+					Mesh = new BoxMesh { Size = new Vector3(1.8f, 0.06f, 0.42f) },
+					Position = new Vector3(lp.X, yPiso + AltoPiso - 0.14f, lp.Y),
+					MaterialOverride = BibliotecaInteriores.MatLuzTechoOn,
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+				});
+			}
+		}
+
+		// 2. Alfombra central + Mostrador de Recepción + Letrero "TORRE CENTRAL · OPERACIONES"
+		if (PuntoSeguroLobby(c, 1.4f))
+		{
+			lobbyRoot.AddChild(new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = new Vector3(Mathf.Clamp(spanX * 0.40f, 4.5f, 9.5f), 0.025f, Mathf.Clamp(spanZ * 0.40f, 4.5f, 9.5f)) },
+				Position = new Vector3(c.X, yPiso + 0.015f, c.Y),
+				MaterialOverride = matAlfombra,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+			});
+
+			Vector2 posRec = c + new Vector2(0.0f, -1.8f);
+			if (!PuntoSeguroLobby(posRec, 1.1f)) posRec = c;
+			var recBody = new StaticBody3D { Name = "RecepcionTorre", Position = new Vector3(posRec.X, yPiso, posRec.Y) };
+			recBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.2f, 1.05f, 0.92f) }, Position = new Vector3(0, 0.525f, 0), MaterialOverride = matMostrador, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			recBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.36f, 0.08f, 1.08f) }, Position = new Vector3(0, 1.09f, 0), MaterialOverride = matTope, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			recBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.58f, 0.36f, 0.04f) }, Position = new Vector3(-0.9f, 1.32f, 0.12f), MaterialOverride = matPantalla, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			recBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.58f, 0.36f, 0.04f) }, Position = new Vector3(0.9f, 1.32f, 0.12f), MaterialOverride = matPantalla, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			recBody.AddChild(new CollisionShape3D { Position = new Vector3(0, 0.55f, 0), Shape = new BoxShape3D { Size = new Vector3(4.25f, 1.10f, 0.96f) } });
+			lobbyRoot.AddChild(recBody);
+			lobbyRoot.AddChild(new Label3D
+			{
+				Text = "TORRE CENTRAL · OPERACIONES",
+				FontSize = 30,
+				OutlineSize = 6,
+				Modulate = new Color(0.42f, 0.92f, 1.0f),
+				Position = new Vector3(posRec.X, yPiso + 2.35f, posRec.Y),
+				Billboard = BaseMaterial3D.BillboardModeEnum.Enabled
+			});
+			ocupadosPorPiso.Add((posRec, 2.6f));
+		}
+
+		// 3. Columnas estructurales + macetas decorativas (mallas estáticas ligeras)
+		Vector2[] colOffsets =
+		{
+			new Vector2(-spanX * 0.25f, -spanZ * 0.22f),
+			new Vector2( spanX * 0.25f, -spanZ * 0.22f),
+			new Vector2(-spanX * 0.25f,  spanZ * 0.22f),
+			new Vector2( spanX * 0.25f,  spanZ * 0.22f),
+		};
+		for (int i = 0; i < colOffsets.Length; i++)
+		{
+			Vector2 cp = c + colOffsets[i];
+			if (!PuntoSeguroLobby(cp, 1.0f)) continue;
+			var colBody = new StaticBody3D { Position = new Vector3(cp.X, yPiso, cp.Y) };
+			colBody.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.58f, AltoPiso, 0.58f) }, Position = new Vector3(0, AltoPiso * 0.5f, 0), MaterialOverride = matColumna, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			colBody.AddChild(new CollisionShape3D { Position = new Vector3(0, AltoPiso * 0.5f, 0), Shape = new BoxShape3D { Size = new Vector3(0.58f, AltoPiso, 0.58f) } });
+			lobbyRoot.AddChild(colBody);
+			ocupadosPorPiso.Add((cp, 1.0f));
+
+			Vector2 mp = cp + new Vector2(cp.X < c.X ? 0.95f : -0.95f, 0.0f);
+			if (PuntoSeguroLobby(mp, 0.7f))
+			{
+				lobbyRoot.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.28f, BottomRadius = 0.20f, Height = 0.48f, RadialSegments = 8 }, Position = new Vector3(mp.X, yPiso + 0.24f, mp.Y), MaterialOverride = matMaceta, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+				lobbyRoot.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.42f, Height = 0.85f, RadialSegments = 8, Rings = 5 }, Position = new Vector3(mp.X, yPiso + 0.85f, mp.Y), MaterialOverride = matPlanta, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			}
+		}
+
+		// 4. Mobiliario interactivo (CorotoReactivo dormidos hasta impacto) — presupuesto acotado
+		var itemsLobby = new (TipoCoroto tipo, string nombre, string ruta, Vector3 tam, float masa, float hp, Vector2 off, float yaw)[]
+		{
+			(TipoCoroto.MuebleMadera, "SOFÁ DE ESPERA", "res://modelos/interiores/corotos/sofa_3puestos.glb", new Vector3(2.05f, 0.88f, 0.86f), 28f, 45f, new Vector2(-4.8f, 2.2f), 1.57f),
+			(TipoCoroto.MuebleMadera, "SOFÁ DE ESPERA", "res://modelos/interiores/corotos/sofa_3puestos.glb", new Vector3(2.05f, 0.88f, 0.86f), 28f, 45f, new Vector2(4.8f, 2.2f), -1.57f),
+			(TipoCoroto.MuebleMadera, "MESITA DE CENTRO", "res://modelos/interiores/corotos/mesita_centro.glb", new Vector3(1.05f, 0.46f, 0.62f), 14f, 30f, new Vector2(-3.1f, 2.2f), 0.0f),
+			(TipoCoroto.MuebleMadera, "MESITA DE CENTRO", "res://modelos/interiores/corotos/mesita_centro.glb", new Vector3(1.05f, 0.46f, 0.62f), 14f, 30f, new Vector2(3.1f, 2.2f), 0.0f),
+			(TipoCoroto.MuebleMadera, "ESCRITORIO DE OFICINA", "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(1.42f, 0.78f, 0.72f), 26f, 42f, new Vector2(-6.2f, -2.8f), 0.0f),
+			(TipoCoroto.MuebleMadera, "SILLA DE OFICINA", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(0.50f, 0.88f, 0.50f), 8f, 22f, new Vector2(-6.2f, -1.7f), 3.14f),
+			(TipoCoroto.MuebleMadera, "ESCRITORIO DE OFICINA", "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(1.42f, 0.78f, 0.72f), 26f, 42f, new Vector2(6.2f, -2.8f), 0.0f),
+			(TipoCoroto.MuebleMadera, "SILLA DE OFICINA", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(0.50f, 0.88f, 0.50f), 8f, 22f, new Vector2(6.2f, -1.7f), 3.14f),
+			(TipoCoroto.CajaComercial, "ESTANTE DE ARCHIVO", "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(1.30f, 1.88f, 0.54f), 32f, 52f, new Vector2(-8.0f, -0.2f), 1.57f),
+			(TipoCoroto.CajaComercial, "ESTANTE DE ARCHIVO", "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(1.30f, 1.88f, 0.54f), 32f, 52f, new Vector2(8.0f, -0.2f), -1.57f),
+			(TipoCoroto.CajaComercial, "CAJA TÁCTICA", "res://modelos/interiores/corotos/caja_reactiva_grande.glb", new Vector3(0.95f, 0.80f, 0.95f), 24f, 48f, new Vector2(-4.4f, -4.2f), 0.35f),
+			(TipoCoroto.CajaComercial, "CAJA TÁCTICA", "res://modelos/interiores/corotos/caja_reactiva_grande.glb", new Vector3(0.95f, 0.80f, 0.95f), 24f, 48f, new Vector2(4.4f, -4.2f), -0.28f),
+			(TipoCoroto.MuebleMadera, "SILLÓN EJECUTIVO", "res://modelos/interiores/corotos/sillon_individual.glb", new Vector3(0.90f, 0.88f, 0.86f), 16f, 32f, new Vector2(-2.6f, -4.0f), 0.45f),
+			(TipoCoroto.MuebleMadera, "SILLÓN EJECUTIVO", "res://modelos/interiores/corotos/sillon_individual.glb", new Vector3(0.90f, 0.88f, 0.86f), 16f, 32f, new Vector2(2.6f, -4.0f), -0.45f),
+			(TipoCoroto.Televisor, "MONITOR TÁCTICO", "res://modelos/interiores/corotos/televisor_pantalla_plana.glb", new Vector3(1.18f, 0.72f, 0.20f), 10f, 24f, new Vector2(-6.2f, -2.85f), 0.0f),
+			(TipoCoroto.Televisor, "MONITOR TÁCTICO", "res://modelos/interiores/corotos/televisor_pantalla_plana.glb", new Vector3(1.18f, 0.72f, 0.20f), 10f, 24f, new Vector2(6.2f, -2.85f), 0.0f),
+		};
+
+		int maxItems = _esMovil ? 10 : itemsLobby.Length;
+		int puestos = 0;
+		for (int i = 0; i < itemsLobby.Length && puestos < maxItems; i++)
+		{
+			var it = itemsLobby[i];
+			Vector2 p = c + it.off;
+			if (!PuntoSeguroLobby(p, 0.82f)) continue;
+			float yBase = it.tipo == TipoCoroto.Televisor ? yPiso + 0.82f : yPiso + 0.02f;
+			var cor = new CorotoReactivo();
+			_contenedorCorotos.AddChild(cor);
+			cor.Inicializar(reg.Id, 0, it.tipo, it.nombre, it.ruta, new Vector3(p.X, yBase, p.Y), it.yaw, it.tam, it.masa, it.hp, _gestor, 4);
+			_corotos.Add(cor);
+			ocupadosPorPiso.Add((p, 1.05f));
+			puestos++;
+		}
+		TelemetriaLive.Info("TORRE25", $"Lobby Torre Central enriquecido ({puestos} muebles interactivos + recepción + columnas).");
 	}
 
 	private (Vector2 a, Vector2 b)? IntentarCrearTabiqueConPuerta(
@@ -2939,7 +3113,7 @@ public partial class EdificioInterior : Node3D
 	/// estático y los vidrios restantes para que EdificioDestructible tome el relevo manteniendo TODOS los corotos,
 	/// puertas y escaleras reaccionando a los escombros y colapsos!
 	/// </summary>
-	public void PromoverADestructible(Vector3 puntoImpacto, GestorDestruccion gestor)
+	public void PromoverADestructible(Vector3 puntoImpacto, GestorDestruccion gestor, bool esExplosion = false)
 	{
 		if (PromovidoADestructible) return;
 		PromovidoADestructible = true;
@@ -2964,15 +3138,19 @@ public partial class EdificioInterior : Node3D
 		}
 		_vidrios.Clear();
 
-		// Las puertas exteriores/interiores quedarían incrustadas en los paneles del EdificioDestructible: se retiran
-		// (la puerta de la azotea y la circulación vertical se conservan).
+		// Conservar puertas exteriores intactas en los vanos que EdificioDestructible recorta;
+		// arrancar de bisagras cualquier puerta (incluidas las de azotea) si una explosión impacta cerca del vano.
 		for (int i = _puertas.Count - 1; i >= 0; i--)
 		{
 			var p = _puertas[i];
 			if (p == null || !IsInstanceValid(p)) { _puertas.RemoveAt(i); continue; }
-			if (p.IndicePuerta >= 900) continue;
-			if (!p.Arrancada) p.ArrancarDeBisagras((p.CentroVanoWorld - puntoImpacto).Normalized() * 5.0f, gestor);
-			_puertas.RemoveAt(i);
+			if (!p.Arrancada && esExplosion && p.CentroVanoWorld.DistanceSquaredTo(puntoImpacto) <= 6.2f * 6.2f)
+			{
+				Vector3 dP = p.CentroVanoWorld - puntoImpacto;
+				Vector3 dirP = dP.LengthSquared() > 0.01f ? dP.Normalized() : Vector3.Up;
+				p.ArrancarDeBisagras((dirP + Vector3.Up * 0.35f).Normalized() * 9.0f, gestor);
+				_puertas.RemoveAt(i);
+			}
 		}
 	}
 
@@ -3062,17 +3240,26 @@ public partial class EdificioInterior : Node3D
 			}
 		}
 
+		float rPuerta = radio + 1.6f;
+		float rPuertaSq = rPuerta * rPuerta;
 		for (int i = _puertas.Count - 1; i >= 0; i--)
 		{
 			if (i >= _puertas.Count) continue;
 			var p = _puertas[i];
-			if (p == null || !IsInstanceValid(p) || p.Arrancada) continue;
+			if (p == null || !IsInstanceValid(p) || p.Arrancada)
+			{
+				_puertas.RemoveAt(i);
+				continue;
+			}
 			Vector3 d = p.CentroVanoWorld - centro;
 			float dSq = d.LengthSquared();
-			if (dSq > rSq) continue;
-			float dist = Mathf.Max(0.4f, Mathf.Sqrt(dSq));
-			float falloff = 1.0f - (dist / radio);
-			p.RecibirDano(danoMax * (0.35f + 0.65f * falloff), centro, (d / dist) * fuerzaImpulso * falloff, gestor);
+			if (dSq > rPuertaSq) continue;
+			float dist = Mathf.Max(0.35f, Mathf.Sqrt(dSq));
+			float falloff = Mathf.Clamp(1.0f - (dist / rPuerta), 0.15f, 1.0f);
+			if (p.RecibirDano(danoMax * (0.45f + 0.55f * falloff), centro, (d / dist) * fuerzaImpulso * (0.45f + 0.55f * falloff), gestor))
+			{
+				_puertas.RemoveAt(i);
+			}
 		}
 
 		// Escaleras, barandas, foso de ascensor y caseta de azotea reciben daño explosivo real!

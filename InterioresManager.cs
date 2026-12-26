@@ -63,7 +63,13 @@ public partial class InterioresManager : Node3D
 	private float _acumLuz = 0.0f;
 	private ulong _ultimaHidratacionAutoMs = 0;
 	private int _pendienteHidratarId = -1;
+	private int _edificioProtegidoId = -1;
 	private Vector3 _ultimaPosEval = new Vector3(99999, 0, 99999);
+
+	public void EstablecerEdificioProtegido(int edificioId)
+	{
+		_edificioProtegidoId = edificioId;
+	}
 
 	public void Inicializar(Mundo mundo, Jugador jugador, GestorDestruccion gestor)
 	{
@@ -266,6 +272,7 @@ public partial class InterioresManager : Node3D
 
 		foreach (var ed in _mundo.ObtenerTodosLosEdificios())
 		{
+			if (_mundo.ObtenerEdificioPorId(ed.Id) != ed) continue;
 			if (ed.Clase == "muro_perimetral") continue;
 			var fp = ed.Footprint;
 			if (fp == null || fp.Length < 3) continue;
@@ -623,6 +630,7 @@ public partial class InterioresManager : Node3D
 
 			foreach (var ed in _mundo.ObtenerEdificiosCercanosEnChunks(focoPos, _radioHidratar + 16.0f))
 			{
+				if (_mundo.ObtenerEdificioPorId(ed.Id) != ed) continue;
 				if (ed.Destruido || ed.InteriorActivo) continue;
 				if (!_planes.ContainsKey(ed.Id)) continue;
 				if (_tiempoDescargadoMs.TryGetValue(ed.Id, out ulong tDesc) && (ahoraMs - tDesc) < 6000UL) continue;
@@ -645,6 +653,7 @@ public partial class InterioresManager : Node3D
 				ulong minEstanciaMs = _esMovil ? 4500UL : 1600UL;
 				foreach (var kv in _activos)
 				{
+					if (kv.Key == _edificioProtegidoId) continue;
 					if (kv.Value == null || !IsInstanceValid(kv.Value) || kv.Value.PromovidoADestructible) continue;
 					if (_tiempoHidratadoMs.TryGetValue(kv.Key, out ulong tH) && (ahoraMs - tH) < minEstanciaMs) continue;
 					float dSq = DistCuadradaAEdificio(focoPos, kv.Value.Registro);
@@ -742,6 +751,18 @@ public partial class InterioresManager : Node3D
 			$"puertas={interior.Puertas.Count} vidrios={interior.Vidrios.Count} corotos={interior.Corotos.Count} ascensor={(interior.Ascensor != null)} | activos={_activos.Count}");
 	}
 
+	public void DescargarTodosParaAr()
+	{
+		if (_activos.Count == 0) return;
+		var ids = new List<int>(_activos.Keys);
+		foreach (int id in ids)
+		{
+			if (_activos.TryGetValue(id, out var inter) && inter != null && IsInstanceValid(inter) && inter.PromovidoADestructible)
+				continue;
+			DescargarInterior(id);
+		}
+	}
+
 	private void DescargarInterior(int id)
 	{
 		if (!_activos.TryGetValue(id, out var interior)) return;
@@ -773,18 +794,20 @@ public partial class InterioresManager : Node3D
 		return null;
 	}
 
-	public void PromoverInteriorADestructible(int edificioId, Vector3 puntoImpacto)
+	public void PromoverInteriorADestructible(int edificioId, Vector3 puntoImpacto, bool esExplosion = false)
 	{
 		if (_activos.TryGetValue(edificioId, out var inter) && IsInstanceValid(inter))
 		{
 			_activos.Remove(edificioId);
-			inter.PromoverADestructible(puntoImpacto, _gestor);
+			inter.PromoverADestructible(puntoImpacto, _gestor, esExplosion);
 			_promovidosVivos.Add(inter);
-			// Mantener lista de promovidos acotada
+			// Mantener lista de promovidos acotada, sin desalojar jamás la Sala VIP de Casa #70 (id=1)
 			if (_promovidosVivos.Count > 12)
 			{
-				var viejo = _promovidosVivos[0];
-				_promovidosVivos.RemoveAt(0);
+				int idxEvict = _promovidosVivos.FindIndex(x => x?.Registro?.Id != 1);
+				if (idxEvict < 0) idxEvict = 0;
+				var viejo = _promovidosVivos[idxEvict];
+				_promovidosVivos.RemoveAt(idxEvict);
 				if (viejo != null && IsInstanceValid(viejo)) viejo.QueueFree();
 			}
 		}
@@ -871,11 +894,13 @@ public partial class InterioresManager : Node3D
 	{
 		PuertaInteractiva mejor = null;
 		float mejorSq = maxDist * maxDist;
-		foreach (var inter in _activos.Values)
+
+		void EvaluarLista(IReadOnlyList<PuertaInteractiva> lista)
 		{
-			if (inter == null || !IsInstanceValid(inter)) continue;
-			foreach (var p in inter.Puertas)
+			if (lista == null) return;
+			for (int i = 0; i < lista.Count; i++)
 			{
+				var p = lista[i];
 				if (p == null || !IsInstanceValid(p) || p.Arrancada) continue;
 				if (soloPortones && p.Tipo != TipoPuertaInteractiva.PortonGarajeDoble && p.Tipo != TipoPuertaInteractiva.SantaMariaComercial) continue;
 				float dSq = p.CentroVanoWorld.DistanceSquaredTo(pos);
@@ -884,6 +909,25 @@ public partial class InterioresManager : Node3D
 					mejorSq = dSq;
 					mejor = p;
 				}
+			}
+		}
+
+		foreach (var inter in _activos.Values)
+		{
+			if (inter == null || !IsInstanceValid(inter)) continue;
+			EvaluarLista(inter.Puertas);
+		}
+		foreach (var inter in _promovidosVivos)
+		{
+			if (inter == null || !IsInstanceValid(inter)) continue;
+			EvaluarLista(inter.Puertas);
+		}
+		if (_mundo != null)
+		{
+			foreach (var ed in _mundo.ObtenerEdificiosDestructibles())
+			{
+				if (ed == null || !IsInstanceValid(ed)) continue;
+				EvaluarLista(ed.PuertasPropias);
 			}
 		}
 		return mejor;

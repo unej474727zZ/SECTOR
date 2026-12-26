@@ -86,6 +86,17 @@ public partial class AudioDestruccion : Node
 	private AudioStreamWav _sfxImpactoCuchillo;
 	private AudioStreamWav _sfxImpactoPalancaMetal;
 
+	// SFX dedicados de impacto/explosión en Modo AR (ElevenLabs)
+	private AudioStream _sfxArImpactDshkHe;
+	private AudioStream _sfxArImpactSniper50;
+	private AudioStream _sfxArImpactRifle;
+	private AudioStream _sfxArImpactPistolSmg;
+	private AudioStream _sfxArImpactExplosion;
+	private AudioStream _sfxArImpactChainsaw;
+	private AudioStream _sfxArImpactMelee;
+	private double _ultImpactoArSeg = -10.0;
+	private double _ultSierraArSeg = -10.0;
+
 	private struct SfxDiferido
 	{
 		public float Retraso;
@@ -134,7 +145,7 @@ public partial class AudioDestruccion : Node
 	{
 		_sfxRifle = CargarAudio("res://assets/audio/tiroAtiro.wav") ?? GenerarRifle();
 		_sfxDeagle = CargarAudio("res://assets/audio/desert-eagle-90136.mp3") ?? _sfxRifle;
-		_sfxSmg = CargarAudio("res://assets/audio/batpod_minigun_shot.wav") ?? _sfxRifle;
+		_sfxSmg = CargarAudio("res://assets/audio/smg_9mm_shot.wav") ?? _sfxRifle;
 		_sfxSniper50 = CargarAudio("res://assets/audio/m2_50cal_shot.wav") ?? _sfxRifle;
 		_sfxLanzallamasLoop = CargarAudio("res://assets/audio/freesound_community-gas-torch-burn-74271.mp3");
 		if (_sfxLanzallamasLoop is AudioStreamMP3 mp3Flame) mp3Flame.Loop = true;
@@ -227,6 +238,15 @@ public partial class AudioDestruccion : Node
 		_sfxSwingPalanca = GenerarSwingMelee(esPalanca: true);
 		_sfxImpactoCuchillo = GenerarImpactoMelee(esPalancaMetal: false);
 		_sfxImpactoPalancaMetal = GenerarImpactoMelee(esPalancaMetal: true);
+
+		// SFX dedicados de impacto/explosión para Modo AR (ElevenLabs)
+		_sfxArImpactDshkHe = CargarAudio("res://assets/audio/ar_impacts/ar_impact_dshk_he.wav") ?? _sfxExplosion;
+		_sfxArImpactSniper50 = CargarAudio("res://assets/audio/ar_impacts/ar_impact_sniper50.wav") ?? _sfxExplosion;
+		_sfxArImpactRifle = CargarAudio("res://assets/audio/ar_impacts/ar_impact_rifle_heavy.wav") ?? _sfxImpacto;
+		_sfxArImpactPistolSmg = CargarAudio("res://assets/audio/ar_impacts/ar_impact_pistol_smg.wav") ?? _sfxImpacto;
+		_sfxArImpactExplosion = CargarAudio("res://assets/audio/ar_impacts/ar_impact_explosion_blast.wav") ?? _sfxExplosion;
+		_sfxArImpactChainsaw = CargarAudio("res://assets/audio/ar_impacts/ar_impact_chainsaw_rip.wav") ?? _sfxMotosierraCorte;
+		_sfxArImpactMelee = CargarAudio("res://assets/audio/ar_impacts/ar_impact_melee_slash.wav") ?? _sfxImpactoPalancaMetal;
 
 		_canales = new AudioStreamPlayer[24];
 		for (int i = 0; i < _canales.Length; i++)
@@ -490,10 +510,10 @@ public partial class AudioDestruccion : Node
 				volMaxDb = -1.2f;
 				pitch = (float)GD.RandRange(0.96, 1.04);
 				break;
-			case 2: // Dual SMGs (batpod_minigun_shot.wav - ráfaga rápida nítida)
+			case 2: // Dual SMGs (smg_9mm_shot.wav - 9x19mm MP5 táctica real, ElevenLabs)
 				clip = _sfxSmg ?? _sfxRifle;
-				volMaxDb = -2.8f;
-				pitch = (float)GD.RandRange(1.05, 1.18);
+				volMaxDb = -1.6f;
+				pitch = (float)GD.RandRange(0.96, 1.05);
 				break;
 			case 3: // Sniper .50 Cal (m2_50cal_shot.wav - estampido antimaterial .50)
 				clip = _sfxSniper50 ?? _sfxCanonTanque ?? _sfxRifle;
@@ -523,6 +543,77 @@ public partial class AudioDestruccion : Node
 		}
 		float vol = posMundo.HasValue ? Mathf.Lerp(-26.0f, volMaxDb, d) : volMaxDb;
 		Reproducir(clip, vol, pitch);
+	}
+
+	/// <summary>
+	/// Reproduce el sonido de impacto/explosión realista exclusivo del Modo AR según el arma disparada.
+	/// </summary>
+	public void ReproducirImpactoArArma(int armaSlot, float retrasoSeg = 0.03f)
+	{
+		double ahora = Time.GetTicksMsec() * 0.001;
+		if (armaSlot == 6)
+		{
+			if (ahora - _ultSierraArSeg < 0.24) return;
+			_ultSierraArSeg = ahora;
+			Reproducir(_sfxArImpactChainsaw, -2.0f, (float)GD.RandRange(0.94, 1.08));
+			return;
+		}
+
+		double minGap = armaSlot == 4 ? 0.11 : (armaSlot == 7 ? 0.085 : 0.065);
+		if (ahora - _ultImpactoArSeg < minGap) return;
+		_ultImpactoArSeg = ahora;
+
+		AudioStream clip;
+		float volDb;
+		float pitch;
+		switch (armaSlot)
+		{
+			case 7: // Twin DShK 12.7mm -> explosión HE contundente al impactar
+				clip = _sfxArImpactDshkHe ?? _sfxExplosion;
+				volDb = 1.2f;
+				pitch = (float)GD.RandRange(0.90, 1.09);
+				break;
+			case 3: // Sniper .50 Cal -> impacto antimaterial demoledor
+				clip = _sfxArImpactSniper50 ?? _sfxExplosion;
+				volDb = 0.8f;
+				pitch = (float)GD.RandRange(0.92, 1.06);
+				break;
+			case 0: // M16A2
+			case 4: // Minigun M134
+				clip = _sfxArImpactRifle ?? _sfxImpacto;
+				volDb = armaSlot == 4 ? -1.8f : -0.8f;
+				pitch = (float)GD.RandRange(0.92, 1.12);
+				break;
+			case 1: // Dual Desert Eagle
+			case 2: // Dual SMGs
+			case 16: // Revólver .44 Magnum
+				clip = _sfxArImpactPistolSmg ?? _sfxImpacto;
+				volDb = -0.6f;
+				pitch = (float)GD.RandRange(0.92, 1.12);
+				break;
+			case 17: // Cuchillo
+			case 18: // Palanca
+				clip = _sfxArImpactMelee ?? _sfxImpactoPalancaMetal;
+				volDb = -0.8f;
+				pitch = (float)GD.RandRange(0.94, 1.08);
+				break;
+			default:
+				clip = _sfxArImpactRifle ?? _sfxImpacto;
+				volDb = -1.5f;
+				pitch = (float)GD.RandRange(0.94, 1.08);
+				break;
+		}
+		if (clip == null) return;
+		if (retrasoSeg > 0.005f) EncolarDiferido(retrasoSeg, clip, volDb, pitch);
+		else Reproducir(clip, volDb, pitch);
+	}
+
+	public void ReproducirExplosionAr(float escala = 1.0f)
+	{
+		if (_sfxArImpactExplosion == null) return;
+		float vol = Mathf.Clamp(Mathf.Lerp(-1.5f, 2.5f, Mathf.Clamp((escala - 0.8f) / 2.2f, 0.0f, 1.0f)), -2.0f, 3.0f);
+		float pitch = Mathf.Clamp((float)GD.RandRange(0.88, 1.06) - (escala - 1.0f) * 0.06f, 0.72f, 1.10f);
+		Reproducir(_sfxArImpactExplosion, vol, pitch);
 	}
 
 	public void ReproducirRecargaArma(int armaSlot)
@@ -1110,7 +1201,7 @@ public partial class AudioDestruccion : Node
 		activo.PitchScale = Mathf.Lerp(esBus ? 0.86f : 0.88f, esBus ? 1.32f : 1.52f, v);
 	}
 
-	public void ActualizarAudioAmbienteCiudad(float horaDecimal, float intensidadLluvia)
+	public void ActualizarAudioAmbienteCiudad(float horaDecimal, float intensidadLluvia, bool silenciarGrillosMision = false)
 	{
 		float h = Mathf.PosMod(horaDecimal, 24.0f);
 
@@ -1161,21 +1252,25 @@ public partial class AudioDestruccion : Node
 			}
 		}
 
-		// 3. Ambiente nocturno tropical de Maracay (grillos/brisa nocturna suave: solo de 6:18 PM a 5:24 AM VET)
+		// 3. Ambiente nocturno tropical de Maracay (grillos/brisa nocturna suave: solo de 6:18 PM a 5:24 AM VET;
+		// silenciado durante la tarde/atardecer cinemático de Misión 01 salvo que el jugador cambie el clima/hora manualmente!)
 		if (_canalNocheGrillos != null && _canalNocheGrillos.Stream != null)
 		{
 			float factorNoche = 0.0f;
-			if (h >= 18.30f && h < 19.20f)
+			if (!silenciarGrillosMision)
 			{
-				factorNoche = (h - 18.30f) / 0.90f;
-			}
-			else if (h >= 19.20f || h <= 4.85f)
-			{
-				factorNoche = 1.0f;
-			}
-			else if (h > 4.85f && h <= 5.40f)
-			{
-				factorNoche = 1.0f - (h - 4.85f) / 0.55f;
+				if (h >= 18.30f && h < 19.20f)
+				{
+					factorNoche = (h - 18.30f) / 0.90f;
+				}
+				else if (h >= 19.20f || h <= 4.85f)
+				{
+					factorNoche = 1.0f;
+				}
+				else if (h > 4.85f && h <= 5.40f)
+				{
+					factorNoche = 1.0f - (h - 4.85f) / 0.55f;
+				}
 			}
 			factorNoche *= Mathf.Clamp(1.0f - intensidadLluvia * 1.40f, 0.0f, 1.0f);
 			if (factorNoche <= 0.02f)

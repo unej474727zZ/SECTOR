@@ -3,7 +3,7 @@ using System;
 
 /// <summary>
 /// Pantalla de transición 100% pantalla completa (sin barras de progreso, sin porcentajes ni pie de carga)
-/// con las 42 tecnologías reales usadas para construir Maracay Destructible animadas en mosaico 7x6
+/// con las 48 tecnologías reales usadas para construir Maracay Destructible animadas en mosaico 8x6
 /// mientras Godot carga res://mundo.tscn en segundo plano (LoadThreadedRequest).
 /// </summary>
 public partial class PantallaTransicionTecnologias : CanvasLayer
@@ -28,54 +28,55 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 
 	private static readonly TechTile[] Tecnologias =
 	{
-		// Fila 0 — Motor 3D, Runtime y Pipeline Gráfico Dual (7 columnas x 6 filas = 42 tecnologías sin espacios vacíos)
-		new("godot",         "GODOT 4.7",          "3D ENGINE",       new Color(0.28f, 0.55f, 0.75f), new Color(0.055f, 0.095f, 0.145f)),
-		new("csharp",        "C# / .NET 9",        "RUNTIME",         new Color(0.61f, 0.31f, 0.85f), new Color(0.110f, 0.055f, 0.165f)),
-		new("vulkan",        "VULKAN",             "DESKTOP GPU",     new Color(0.88f, 0.20f, 0.25f), new Color(0.165f, 0.045f, 0.065f)),
-		new("d3d12_angle",   "D3D12 / ANGLE",      "DUAL BACKEND",    new Color(0.24f, 0.68f, 0.98f), new Color(0.045f, 0.105f, 0.175f)),
-		new("gles",          "OPENGLES 3",         "MOBILE GPU",      new Color(0.22f, 0.78f, 0.96f), new Color(0.045f, 0.125f, 0.165f)),
-		new("sdfgi",         "SDFGI / HDR",        "FORWARD+ GI",     new Color(1.00f, 0.74f, 0.24f), new Color(0.165f, 0.105f, 0.035f)),
-		new("shaders",       "GLSL SHADERS",       "WATER · SKY",     new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
-		// Fila 1 — Óptica PiP + Mira 3D ADS, Física, Móvil, Red y Servidor Dedicado
-		new("pip_scope",     "PIP FISHEYE",        "OPTICS · 3D ADS", new Color(0.18f, 0.96f, 0.84f), new Color(0.035f, 0.145f, 0.135f)),
-		new("jolt",          "JOLT PHYSICS",       "MASS · IMPACT",   new Color(0.96f, 0.52f, 0.14f), new Color(0.165f, 0.085f, 0.035f)),
+		// Orden alfabético estricto (A → Z por Nombre) — 8 columnas x 6 filas = 48 tecnologías reales del proyecto
+		new("graph_routes",  "16 RUTAS GRAFO",     "DYNAMIC AI",      new Color(1.00f, 0.78f, 0.22f), new Color(0.165f, 0.115f, 0.035f)),
+		new("imu_9dof",      "9-DOF IMU · GPS",    "TRUE NORTH AR",   new Color(0.28f, 0.86f, 1.00f), new Color(0.045f, 0.120f, 0.175f)),
+		new("camera2_ar",    "ANDROID CAMERA2",    "LIVE AR FEED",    new Color(0.16f, 0.94f, 0.82f), new Color(0.035f, 0.145f, 0.130f)),
 		new("android",       "ANDROID NDK",        "ARM64 APK",       new Color(0.24f, 0.86f, 0.52f), new Color(0.045f, 0.140f, 0.080f)),
-		new("enet",          "ENET UDP",           "MULTIPLAYER",     new Color(1.00f, 0.72f, 0.16f), new Color(0.155f, 0.105f, 0.040f)),
-		new("python",        "PYTHON 3",           "BUILD · MAP",     new Color(0.24f, 0.56f, 0.84f), new Color(0.055f, 0.095f, 0.150f)),
-		new("vps",           "LINUX VPS",          "DEDICATED",       new Color(0.95f, 0.63f, 0.15f), new Color(0.155f, 0.095f, 0.040f)),
-		new("nginx",         "NGINX",              "OTA · RELAY",     new Color(0.00f, 0.78f, 0.45f), new Color(0.035f, 0.130f, 0.085f)),
-		// Fila 2 — Cartografía Satelital Real de Maracay + Geometría 3D
-		new("google_ob",     "GOOGLE OB v3",       "BUILDINGS 2D",    new Color(0.32f, 0.74f, 1.00f), new Color(0.050f, 0.105f, 0.170f)),
-		new("google_25d",    "GOOGLE 2.5D",        "HEIGHTS 0.5M",    new Color(0.34f, 0.90f, 0.62f), new Color(0.045f, 0.140f, 0.095f)),
-		new("overture",      "OVERTURE MAPS",      "PARQUET · ROADS", new Color(0.64f, 0.48f, 1.00f), new Color(0.105f, 0.065f, 0.175f)),
-		new("osm",           "OPENSTREETMAP",      "REAL MARACAY",    new Color(0.49f, 0.81f, 0.38f), new Color(0.070f, 0.130f, 0.060f)),
-		new("terrarium",     "TERRARIUM DEM",      "AWS ELEV Z15",    new Color(0.96f, 0.60f, 0.24f), new Color(0.160f, 0.090f, 0.040f)),
-		new("shapely",       "SHAPELY",            "POLYGONS 2D",     new Color(0.95f, 0.48f, 0.20f), new Color(0.160f, 0.080f, 0.045f)),
-		new("gltf",          "GLTF 2.0 / GLB",     "3D AVATARS",      new Color(0.55f, 0.78f, 0.25f), new Color(0.090f, 0.135f, 0.045f)),
-		// Fila 3 — Assets 3D, Animación IK y Audio Espacial / Streaming
-		new("kenney",        "KENNEY CC0",         "CITY · GRILL",    new Color(0.98f, 0.78f, 0.20f), new Color(0.155f, 0.120f, 0.040f)),
-		new("quaternius",    "QUATERNIUS",         "3D VEHICLES",     new Color(0.32f, 0.67f, 1.00f), new Color(0.055f, 0.105f, 0.170f)),
-		new("mixamo",        "MIXAMO FBX",         "KUNG FU · ANIMS", new Color(1.00f, 0.36f, 0.24f), new Color(0.170f, 0.055f, 0.045f)),
-		new("humanoid_ik",   "HUMANOID IK",        "2H · SPINE PITCH",new Color(0.40f, 0.94f, 0.78f), new Color(0.045f, 0.145f, 0.125f)),
-		new("audio",         "OPUS / ADPCM",       "LIVE VOICE",      new Color(0.92f, 0.30f, 0.67f), new Color(0.155f, 0.055f, 0.120f)),
-		new("dsp_audio",     "DSP AUDIO 3D",       "SPATIAL · SFX",   new Color(0.96f, 0.64f, 0.92f), new Color(0.145f, 0.075f, 0.145f)),
-		new("ffmpeg",        "FFMPEG",             "AUDIO · VIDEO",   new Color(0.16f, 0.75f, 0.42f), new Color(0.040f, 0.125f, 0.070f)),
-		// Fila 4 — TV en Vivo, Clima Real y Astronomía NASA / Hipparcos
-		new("ytdlp",         "YT-DLP",             "LIVE TV STREAM",  new Color(1.00f, 0.22f, 0.30f), new Color(0.170f, 0.040f, 0.060f)),
-		new("deno",          "DENO",               "JS RUNTIME",      new Color(0.84f, 0.92f, 1.00f), new Color(0.080f, 0.095f, 0.130f)),
-		new("meteo",         "OPEN-METEO",         "24H WEATHER",     new Color(0.25f, 0.78f, 0.96f), new Color(0.045f, 0.115f, 0.165f)),
-		new("iss_api",       "WHERETHEISS API",    "LIVE ISS ORBIT",  new Color(0.28f, 0.90f, 1.00f), new Color(0.040f, 0.125f, 0.175f)),
-		new("nasa_3d",       "NASA 3D ISS",        "SPACE STATION",   new Color(1.00f, 0.80f, 0.24f), new Color(0.150f, 0.110f, 0.040f)),
-		new("pyephem",       "PYEPHEM VSOP87",     "PLANETS · MOON",  new Color(0.98f, 0.70f, 0.34f), new Color(0.165f, 0.095f, 0.045f)),
-		new("hipparcos",     "HIPPARCOS BSC5",     "1,198 REAL STARS",new Color(0.66f, 0.86f, 1.00f), new Color(0.055f, 0.105f, 0.180f)),
-		// Fila 5 — Cielo Profundo, GitHub y Suite IA Agéntica
-		new("messier",       "MESSIER / NGC",      "DEEP SKY · DSO",  new Color(0.92f, 0.48f, 0.96f), new Color(0.155f, 0.055f, 0.165f)),
-		new("github",        "GITHUB",             "SOURCE · CI",     new Color(0.75f, 0.78f, 0.88f), new Color(0.085f, 0.095f, 0.135f)),
 		new("antigravity",   "ANTIGRAVITY",        "AGENTIC IDE",     new Color(0.30f, 0.88f, 1.00f), new Color(0.045f, 0.125f, 0.180f)),
+		new("ar_crowdmap",   "AR CROWD-MAP",       "OFFLINE → VPS",   new Color(0.22f, 0.92f, 0.56f), new Color(0.040f, 0.145f, 0.085f)),
+		new("csharp",        "C# / .NET 9",        "RUNTIME",         new Color(0.61f, 0.31f, 0.85f), new Color(0.110f, 0.055f, 0.165f)),
+		new("d3d12_angle",   "D3D12 / ANGLE",      "DUAL BACKEND",    new Color(0.24f, 0.68f, 0.98f), new Color(0.045f, 0.105f, 0.175f)),
+		new("deno",          "DENO",               "JS RUNTIME",      new Color(0.84f, 0.92f, 1.00f), new Color(0.080f, 0.095f, 0.130f)),
+		new("dsp_audio",     "DSP AUDIO 3D",       "SPATIAL · SFX",   new Color(0.96f, 0.64f, 0.92f), new Color(0.145f, 0.075f, 0.145f)),
+		new("elevenlabs",    "ELEVENLABS v3",      "VOICES · SFX",    new Color(0.98f, 0.46f, 0.24f), new Color(0.170f, 0.070f, 0.040f)),
+		new("enet",          "ENET UDP",           "MULTIPLAYER",     new Color(1.00f, 0.72f, 0.16f), new Color(0.155f, 0.105f, 0.040f)),
+		new("ffmpeg",        "FFMPEG",             "AUDIO · VIDEO",   new Color(0.16f, 0.75f, 0.42f), new Color(0.040f, 0.125f, 0.070f)),
 		new("gemini_carbon", "GEMINI 4 CARBON",    "CORE MODEL",      new Color(0.68f, 0.76f, 0.92f), new Color(0.080f, 0.095f, 0.145f)),
-		new("gemini_neon",   "GEMINI 4 NEON",      "NEON ENGINE",     new Color(1.00f, 0.24f, 0.78f), new Color(0.175f, 0.045f, 0.135f)),
 		new("gemini_hydro",  "GEMINI 4 HIDRÓGENO", "ATOMIC CORE",     new Color(0.22f, 0.96f, 0.92f), new Color(0.040f, 0.145f, 0.155f)),
+		new("gemini_neon",   "GEMINI 4 NEON",      "NEON ENGINE",     new Color(1.00f, 0.24f, 0.78f), new Color(0.175f, 0.045f, 0.135f)),
+		new("github",        "GITHUB",             "SOURCE · CI",     new Color(0.75f, 0.78f, 0.88f), new Color(0.085f, 0.095f, 0.135f)),
+		new("shaders",       "GLSL SHADERS",       "WATER · SKY",     new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
+		new("gltf",          "GLTF 2.0 / GLB",     "3D AVATARS",      new Color(0.55f, 0.78f, 0.25f), new Color(0.090f, 0.135f, 0.045f)),
+		new("godot",         "GODOT 4.7",          "3D ENGINE",       new Color(0.28f, 0.55f, 0.75f), new Color(0.055f, 0.095f, 0.145f)),
+		new("google_25d",    "GOOGLE 2.5D",        "HEIGHTS 0.5M",    new Color(0.34f, 0.90f, 0.62f), new Color(0.045f, 0.140f, 0.095f)),
+		new("google_ob",     "GOOGLE OB v3",       "BUILDINGS 2D",    new Color(0.32f, 0.74f, 1.00f), new Color(0.050f, 0.105f, 0.170f)),
+		new("hipparcos",     "HIPPARCOS BSC5",     "1,198 REAL STARS",new Color(0.66f, 0.86f, 1.00f), new Color(0.055f, 0.105f, 0.180f)),
+		new("humanoid_ik",   "HUMANOID IK",        "2H · SPINE PITCH",new Color(0.40f, 0.94f, 0.78f), new Color(0.045f, 0.145f, 0.125f)),
+		new("jolt",          "JOLT PHYSICS",       "MASS · IMPACT",   new Color(0.96f, 0.52f, 0.14f), new Color(0.165f, 0.085f, 0.035f)),
+		new("kenney",        "KENNEY CC0",         "CITY · GRILL",    new Color(0.98f, 0.78f, 0.20f), new Color(0.155f, 0.120f, 0.040f)),
+		new("vps",           "LINUX VPS",          "DEDICATED",       new Color(0.95f, 0.63f, 0.15f), new Color(0.155f, 0.095f, 0.040f)),
+		new("messier",       "MESSIER / NGC",      "DEEP SKY · DSO",  new Color(0.92f, 0.48f, 0.96f), new Color(0.155f, 0.055f, 0.165f)),
+		new("mixamo",        "MIXAMO FBX",         "KUNG FU · ANIMS", new Color(1.00f, 0.36f, 0.24f), new Color(0.170f, 0.055f, 0.045f)),
+		new("nasa_3d",       "NASA 3D ISS",        "SPACE STATION",   new Color(1.00f, 0.80f, 0.24f), new Color(0.150f, 0.110f, 0.040f)),
+		new("nginx",         "NGINX",              "OTA · RELAY",     new Color(0.00f, 0.78f, 0.45f), new Color(0.035f, 0.130f, 0.085f)),
+		new("meteo",         "OPEN-METEO",         "24H WEATHER",     new Color(0.25f, 0.78f, 0.96f), new Color(0.045f, 0.115f, 0.165f)),
+		new("gles",          "OPENGLES 3",         "MOBILE GPU",      new Color(0.22f, 0.78f, 0.96f), new Color(0.045f, 0.125f, 0.165f)),
+		new("osm",           "OPENSTREETMAP",      "REAL MARACAY",    new Color(0.49f, 0.81f, 0.38f), new Color(0.070f, 0.130f, 0.060f)),
+		new("audio",         "OPUS / ADPCM",       "LIVE VOICE",      new Color(0.92f, 0.30f, 0.67f), new Color(0.155f, 0.055f, 0.120f)),
 		new("orchestrator",  "ORCHESTRATOR",       "MULTI-AGENT",     new Color(1.00f, 0.78f, 0.24f), new Color(0.160f, 0.110f, 0.040f)),
+		new("overture",      "OVERTURE MAPS",      "PARQUET · ROADS", new Color(0.64f, 0.48f, 1.00f), new Color(0.105f, 0.065f, 0.175f)),
+		new("pip_scope",     "PIP FISHEYE",        "OPTICS · 3D ADS", new Color(0.18f, 0.96f, 0.84f), new Color(0.035f, 0.145f, 0.135f)),
+		new("pyephem",       "PYEPHEM VSOP87",     "PLANETS · MOON",  new Color(0.98f, 0.70f, 0.34f), new Color(0.165f, 0.095f, 0.045f)),
+		new("python",        "PYTHON 3",           "BUILD · MAP",     new Color(0.24f, 0.56f, 0.84f), new Color(0.055f, 0.095f, 0.150f)),
+		new("quaternius",    "QUATERNIUS",         "3D VEHICLES",     new Color(0.32f, 0.67f, 1.00f), new Color(0.055f, 0.105f, 0.170f)),
+		new("sdfgi",         "SDFGI / HDR",        "FORWARD+ GI",     new Color(1.00f, 0.74f, 0.24f), new Color(0.165f, 0.105f, 0.035f)),
+		new("shapely",       "SHAPELY",            "POLYGONS 2D",     new Color(0.95f, 0.48f, 0.20f), new Color(0.160f, 0.080f, 0.045f)),
+		new("terrarium",     "TERRARIUM DEM",      "AWS ELEV Z15",    new Color(0.96f, 0.60f, 0.24f), new Color(0.160f, 0.090f, 0.040f)),
+		new("vr_box_ar",     "VR PASSTHROUGH",     "STEREO MIXED",    new Color(0.74f, 0.36f, 1.00f), new Color(0.120f, 0.050f, 0.180f)),
+		new("vulkan",        "VULKAN",             "DESKTOP GPU",     new Color(0.88f, 0.20f, 0.25f), new Color(0.165f, 0.045f, 0.065f)),
+		new("iss_api",       "WHERETHEISS API",    "LIVE ISS ORBIT",  new Color(0.28f, 0.90f, 1.00f), new Color(0.040f, 0.125f, 0.175f)),
+		new("ytdlp",         "YT-DLP",             "LIVE TV STREAM",  new Color(1.00f, 0.22f, 0.30f), new Color(0.170f, 0.040f, 0.060f)),
 	};
 
 	private string _escenaDestino = "res://mundo.tscn";
@@ -157,7 +158,7 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		Font font = ThemeDB.FallbackFont;
 		_lienzo.DrawRect(new Rect2(Vector2.Zero, vp), new Color(0.02f, 0.03f, 0.06f, 1.0f), true);
 
-		const int cols = 7;
+		const int cols = 8;
 		const int rows = 6;
 		float gap = Mathf.Clamp(Mathf.Min(vp.X, vp.Y) * 0.0038f, 2.0f, 5.0f);
 		float tileW = (vp.X - gap * (cols + 1)) / cols;
@@ -823,6 +824,73 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 				c.DrawColoredPolygon(mt, new Color(acc.R, acc.G, acc.B, 0.35f));
 				c.DrawPolyline(mt, bright, lw);
 				c.DrawLine(p + new Vector2(-r * 0.66f, r * 0.34f), p + new Vector2(r * 0.66f, r * 0.34f), new Color(1.0f, 1.0f, 1.0f, 0.45f), lw * 0.7f);
+				break;
+			}
+			case "elevenlabs":
+			{
+				// Ondas vocales neuronales + pulso SFX
+				for (int i = -2; i <= 2; i++)
+				{
+					float hBar = r * (0.34f + 0.50f * Mathf.Abs(Mathf.Sin(t * 4.2f + i * 0.95f)));
+					c.DrawRect(new Rect2(p + new Vector2(i * r * 0.28f - r * 0.08f, -hBar * 0.5f), new Vector2(r * 0.16f, hBar)), i == 0 ? Colors.White : bright, true);
+				}
+				break;
+			}
+			case "camera2_ar":
+			{
+				// Lente de cámara trasera AR + esquinas de enfoque passthrough
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.78f, -r * 0.52f), new Vector2(r * 1.56f, r * 1.04f)), new Color(acc.R, acc.G, acc.B, 0.25f), true);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.78f, -r * 0.52f), new Vector2(r * 1.56f, r * 1.04f)), bright, false, lw);
+				c.DrawCircle(p, r * 0.38f, acc);
+				c.DrawCircle(p, r * 0.20f, dark);
+				c.DrawCircle(p + new Vector2(r * 0.10f, -r * 0.10f), r * 0.07f, Colors.White);
+				break;
+			}
+			case "imu_9dof":
+			{
+				// Giroscopio 3 ejes + aguja de brújula Norte Geográfico
+				c.DrawArc(p, r * 0.78f, 0.0f, Mathf.Tau, 28, acc, lw);
+				c.DrawArc(p, r * 0.48f, t, t + Mathf.Pi * 1.35f, 18, bright, lw * 0.9f);
+				var agujaN = new Vector2[] { p + new Vector2(0, -r * 0.68f), p + new Vector2(r * 0.16f, 0), p + new Vector2(-r * 0.16f, 0) };
+				var agujaS = new Vector2[] { p + new Vector2(0, r * 0.68f), p + new Vector2(r * 0.16f, 0), p + new Vector2(-r * 0.16f, 0) };
+				c.DrawColoredPolygon(agujaN, new Color(1.0f, 0.28f, 0.22f));
+				c.DrawColoredPolygon(agujaS, Colors.White);
+				break;
+			}
+			case "vr_box_ar":
+			{
+				// Visor estéreo VR Box doble lente con passthrough
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.84f, -r * 0.46f), new Vector2(r * 1.68f, r * 0.92f)), new Color(acc.R, acc.G, acc.B, 0.30f), true);
+				c.DrawRect(new Rect2(p + new Vector2(-r * 0.84f, -r * 0.46f), new Vector2(r * 1.68f, r * 0.92f)), bright, false, lw);
+				c.DrawCircle(p + new Vector2(-r * 0.38f, 0.0f), r * 0.26f, dark);
+				c.DrawCircle(p + new Vector2(r * 0.38f, 0.0f), r * 0.26f, dark);
+				c.DrawArc(p + new Vector2(-r * 0.38f, 0.0f), r * 0.26f, 0, Mathf.Tau, 18, Colors.White, lw * 0.85f);
+				c.DrawArc(p + new Vector2(r * 0.38f, 0.0f), r * 0.26f, 0, Mathf.Tau, 18, Colors.White, lw * 0.85f);
+				break;
+			}
+			case "ar_crowdmap":
+			{
+				// Nube VPS + flecha de subida de capturas georreferenciadas
+				c.DrawCircle(p + new Vector2(-r * 0.32f, r * 0.10f), r * 0.34f, acc);
+				c.DrawCircle(p + new Vector2(r * 0.32f, r * 0.12f), r * 0.30f, acc);
+				c.DrawCircle(p + new Vector2(0.0f, -r * 0.14f), r * 0.40f, bright);
+				c.DrawLine(p + new Vector2(0, r * 0.56f), p + new Vector2(0, -r * 0.22f), Colors.White, lw * 1.2f);
+				c.DrawLine(p + new Vector2(-r * 0.22f, 0.0f), p + new Vector2(0, -r * 0.24f), Colors.White, lw * 1.1f);
+				c.DrawLine(p + new Vector2(r * 0.22f, 0.0f), p + new Vector2(0, -r * 0.24f), Colors.White, lw * 1.1f);
+				break;
+			}
+			case "graph_routes":
+			{
+				// Grafo de 16 rutas tácticas conectadas por nodos
+				Vector2[] pts =
+				{
+					p + new Vector2(-r * 0.70f, r * 0.48f),
+					p + new Vector2(-r * 0.20f, -r * 0.52f),
+					p + new Vector2(r * 0.28f, r * 0.24f),
+					p + new Vector2(r * 0.72f, -r * 0.44f),
+				};
+				c.DrawPolyline(pts, bright, lw * 1.2f);
+				foreach (var pt in pts) c.DrawCircle(pt, r * 0.15f, Colors.White);
 				break;
 			}
 			case "orchestrator":

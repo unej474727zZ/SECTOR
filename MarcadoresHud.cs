@@ -42,6 +42,7 @@ public partial class MarcadoresHud : Control
 
 	public override void _Process(double delta)
 	{
+		if (!Visible || (_mundo?.ModoAr != null && _mundo.ModoAr.ArActivo)) return;
 		_tiempoTotal += delta;
 		_acum += delta;
 		double intervalo = _esMovil ? 0.30 : (_esGpuIntegrada ? 0.22 : 0.10);
@@ -108,8 +109,9 @@ public partial class MarcadoresHud : Control
 	{
 		Camera3D camActiva = GetViewport()?.GetCamera3D() ?? _camara;
 		if (camActiva == null || _mundo == null) return;
-		// En Modo General Satélite, su propio HUD orbital dibuja todos los marcadores
+		// En Modo General Satélite o Modo AR, sus propios HUDs gestionan los marcadores
 		if (_mundo.ModoGeneral != null && _mundo.ModoGeneral.EstaActivo) return;
+		if (_mundo.ModoAr != null && _mundo.ModoAr.ArActivo) return;
 		Font font = ThemeDB.FallbackFont;
 		if (font == null) return;
 

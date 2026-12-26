@@ -14,6 +14,8 @@ public partial class EdificioDestructible : Node3D
 	public bool TieneColapsosPendientes => _colaColapso.Count > 0;
 
 	private readonly List<PiezaEstructural> _piezas = new();
+	private readonly List<PuertaInteractiva> _puertasPropias = new();
+	public IReadOnlyList<PuertaInteractiva> PuertasPropias => _puertasPropias;
 	private float[] _capacidadInicialPorPiso;
 	private bool[] _pisoColapsado;
 
@@ -41,7 +43,8 @@ public partial class EdificioDestructible : Node3D
 		Mundo mundo,
 		GestorDestruccion gestor,
 		EdificioInterior.HuecoVertical huecoInterior = default,
-		InterioresManager.PlanAccesosEdificio planAccesos = null)
+		InterioresManager.PlanAccesosEdificio planAccesos = null,
+		bool crearPuertasFaltantes = false)
 	{
 		Registro = registro;
 		_mundo = mundo;
@@ -53,6 +56,7 @@ public partial class EdificioDestructible : Node3D
 		_esDintel.Clear();
 		_enColapso.Clear();
 		_cimientosEstaticos.Clear();
+		_puertasPropias.Clear();
 		_totalAristasP0 = 0;
 		Name = $"EdificioDestructible_{registro.Id:D4}";
 
@@ -136,7 +140,7 @@ public partial class EdificioDestructible : Node3D
 					new Vector3(posXZ.X, yCentro, posXZ.Y),
 					Basis.Identity,
 					new Vector3(anchoCol, altoPanel, anchoCol),
-					hpMax: 135.0f,
+					hpMax: 1100.0f,
 					matColumna,
 					matColumnaDanada,
 					colConcreto
@@ -168,7 +172,7 @@ public partial class EdificioDestructible : Node3D
 				float wallLenUv2 = (piso == 0 || esMedianera) ? -largo : largo;
 
 				// Recolectar accesos reales en planta baja para esta arista
-				List<(float uA, float uB, float hVano)> vanosArista = null;
+				List<(float uA, float uB, float hVano, TipoPuertaInteractiva tipoP)> vanosArista = null;
 				if (piso == 0 && planAccesos != null && planAccesos.Accesos != null)
 				{
 					foreach (var acc in planAccesos.Accesos)
@@ -181,13 +185,13 @@ public partial class EdificioDestructible : Node3D
 						float uCen = Mathf.Clamp(acc.UEnArista, wV * 0.5f + 0.22f, largo - wV * 0.5f - 0.22f);
 						float uA = uCen - wV * 0.5f;
 						float uB = uCen + wV * 0.5f;
-						vanosArista ??= new List<(float, float, float)>(2);
+						vanosArista ??= new List<(float, float, float, TipoPuertaInteractiva)>(2);
 						bool solapa = false;
 						foreach (var ex in vanosArista)
 						{
 							if (uA < ex.uB + 0.24f && uB > ex.uA - 0.24f) { solapa = true; break; }
 						}
-						if (!solapa) vanosArista.Add((uA, uB, hV));
+						if (!solapa) vanosArista.Add((uA, uB, hV, acc.Tipo));
 					}
 					vanosArista?.Sort((a, b) => a.uA.CompareTo(b.uA));
 				}
@@ -218,7 +222,7 @@ public partial class EdificioDestructible : Node3D
 							wallBasis,
 							tamPanel,
 							mallaPanel,
-							hpMax: 46.0f,
+							hpMax: 480.0f,
 							matFachada,
 							matDanado,
 							colFachada
@@ -256,6 +260,7 @@ public partial class EdificioDestructible : Node3D
 							Vector3 posCim = new Vector3(mid2.X, yBotReal + hCim * 0.5f, mid2.Y) - outNormal * (grosor * 0.5f);
 							Vector3 tamCim = new Vector3(anchoV, hCim, grosor);
 							var cimBody = new StaticBody3D { Name = $"CimientoVano_{i}_{dIdx}", Transform = new Transform3D(wallBasis, posCim) };
+							cimBody.SetMeta("destructible_building_id", registro.Id);
 							cimBody.AddChild(new MeshInstance3D
 							{
 								Mesh = CrearMallaPanelFachada(tamCim, v.uA, v.uB, flBotMuro, 0.0f, styleSeed, wallLenUv2),
@@ -284,7 +289,7 @@ public partial class EdificioDestructible : Node3D
 								wallBasis,
 								tamDin,
 								mallaDin,
-								hpMax: 34.0f,
+								hpMax: 320.0f,
 								matFachada,
 								matDanado,
 								colFachada
@@ -296,6 +301,18 @@ public partial class EdificioDestructible : Node3D
 
 						// Umbral/rampa transitable para poder caminar dentro del edificio dañado aunque la calle tenga pendiente
 						CrearUmbralEntradaDestructible(mid2, outNormal, wallBasis, anchoV, pisoBaseY);
+
+						// Si este edificio no tenía interior activo cargado, instanciar puerta real interactiva en el vano
+						// para evitar vanos vacíos fantasma en fachadas convertidas a destructible.
+						if (crearPuertasFaltantes)
+						{
+							var puertaDest = new PuertaInteractiva();
+							AddChild(puertaDest);
+							Vector3 posPuerta = new Vector3(mid2.X, pisoBaseY, mid2.Y) - outNormal * (grosor * 0.5f);
+							puertaDest.Inicializar(registro.Id, 500 + i * 10 + dIdx, v.tipoP, posPuerta, wallBasis, anchoV, v.hVano, false, _mundo?.Interiores);
+							_puertasPropias.Add(puertaDest);
+						}
+
 						dIdx++;
 						uCur = v.uB;
 					}
@@ -342,7 +359,7 @@ public partial class EdificioDestructible : Node3D
 							st.a, st.b, st.c,
 							slabY,
 							grosor: 0.24f,
-							hpMax: esTecho ? 85.0f : 95.0f,
+							hpMax: esTecho ? 780.0f : 900.0f,
 							matSlab,
 							matColumnaDanada,
 							colSlab
@@ -363,7 +380,7 @@ public partial class EdificioDestructible : Node3D
 						a, b, c,
 						slabY,
 						grosor: 0.24f,
-						hpMax: esTecho ? 85.0f : 95.0f,
+						hpMax: esTecho ? 780.0f : 900.0f,
 						matSlab,
 						matColumnaDanada,
 						colSlab
@@ -500,7 +517,7 @@ public partial class EdificioDestructible : Node3D
 				new Vector3(pt.X, yCentro, pt.Y),
 				Basis.Identity,
 				tam,
-				hpMax: 32.0f,
+				hpMax: 240.0f,
 				matInterior,
 				matDanado,
 				colInterior
@@ -579,8 +596,9 @@ public partial class EdificioDestructible : Node3D
 		if (caras.Count < 3) return;
 
 		var body = new StaticBody3D { Name = "PisoBase" };
+		body.SetMeta("destructible_building_id", Registro.Id);
 		body.AddChild(new MeshInstance3D { Mesh = st.Commit(), MaterialOverride = matPiso, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		var shape = new ConcavePolygonShape3D();
+		var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
 		shape.SetFaces(caras.ToArray());
 		body.AddChild(new CollisionShape3D { Shape = shape });
 		AddChild(body);
@@ -1123,6 +1141,20 @@ public partial class EdificioDestructible : Node3D
 		_mundo?.Interiores?.NotificarColapsoPiso(Registro.Id, pisoInteriorBase);
 		_mundo?.Ambientacion?.SoltarObjetosTechoEnEdificio(Registro, gestor);
 
+		if (pisoBase == 0)
+		{
+			for (int i = _puertasPropias.Count - 1; i >= 0; i--)
+			{
+				var pu = _puertasPropias[i];
+				if (pu != null && IsInstanceValid(pu) && !pu.Arrancada)
+				{
+					Vector3 impP = new Vector3((float)GD.RandRange(-5.5, 5.5), 1.8f, (float)GD.RandRange(-5.5, 5.5));
+					pu.ArrancarDeBisagras(impP, gestor);
+				}
+				_puertasPropias.RemoveAt(i);
+			}
+		}
+
 		int contador = 0;
 		foreach (var pz in _piezas)
 		{
@@ -1138,6 +1170,32 @@ public partial class EdificioDestructible : Node3D
 			Vector3 empuje = haciaAfuera * (float)GD.RandRange(1.2, 3.8) + Vector3.Down * 2.2f;
 			EncolarColapso(pz, retardo, empuje);
 			contador++;
+		}
+	}
+
+	public void AplicarExplosionAPuertasPropias(Vector3 centro, float radio, float danoMax, float fuerzaImpulso, GestorDestruccion gestor)
+	{
+		if (_puertasPropias.Count == 0) return;
+		float rEff = radio + 1.6f;
+		float rSq = rEff * rEff;
+		for (int i = _puertasPropias.Count - 1; i >= 0; i--)
+		{
+			var p = _puertasPropias[i];
+			if (p == null || !IsInstanceValid(p) || p.Arrancada)
+			{
+				_puertasPropias.RemoveAt(i);
+				continue;
+			}
+			Vector3 d = p.CentroVanoWorld - centro;
+			float dSq = d.LengthSquared();
+			if (dSq > rSq) continue;
+			float dist = Mathf.Max(0.35f, Mathf.Sqrt(dSq));
+			float falloff = Mathf.Clamp(1.0f - (dist / rEff), 0.15f, 1.0f);
+			Vector3 dir = dist > 0.05f ? (d / dist) : Vector3.Up;
+			if (p.RecibirDano(danoMax * (0.45f + 0.55f * falloff), centro, (dir + Vector3.Up * 0.35f).Normalized() * (fuerzaImpulso * (0.45f + 0.55f * falloff)), gestor))
+			{
+				_puertasPropias.RemoveAt(i);
+			}
 		}
 	}
 

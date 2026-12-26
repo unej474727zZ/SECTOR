@@ -358,6 +358,7 @@ void fragment() {
 	private StandardMaterial3D _matPeloOptica;
 	private Node3D _cabina1P;
 	private bool _cabina1PConstruida = false;
+	private Node3D _soporteVolante1P;
 	private Node3D _volante1P;
 	private MeshInstance3D _barraVel1P;
 	private MeshInstance3D _barraHp1P;
@@ -878,7 +879,10 @@ void fragment() {
 		var matCamisa = EsAutobus ? _sharedMatsCamisa[6] : _sharedMatsCamisa[(int)(GD.Randi() % 6)];
 		var matPiel = _sharedMatsPiel[(int)(GD.Randi() % (uint)_sharedMatsPiel.Length)];
 		var box = _sharedBox;
-		float visNpc = _esMovil ? 32.0f : (_esGpuIntegrada ? 44.0f : 72.0f);
+		// Solo mostrar el chofer NPC al acercarse o al mirarlo por mira/binoculares/zoom (EstablecerEnfoqueOptico desactiva el límite)
+		float visNpc = EsAutobus
+			? (_esMovil ? 36.0f : (_esGpuIntegrada ? 52.0f : 80.0f))
+			: (_esMovil ? 18.0f : (_esGpuIntegrada ? 26.0f : 38.0f));
 		_partesConductor.Clear();
 
 		void AgregarParteNpc(Mesh mesh, Vector3 pos, Vector3 rot, Vector3 scale, Material mat, int rol)
@@ -1061,13 +1065,13 @@ void fragment() {
 
 		float anchoDash = EsAutobus ? 2.25f : 1.44f;
 		float offsetDer = EsAutobus ? 0.52f : 0.22f;
-		float zDash = EsAutobus ? -0.82f : -0.60f;
-		float yDash = EsAutobus ? -0.46f : -0.32f;
+		float zDash = EsAutobus ? -0.86f : -0.66f;
+		float yDash = EsAutobus ? -0.50f : -0.36f;
 
 		// Cuerpo superior del tablero
 		_cabina1P.AddChild(new MeshInstance3D
 		{
-			Mesh = new BoxMesh { Size = new Vector3(anchoDash, 0.18f, 0.30f) },
+			Mesh = new BoxMesh { Size = new Vector3(anchoDash, 0.16f, 0.28f) },
 			Position = new Vector3(offsetDer, yDash - 0.04f, zDash),
 			MaterialOverride = matTablero,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
@@ -1076,7 +1080,7 @@ void fragment() {
 		_cabina1P.AddChild(new MeshInstance3D
 		{
 			Mesh = new BoxMesh { Size = new Vector3(anchoDash - 0.04f, 0.018f, 0.02f) },
-			Position = new Vector3(offsetDer, yDash + 0.03f, zDash + 0.152f),
+			Position = new Vector3(offsetDer, yDash + 0.025f, zDash + 0.142f),
 			MaterialOverride = matAcento,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		});
@@ -1084,23 +1088,23 @@ void fragment() {
 		// Visera del cuadro de instrumentos (directamente frente al piloto X = 0)
 		_cabina1P.AddChild(new MeshInstance3D
 		{
-			Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.13f, 0.16f) },
-			Position = new Vector3(0.0f, yDash + 0.07f, zDash + 0.04f),
+			Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.125f, 0.15f) },
+			Position = new Vector3(0.0f, yDash + 0.068f, zDash + 0.035f),
 			MaterialOverride = matTablero,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		});
 		// Panel oscuro de instrumentos + barras luminosas vivas de Velocidad y Salud
 		_cabina1P.AddChild(new MeshInstance3D
 		{
-			Mesh = new BoxMesh { Size = new Vector3(0.36f, 0.095f, 0.014f) },
-			Position = new Vector3(0.0f, yDash + 0.072f, zDash + 0.122f),
+			Mesh = new BoxMesh { Size = new Vector3(0.36f, 0.090f, 0.014f) },
+			Position = new Vector3(0.0f, yDash + 0.070f, zDash + 0.112f),
 			MaterialOverride = matPantalla,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		});
 		_barraVel1P = new MeshInstance3D
 		{
-			Mesh = new BoxMesh { Size = new Vector3(0.30f, 0.022f, 0.012f) },
-			Position = new Vector3(0.0f, yDash + 0.092f, zDash + 0.130f),
+			Mesh = new BoxMesh { Size = new Vector3(0.30f, 0.020f, 0.012f) },
+			Position = new Vector3(0.0f, yDash + 0.088f, zDash + 0.120f),
 			MaterialOverride = matVel,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		};
@@ -1109,33 +1113,51 @@ void fragment() {
 		_barraHp1P = new MeshInstance3D
 		{
 			Mesh = new BoxMesh { Size = new Vector3(0.30f, 0.018f, 0.012f) },
-			Position = new Vector3(0.0f, yDash + 0.052f, zDash + 0.130f),
+			Position = new Vector3(0.0f, yDash + 0.052f, zDash + 0.120f),
 			MaterialOverride = _matBarraHp1P,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		};
 		_cabina1P.AddChild(_barraHp1P);
 
-		// Columna de dirección
-		_cabina1P.AddChild(new MeshInstance3D
+		// Conjunto coaxial Soporte + Columna + Volante 3D (eje Z del soporte es exactamente el eje de giro del volante en TODOS los vehículos)
+		float rVolOut = EsAutobus ? 0.205f : 0.165f;
+		float rVolIn = EsAutobus ? 0.175f : 0.138f;
+		float inclinaVolDeg = EsAutobus ? 32.0f : 18.0f;
+		_soporteVolante1P = new Node3D
 		{
-			Mesh = new CylinderMesh { TopRadius = 0.036f, BottomRadius = 0.042f, Height = 0.24f, RadialSegments = 10 },
-			Position = new Vector3(0.0f, yDash + 0.05f, zDash + 0.15f),
-			Rotation = new Vector3(Mathf.DegToRad(EsAutobus ? 52.0f : 72.0f), 0.0f, 0.0f),
+			Name = "SoporteVolante1P",
+			Position = new Vector3(0.0f, EsAutobus ? -0.30f : -0.205f, EsAutobus ? -0.50f : -0.43f),
+			Rotation = new Vector3(Mathf.DegToRad(inclinaVolDeg), 0.0f, 0.0f)
+		};
+		_cabina1P.AddChild(_soporteVolante1P);
+
+		// Eje/columna de dirección 100% coaxial detrás del centro del volante conectando limpio al tablero
+		_soporteVolante1P.AddChild(new MeshInstance3D
+		{
+			Mesh = new CylinderMesh { TopRadius = 0.028f, BottomRadius = 0.036f, Height = 0.28f, RadialSegments = 12 },
+			Position = new Vector3(0.0f, 0.0f, -0.15f),
+			Rotation = new Vector3(Mathf.Pi * 0.5f, 0.0f, 0.0f),
 			MaterialOverride = matCuero,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		});
+		// Collarín fijo de la columna de dirección (base de palancas detrás del volante)
+		_soporteVolante1P.AddChild(new MeshInstance3D
+		{
+			Mesh = new CylinderMesh { TopRadius = 0.048f, BottomRadius = 0.052f, Height = 0.06f, RadialSegments = 12 },
+			Position = new Vector3(0.0f, 0.0f, -0.055f),
+			Rotation = new Vector3(Mathf.Pi * 0.5f, 0.0f, 0.0f),
+			MaterialOverride = matTablero,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+		});
 
-		// Volante 3D giratorio (eje Z apunta hacia atrás hacia el conductor; rotar en Z gira el volante!)
-		float rVolOut = EsAutobus ? 0.210f : 0.172f;
-		float rVolIn = EsAutobus ? 0.180f : 0.144f;
-		float inclinaVolDeg = EsAutobus ? 38.0f : 22.0f;
+		// Volante 3D giratorio montado exactamente en el origen (0,0,0) del eje de la columna: rota SOLO en Z puro sin bamboleo
 		_volante1P = new Node3D
 		{
 			Name = "Volante1P",
-			Position = new Vector3(0.0f, EsAutobus ? -0.35f : -0.22f, EsAutobus ? -0.52f : -0.44f),
-			Rotation = new Vector3(Mathf.DegToRad(inclinaVolDeg), 0.0f, 0.0f)
+			Position = Vector3.Zero,
+			Rotation = Vector3.Zero
 		};
-		_cabina1P.AddChild(_volante1P);
+		_soporteVolante1P.AddChild(_volante1P);
 
 		// Aro principal del volante (TorusMesh en plano XZ -> rotado 90° en X queda vertical frente al conductor!)
 		_volante1P.AddChild(new MeshInstance3D
@@ -2122,8 +2144,24 @@ void fragment() {
 			ExpulsarConductorPorPanico();
 		}
 
-		// Al llegar a 0 HP: EXPLOTA INMEDIATAMENTE (0.08s flash de ignición -> detonación violenta!)
-		if (Salud <= 0.0f)
+		// Realismo balístico: balas estándar no detonan el tanque de gasolina (solo apagan/ahúman el motor);
+		// únicamente explosivos, fuego o baja prob. con .50 BMG / 12.7mm AP/API provocan incendio lento.
+		if (esBala && tipo != TipoDanoVehiculo.Lanzallamas)
+		{
+			if (Salud <= 0.0f)
+			{
+				if (TieneConductorNpc) ExpulsarConductorPorPanico();
+				if (!Ardiendo && tipo == TipoDanoVehiculo.BalaPesada && GD.Randf() < 0.20f)
+				{
+					IniciarIncendio((float)GD.RandRange(6.0, 9.5));
+				}
+			}
+			else if (!Ardiendo && SaludPorcentaje <= 0.22f && tipo == TipoDanoVehiculo.BalaPesada && GD.Randf() < 0.14f)
+			{
+				IniciarIncendio((float)GD.RandRange(6.5, 10.0));
+			}
+		}
+		else if (Salud <= 0.0f)
 		{
 			if (!Ardiendo) IniciarIncendio(0.08f);
 			else _mechaIncendio = Mathf.Min(_mechaIncendio, 0.08f);
@@ -2504,6 +2542,11 @@ void fragment() {
 		else
 		{
 			_velAdelante = 0.0f;
+			// Chatarra ardiendo o lanzada por un tanque/explosión también causa daño físico proporcional al caer sobre árboles, postes, carros o techos!
+			if (LinearVelocity.LengthSquared() > 6.25f || _velPreFisica.LengthSquared() > 6.25f)
+			{
+				ProcesarImpactosYAtropellos(dt);
+			}
 		}
 
 		// Guardar velocidad actual como referencia pre-colisión para el próximo tick de Jolt
@@ -2544,9 +2587,8 @@ void fragment() {
 		if (_cabina1P == null || !_cabina1P.Visible) return;
 		if (_volante1P != null)
 		{
-			float inclina = Mathf.DegToRad(EsAutobus ? 38.0f : 22.0f);
-			// _anguloDireccion > 0 gira a la izquierda -> rotación +Z mueve la marca roja superior hacia la izquierda!
-			_volante1P.Rotation = new Vector3(inclina, 0.0f, _anguloDireccion * 2.25f);
+			// Giro puro alrededor del eje Z coaxial de _soporteVolante1P (0 desalineación en los 9 vehículos!)
+			_volante1P.Rotation = new Vector3(0.0f, 0.0f, _anguloDireccion * 2.25f);
 		}
 		if (_barraVel1P != null)
 		{
@@ -2775,10 +2817,13 @@ void fragment() {
 	{
 		Vector3 velPreH = new Vector3(_velPreFisica.X, 0.0f, _velPreFisica.Z);
 		Vector3 velActH = new Vector3(LinearVelocity.X, 0.0f, LinearVelocity.Z);
-		float rapPre = velPreH.Length();
-		float rapAct = velActH.Length();
-		float deltaV = (velActH - velPreH).Length();
+		float rapPre = _velPreFisica.Length();
+		float rapAct = LinearVelocity.Length();
+		float deltaV = (LinearVelocity - _velPreFisica).Length();
 		float velImpacto = Mathf.Max(rapPre, rapAct);
+		float velCaidaMax = Mathf.Max(Mathf.Abs(_velPreFisica.Y), Mathf.Abs(LinearVelocity.Y));
+		bool cayendoFuerte = velCaidaMax >= 2.6f;
+		bool enLlamasVeh = Ardiendo || (Destruido && _tiempoFuegoPostExplosion > 0.0f);
 
 		// 0. Chequeo sólido OBB contra postes de alumbrado para vehículos conducidos por el jugador (solo si el vehículo se está moviendo)
 		if (OcupadoPorJugador && velImpacto > 0.35f && _mundo?.Ambientacion != null && _cooldownChoque <= 0.0f)
@@ -2819,16 +2864,15 @@ void fragment() {
 
 		if (velImpacto < 2.2f && deltaV < 2.6f) return;
 
-		Vector3 dirMov = rapPre > 0.4f ? (velPreH / rapPre)
-			: (rapAct > 0.4f ? (velActH / rapAct) : -GlobalTransform.Basis.Z);
-		dirMov.Y = 0.0f;
+		Vector3 dirMov = rapPre > 0.4f ? (_velPreFisica / rapPre)
+			: (rapAct > 0.4f ? (LinearVelocity / rapAct) : -GlobalTransform.Basis.Z);
 		if (dirMov.LengthSquared() < 0.001f) dirMov = Vector3.Forward; else dirMov = dirMov.Normalized();
 
 		// 1B. Atropello real al jugador a pie si un vehículo en marcha (tráfico NPC o autobús) lo impacta!
 		if (!OcupadoPorJugador && velImpacto >= 2.0f && _cooldownAtropelloJugador <= 0.0f)
 		{
 			var jug = _combate?.JugadorPrincipal;
-			if (jug != null && IsInstanceValid(jug) && jug != _piloto && !jug.EstaMuerto && !jug.EnVehiculo && !jug.EnModoDron && !jug.EnInspectorSandbox && !JugadorEstaSobreTecho(jug))
+			if (jug != null && IsInstanceValid(jug) && jug != _piloto && !jug.EstaMuerto && !jug.EnVehiculo && !jug.EnTolvaPickup && !jug.EnModoDron && !jug.EnInspectorSandbox && !JugadorEstaSobreTecho(jug))
 			{
 				Vector3 localPies = GlobalTransform.AffineInverse() * jug.GlobalPosition;
 				Vector3 localJug = localPies + Vector3.Up * 0.9f;
@@ -2989,6 +3033,57 @@ void fragment() {
 			}
 		}
 
+		// 2B. Barrido 3D vertical/diagonal cuando el auto cae o es lanzado por el tanque/explosión:
+		// detecta árboles, postes, techos, casas u otros vehículos justo DEBAJO o en su trayectoria real!
+		if (cayendoFuerte && space != null)
+		{
+			var exclV = _exclSelf ?? (_exclSelf = new Godot.Collections.Array<Rid> { GetRid() });
+			Vector3 dirCaida = _velPreFisica.LengthSquared() > 2.0f ? _velPreFisica.Normalized() : Vector3.Down;
+			float alcCaida = Mathf.Clamp(Spec.Dim.Y * 0.72f + velCaidaMax * dt * 2.5f + 0.55f, 1.15f, 3.6f);
+			Vector3[] origs =
+			{
+				GlobalPosition,
+				GlobalPosition + GlobalTransform.Basis.Z * (Spec.Dim.Z * 0.34f),
+				GlobalPosition - GlobalTransform.Basis.Z * (Spec.Dim.Z * 0.34f),
+				GlobalPosition + GlobalTransform.Basis.X * (Spec.Dim.X * 0.34f),
+				GlobalPosition - GlobalTransform.Basis.X * (Spec.Dim.X * 0.34f)
+			};
+			for (int k = 0; k < origs.Length; k++)
+			{
+				var qD = PhysicsRayQueryParameters3D.Create(origs[k], origs[k] + dirCaida * alcCaida);
+				qD.CollisionMask = 1;
+				qD.Exclude = exclV;
+				var hitD = space.IntersectRay(qD);
+				if (hitD.Count == 0) continue;
+				if (hitD["collider"].Obj is not Node colD || colD == _piloto) continue;
+				Vector3 posD = hitD["position"].AsVector3();
+				Vector3 nD = hitD["normal"].AsVector3();
+				if (colD.HasMeta("is_road_surface"))
+				{
+					if (deltaV >= 5.5f || velCaidaMax >= 6.5f)
+					{
+						float eKjSuelo = 0.5f * Mass * Mathf.Max(deltaV, velCaidaMax) * Mathf.Max(deltaV, velCaidaMax) * 0.001f;
+						_gestor?.CrearMarcaImpactoVehiculo(posD, nD, enLlamas: enLlamasVeh, escala: Mathf.Clamp(1.1f + eKjSuelo / 160.0f, 1.1f, 2.8f), col: colD);
+						_gestor?.CrearPuffVfx(posD + Vector3.Up * 0.15f, Vector3.Up * 2.2f, 0.35f, 1.45f, 0.65f, enLlamasVeh ? new Color(1.0f, 0.45f, 0.08f, 0.85f) : new Color(0.62f, 0.58f, 0.52f, 0.65f), enLlamasVeh);
+						if (!Destruido) RecibirDano(Mathf.Clamp(eKjSuelo * 0.45f, 8.0f, 95.0f), posD, Vector3.Up * 2.0f, TipoDanoVehiculo.Choque, _gestor);
+						if (enLlamasVeh)
+						{
+							_gestor?.RegistrarZonaFuego(posD + Vector3.Up * 0.15f, radio: 3.4f, duracion: 18.0f, intensidad: 1.15f, fuente: "auto en llamas impactando suelo");
+							_mundo?.Ambientacion?.IncendiarArbolEnPunto(posD, 12.0f, _gestor, 4.6f);
+						}
+						_gestor?.Audio?.ReproducirChoqueVehiculo(Mathf.Clamp(velCaidaMax / 16.0f, 0.35f, 1.0f), posD);
+						_cooldownChoque = 0.34f;
+						return;
+					}
+					continue;
+				}
+				if (ProcesarColisionContraObjetivo(colD, posD, nD, dirCaida, Mathf.Max(velImpacto, velCaidaMax), Mathf.Max(deltaV, velCaidaMax), 0.0f))
+				{
+					return;
+				}
+			}
+		}
+
 		// 3. Contactos físicos directos reportados por Jolt (cubre choques laterales, muros tras frenazo instantáneo y escombros)
 		foreach (Node body in GetCollidingBodies())
 		{
@@ -3045,9 +3140,10 @@ void fragment() {
 			return IntentarAtropellarJugador(jugImpactado, dirMov, velImpacto);
 		}
 
-		// Los vehículos conducidos por IA (autobús o tráfico NPC) NUNCA deben tumbar postes, árboles, semáforos,
-		// surtidores ni ocasionar choques destructivos contra edificios u otros vehículos!
-		if (!OcupadoPorJugador && TieneConductorNpc)
+		// Solo suprimir roces suaves de tráfico NPC en calma; si el vehículo cae, arde o salió disparado por un tanque/explosión, SÍ causa daño real!
+		bool enLlamasAhora = Ardiendo || (Destruido && _tiempoFuegoPostExplosion > 0.0f);
+		bool lanzadoOCayendo = Math.Abs(_velPreFisica.Y) >= 2.2f || Math.Abs(LinearVelocity.Y) >= 2.2f || velImpacto >= 11.5f;
+		if (!OcupadoPorJugador && TieneConductorNpc && !enLlamasAhora && !lanzadoOCayendo && !Destruido)
 		{
 			if (body.HasMeta("is_postes_ambient") || body.HasMeta("is_arboles_ambient") ||
 				body.HasMeta("is_semaforos_ambient") || body.HasMeta("is_surtidor_gasolina") ||
@@ -3086,20 +3182,25 @@ void fragment() {
 			return true;
 		}
 
-		// ÁRBOLES: a partir de ~18 km/h (5 m/s) lo tumba con escombros, frena el auto y abolla/raspa el frente!
-		if (body.HasMeta("is_arboles_ambient") && (velImpacto >= 3.0f || deltaV >= 3.0f))
+		// ÁRBOLES: daño proporcional a la energía cinética E = 0.5*m*v²; si el auto está en llamas lo incendia y los restos siguen ardiendo!
+		if (body.HasMeta("is_arboles_ambient") && (velImpacto >= 2.8f || deltaV >= 2.8f))
 		{
 			float v = Mathf.Max(velImpacto, deltaV);
-			float umbralTumbar = EsAutobus ? 3.2f : 5.0f;
+			float eKj = 0.5f * Mass * v * v * 0.001f;
 			float inten = Mathf.Clamp((v - 2.2f) / 13.0f, 0.28f, 1.0f);
-			bool tumbo = v >= umbralTumbar;
-			_mundo?.Ambientacion?.DanarArbolEnPunto(puntoImpacto, tumbo ? 180.0f : 26.0f, _gestor);
+			float danoArbol = Mathf.Clamp(eKj * 1.65f, 18.0f, 420.0f);
+			bool tumbo = _mundo?.Ambientacion?.DanarArbolEnPunto(puntoImpacto, danoArbol, _gestor, incendiar: enLlamasAhora, radioBusqueda: 3.2f) ?? false;
+			if (enLlamasAhora && !tumbo)
+			{
+				_mundo?.Ambientacion?.IncendiarArbolEnPunto(puntoImpacto, 18.0f, _gestor, 3.6f);
+			}
+			_gestor?.CrearMarcaImpactoVehiculo(puntoImpacto, Vector3.Up, enLlamas: enLlamasAhora, escala: Mathf.Clamp(1.1f + eKj / 140.0f, 1.0f, 2.5f));
 
 			float dmgAuto = EsAutobus
 				? Mathf.Clamp(v * 0.85f, 5.0f, 18.0f)
 				: Mathf.Clamp(8.0f + v * 1.85f, 10.0f, 48.0f);
 			RecibirDano(dmgAuto, puntoImpacto, -dirMov * (tumbo ? 2.6f : 4.2f), TipoDanoVehiculo.Choque, _gestor);
-			LinearVelocity *= tumbo ? (EsAutobus ? 0.86f : 0.56f) : 0.30f;
+			LinearVelocity *= tumbo ? (EsAutobus ? 0.86f : 0.62f) : 0.36f;
 			EmitirChispasChoque(puntoImpacto, -dirMov, inten);
 			_gestor?.Audio?.ReproducirChoqueVehiculo(inten, puntoImpacto);
 			_sacudidaChoque = Mathf.Max(_sacudidaChoque, 0.32f + inten * 0.45f);
@@ -3116,20 +3217,21 @@ void fragment() {
 			return true;
 		}
 
-		// POSTES ELÉCTRICOS: los derriba con chispazo eléctrico y cables cayendo + daño real al vehículo!
+		// POSTES ELÉCTRICOS: daño proporcional a la energía cinética E = 0.5*m*v² + chispas y marca de impacto!
 		if (body.HasMeta("is_postes_ambient") && (velImpacto >= 2.8f || deltaV >= 2.8f))
 		{
 			float v = Mathf.Max(velImpacto, deltaV);
-			float umbral = EsAutobus ? 3.0f : 4.5f;
+			float eKj = 0.5f * Mass * v * v * 0.001f;
 			float inten = Mathf.Clamp((v - 2.0f) / 12.0f, 0.28f, 1.0f);
-			bool derribo = v >= umbral;
-			_mundo?.Ambientacion?.DanarPosteEnPunto(puntoImpacto, derribo ? 180.0f : 26.0f, _gestor);
+			float danoPoste = Mathf.Clamp(eKj * 1.45f, 16.0f, 380.0f);
+			bool derribo = _mundo?.Ambientacion?.DanarPosteEnPunto(puntoImpacto, danoPoste, _gestor) ?? false;
+			_gestor?.CrearMarcaImpactoVehiculo(puntoImpacto, normalImpacto, enLlamas: enLlamasAhora, escala: Mathf.Clamp(1.0f + eKj / 150.0f, 0.9f, 2.2f));
 
 			float dmgAuto = EsAutobus
 				? Mathf.Clamp(v * 0.65f, 4.0f, 14.0f)
 				: Mathf.Clamp(7.0f + v * 1.45f, 9.0f, 36.0f);
 			RecibirDano(dmgAuto, puntoImpacto, -dirMov * 2.4f, TipoDanoVehiculo.Choque, _gestor);
-			LinearVelocity *= derribo ? (EsAutobus ? 0.90f : 0.68f) : 0.35f;
+			LinearVelocity *= derribo ? (EsAutobus ? 0.90f : 0.68f) : 0.38f;
 			EmitirChispasChoque(puntoImpacto, -dirMov, inten);
 			_gestor?.Audio?.ReproducirChoqueVehiculo(inten, puntoImpacto);
 			if (derribo) _gestor?.Audio?.ReproducirChispaElectrica(puntoImpacto);
@@ -3143,13 +3245,15 @@ void fragment() {
 			return true;
 		}
 
-		// SEMÁFOROS: los tumba con chispas y daño real al frente!
+		// SEMÁFOROS: daño proporcional a la energía cinética E = 0.5*m*v² + chispas y marca!
 		if (body.HasMeta("is_semaforos_ambient") && (velImpacto >= 2.8f || deltaV >= 2.8f))
 		{
 			float v = Mathf.Max(velImpacto, deltaV);
+			float eKj = 0.5f * Mass * v * v * 0.001f;
 			float inten = Mathf.Clamp((v - 2.0f) / 12.0f, 0.28f, 1.0f);
-			bool derribo = v >= (EsAutobus ? 3.0f : 4.5f);
-			_mundo?.Ambientacion?.DanarSemaforoEnPunto(puntoImpacto, derribo ? 180.0f : 28.0f, _gestor);
+			float danoSem = Mathf.Clamp(eKj * 1.55f, 18.0f, 360.0f);
+			bool derribo = _mundo?.Ambientacion?.DanarSemaforoEnPunto(puntoImpacto, danoSem, _gestor) ?? false;
+			_gestor?.CrearMarcaImpactoVehiculo(puntoImpacto, normalImpacto, enLlamas: enLlamasAhora, escala: Mathf.Clamp(0.95f + eKj / 150.0f, 0.9f, 2.0f));
 			RecibirDano(EsAutobus ? 6.0f : Mathf.Clamp(7.0f + v * 1.4f, 9.0f, 34.0f), puntoImpacto, -dirMov * 2.2f, TipoDanoVehiculo.Choque, _gestor);
 			LinearVelocity *= derribo ? (EsAutobus ? 0.90f : 0.68f) : 0.35f;
 			EmitirChispasChoque(puntoImpacto, -dirMov, inten);
@@ -3287,8 +3391,8 @@ void fragment() {
 					edDest = _mundo.ConvertirADestructibleEnPunto(puntoImpacto, normalImpacto);
 				}
 
-				// Radio y potencia de impacto estructural proporcionales al ancho y energía cinética del vehículo
-				float danoMuro = Mathf.Clamp(energiaKJ * 0.64f, 10.0f, 260.0f);
+				// Radio y potencia de impacto estructural proporcionales al ancho y energía cinética del vehículo (escala realista vs pared 480 HP)
+				float danoMuro = Mathf.Clamp(energiaKJ * 2.4f, 40.0f, 720.0f);
 				float radioImpactoMuro = Spec.Dim.X * 0.68f + Mathf.Clamp(energiaKJ / 180.0f, 0.35f, 2.4f);
 				Vector3 impEscombros = dirMov * Mathf.Clamp(vChoque * 1.15f + Mass * 0.0012f, 4.0f, 22.0f) + Vector3.Up * 2.2f;
 
@@ -3340,7 +3444,13 @@ void fragment() {
 					edDest.EvaluarIntegridad(_gestor);
 				}
 
-				// Polvo de concreto/friso + cascajos en el punto de choque
+				// Polvo de concreto/friso + cascajos + marca física de impacto/chamuscado en muro o techo no inflamable
+				_gestor?.CrearMarcaImpactoVehiculo(puntoImpacto, normalImpacto, enLlamas: enLlamasAhora, escala: Mathf.Clamp(1.1f + energiaKJ / 130.0f, 1.1f, 2.9f), col: body);
+				if (enLlamasAhora)
+				{
+					_gestor?.RegistrarZonaFuego(puntoImpacto, radio: 3.4f, duracion: 18.0f, intensidad: 1.15f, fuente: "auto en llamas impactando estructura");
+					_mundo?.Ambientacion?.IncendiarArbolEnPunto(puntoImpacto, 12.0f, _gestor, 4.6f);
+				}
 				_gestor?.CrearPuffVfx(puntoImpacto, normalImpacto * 2.2f + Vector3.Up * 1.4f, 0.32f, 1.45f + inten * 1.2f, 0.72f, new Color(0.68f, 0.62f, 0.54f, 0.74f), false);
 				if (rompioMuro)
 				{

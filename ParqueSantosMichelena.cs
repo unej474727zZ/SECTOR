@@ -1054,9 +1054,11 @@ public partial class ParqueSantosMichelena : Node3D
 		var tfsRejaZocalo = new List<Transform3D>(300);
 		var tfsRejaMetal = new List<Transform3D>(300);
 		var tfsRejaPostes = new List<Transform3D>(300);
+		var tfsRejaPostesCierre = new List<Transform3D>(16);
 		var tfsMuroCuerpo = new List<Transform3D>(220);
 		var tfsMuroCornisa = new List<Transform3D>(220);
 		var tfsMuroPilares = new List<Transform3D>(220);
+		var tfsMuroPilaresCierre = new List<Transform3D>(16);
 
 		foreach (var (nombreTramo, a, b, esMuroEstadio) in segmentos)
 		{
@@ -1070,9 +1072,14 @@ public partial class ParqueSantosMichelena : Node3D
 
 			float pasoTramo = esMuroEstadio ? 4.5f : 4.2f;
 			float margenEd = esMuroEstadio ? 0.35f : 1.25f;
+			int numTramos = Math.Max(1, Mathf.CeilToInt(len / pasoTramo));
+			float pasoReal = len / numTramos;
+			float escalaZ = (pasoReal + 0.08f) / pasoTramo;
+			Basis bRotTramo = bRot.ScaledLocal(new Vector3(1.0f, 1.0f, escalaZ));
 
-			for (float s = pasoTramo * 0.5f; s < len - 0.8f; s += pasoTramo)
+			for (int kTramo = 0; kTramo < numTramos; kTramo++)
 			{
+				float s = (kTramo + 0.5f) * pasoReal;
 				Vector2 pt = a + dir * s;
 				bool enApertura = false;
 				foreach (var ap in aperturas)
@@ -1114,14 +1121,22 @@ public partial class ParqueSantosMichelena : Node3D
 				if (!esMuroEstadio)
 				{
 					idxMm = tfsRejaZocalo.Count;
-					tfZ = new Transform3D(bRot, new Vector3(pt.X, y + 0.30f, pt.Y));
-					tfR = new Transform3D(bRot, new Vector3(pt.X, y + 1.32f, pt.Y));
-					Vector2 ptPoste = pt - dir * (pasoTramo * 0.48f);
+					tfZ = new Transform3D(bRotTramo, new Vector3(pt.X, y + 0.30f, pt.Y));
+					tfR = new Transform3D(bRotTramo, new Vector3(pt.X, y + 1.32f, pt.Y));
+					Vector2 ptPoste = pt - dir * (pasoReal * 0.5f);
 					float yPoste = _mundo.ObtenerAlturaSuelo(ptPoste.X, ptPoste.Y);
 					var tfP = new Transform3D(bRot, new Vector3(ptPoste.X, yPoste + 1.12f, ptPoste.Y));
 					tfsRejaZocalo.Add(tfZ);
 					tfsRejaMetal.Add(tfR);
 					tfsRejaPostes.Add(tfP);
+
+					// Poste de cierre en el extremo final de cada tramo (lista aparte para conservar índices 1:1 con _tramosReja)
+					if (kTramo == numTramos - 1)
+					{
+						Vector2 ptPosteFin = pt + dir * (pasoReal * 0.5f);
+						float yPosteFin = _mundo.ObtenerAlturaSuelo(ptPosteFin.X, ptPosteFin.Y);
+						tfsRejaPostesCierre.Add(new Transform3D(bRot, new Vector3(ptPosteFin.X, yPosteFin + 1.12f, ptPosteFin.Y)));
+					}
 
 					bodyTramo = new StaticBody3D
 					{
@@ -1131,20 +1146,27 @@ public partial class ParqueSantosMichelena : Node3D
 					bodyTramo.SetMeta("is_reja_parque", true);
 					bodyTramo.SetMeta("reja_idx", idx);
 					bodyTramo.SetMeta("reja_sector", nombreTramo);
-					bodyTramo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.32f, 2.24f, pasoTramo) } });
+					bodyTramo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.32f, 2.24f, pasoReal + 0.08f) } });
 				}
 				else
 				{
 					idxMm = tfsMuroCuerpo.Count;
 					// Muro sólido del estadio: 2.85m alto, 0.42m espesor, con cornisa superior y pilastras estructurales
-					tfZ = new Transform3D(bRot, new Vector3(pt.X, y + 1.35f, pt.Y));
-					tfR = new Transform3D(bRot, new Vector3(pt.X, y + 2.84f, pt.Y));
-					Vector2 ptPilar = pt - dir * (pasoTramo * 0.48f);
+					tfZ = new Transform3D(bRotTramo, new Vector3(pt.X, y + 1.35f, pt.Y));
+					tfR = new Transform3D(bRotTramo, new Vector3(pt.X, y + 2.84f, pt.Y));
+					Vector2 ptPilar = pt - dir * (pasoReal * 0.5f);
 					float yPilar = _mundo.ObtenerAlturaSuelo(ptPilar.X, ptPilar.Y);
 					var tfP = new Transform3D(bRot, new Vector3(ptPilar.X, yPilar + 1.48f, ptPilar.Y));
 					tfsMuroCuerpo.Add(tfZ);
 					tfsMuroCornisa.Add(tfR);
 					tfsMuroPilares.Add(tfP);
+
+					if (kTramo == numTramos - 1)
+					{
+						Vector2 ptPilarFin = pt + dir * (pasoReal * 0.5f);
+						float yPilarFin = _mundo.ObtenerAlturaSuelo(ptPilarFin.X, ptPilarFin.Y);
+						tfsMuroPilaresCierre.Add(new Transform3D(bRot, new Vector3(ptPilarFin.X, yPilarFin + 1.48f, ptPilarFin.Y)));
+					}
 
 					bodyTramo = new StaticBody3D
 					{
@@ -1155,7 +1177,7 @@ public partial class ParqueSantosMichelena : Node3D
 					bodyTramo.SetMeta("is_muro_estadio", true);
 					bodyTramo.SetMeta("reja_idx", idx);
 					bodyTramo.SetMeta("reja_sector", nombreTramo);
-					bodyTramo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.46f, 2.95f, pasoTramo) } });
+					bodyTramo.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.46f, 2.95f, pasoReal + 0.08f) } });
 				}
 
 				contenedorCol.AddChild(bodyTramo);
@@ -1229,7 +1251,7 @@ public partial class ParqueSantosMichelena : Node3D
 			_mmRejaPostes = new MultiMesh
 			{
 				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-				InstanceCount = tfsRejaPostes.Count,
+				InstanceCount = tfsRejaPostes.Count + tfsRejaPostesCierre.Count,
 				Mesh = new BoxMesh { Size = new Vector3(0.24f, 2.26f, 0.24f) }
 			};
 			for (int i = 0; i < tfsRejaZocalo.Count; i++)
@@ -1237,6 +1259,10 @@ public partial class ParqueSantosMichelena : Node3D
 				_mmRejaZocalo.SetInstanceTransform(i, tfsRejaZocalo[i]);
 				_mmRejaMetal.SetInstanceTransform(i, tfsRejaMetal[i]);
 				_mmRejaPostes.SetInstanceTransform(i, tfsRejaPostes[i]);
+			}
+			for (int i = 0; i < tfsRejaPostesCierre.Count; i++)
+			{
+				_mmRejaPostes.SetInstanceTransform(tfsRejaPostes.Count + i, tfsRejaPostesCierre[i]);
 			}
 			var matZocalo = new StandardMaterial3D { AlbedoColor = new Color(0.72f, 0.71f, 0.66f), Roughness = 0.88f };
 			_nodoBase.AddChild(new MultiMeshInstance3D
@@ -1283,7 +1309,7 @@ public partial class ParqueSantosMichelena : Node3D
 			_mmMuroEstadioPilar = new MultiMesh
 			{
 				TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-				InstanceCount = tfsMuroPilares.Count,
+				InstanceCount = tfsMuroPilares.Count + tfsMuroPilaresCierre.Count,
 				Mesh = new BoxMesh { Size = new Vector3(0.54f, 3.06f, 0.44f) }
 			};
 			for (int i = 0; i < tfsMuroCuerpo.Count; i++)
@@ -1291,6 +1317,10 @@ public partial class ParqueSantosMichelena : Node3D
 				_mmMuroEstadioCuerpo.SetInstanceTransform(i, tfsMuroCuerpo[i]);
 				_mmMuroEstadioCornisa.SetInstanceTransform(i, tfsMuroCornisa[i]);
 				_mmMuroEstadioPilar.SetInstanceTransform(i, tfsMuroPilares[i]);
+			}
+			for (int i = 0; i < tfsMuroPilaresCierre.Count; i++)
+			{
+				_mmMuroEstadioPilar.SetInstanceTransform(tfsMuroPilares.Count + i, tfsMuroPilaresCierre[i]);
 			}
 			var matCornisaEst = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.30f, 0.62f), Roughness = 0.72f };
 			var matPilarEst = new StandardMaterial3D { AlbedoColor = new Color(0.74f, 0.72f, 0.66f), Roughness = 0.88f };
@@ -1377,6 +1407,47 @@ public partial class ParqueSantosMichelena : Node3D
 			}
 		}
 		return derribadas;
+	}
+
+	/// <summary>
+	/// Derriba tramos de reja perimetral y mobiliario del parque (bancas, sombrillas, farolas)
+	/// al paso de un vehículo de misión o minitanque a toda velocidad.
+	/// </summary>
+	public int DestruirObstaculosEnRuta(Vector3 pos, Vector3 dir, float radio = 6.0f)
+	{
+		int total = 0;
+		Vector3 dirN = new Vector3(dir.X, 0.0f, dir.Z);
+		if (dirN.LengthSquared() < 0.01f) dirN = Vector3.Forward;
+		dirN = dirN.Normalized();
+		Vector3 imp = dirN * 15.0f + Vector3.Up * 3.2f;
+		float rSq = radio * radio;
+		var g = _mundo?.Gestor;
+
+		for (int i = 0; i < _tramosReja.Count; i++)
+		{
+			var t = _tramosReja[i];
+			if (t.Destruida) continue;
+			float dx = t.Centro.X - pos.X;
+			float dz = t.Centro.Z - pos.Z;
+			if (dx * dx + dz * dz <= rSq)
+			{
+				DestruirTramoReja(t, imp, g);
+				total++;
+			}
+		}
+		for (int i = 0; i < _mobiliario.Count; i++)
+		{
+			var m = _mobiliario[i];
+			if (m.Destruido) continue;
+			float dx = m.Centro.X - pos.X;
+			float dz = m.Centro.Z - pos.Z;
+			if (dx * dx + dz * dz <= rSq)
+			{
+				DestruirMobiliario(m, imp, g);
+				total++;
+			}
+		}
+		return total;
 	}
 
 	private void DestruirTramoReja(TramoRejaEstado t, Vector3 impulso, GestorDestruccion gestor)

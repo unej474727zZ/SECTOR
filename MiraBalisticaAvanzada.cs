@@ -116,8 +116,8 @@ public partial class MiraBalisticaAvanzada : Control
 	{
 		if (_contenedorTexto != null && GodotObject.IsInstanceValid(_contenedorTexto)) return;
 
-		// En PC (incluyendo GPUs integradas) usamos contraste dinámico compartido; en móvil se omite por ancho de banda.
-		var shContraste = (!_esMovil && !GestorGraficosMaracay.EsGpuIntegradaActual) ? ResourceLoader.Load<Shader>("res://shaders/texto_contraste_dinamico.gdshader") : null;
+		// Contraste dinámico compartido en PC (incluyendo Intel HD 4600) y móvil usando el BackBufferCopy único del HUD.
+		var shContraste = ResourceLoader.Load<Shader>("res://shaders/texto_contraste_dinamico.gdshader");
 		var matContraste = shContraste != null ? new ShaderMaterial { Shader = shContraste } : null;
 
 		_contenedorTexto = new VBoxContainer
@@ -446,8 +446,8 @@ public partial class MiraBalisticaAvanzada : Control
 			Vector3 origen = cam.GlobalPosition + dir * 1.0f + cam.GlobalTransform.Basis.X * 0.20f - Vector3.Up * 0.12f;
 			origenDisparo = origen;
 			dirDisparo = dir;
-			_radioExplosion = 8.0f;
-			_danoBase = 245.0f;
+			_radioExplosion = 8.8f;
+			_danoBase = 340.0f;
 			_tituloArma = "RPG-7 HEAT";
 
 			SimularParabolaExacta(space, origen, dir * 52.0f, gravedad: 3.8f, vidaMax: 4.5f, dtPhys, out colliderImpacto);
@@ -771,6 +771,10 @@ public partial class MiraBalisticaAvanzada : Control
 					: (!string.IsNullOrEmpty(ed.Nombre) ? $"{ed.Nombre} ({ed.Pisos}P)" : $"Estructura #{ed.Id:D4} ({ed.Pisos}P)");
 			}
 			else blanco = "ESTRUCTURA DESTRUCTIBLE";
+		}
+		else if (col != null && col.HasMeta("is_estadio_destructible"))
+		{
+			blanco = col.HasMeta("estadio_nombre") ? ((string)col.GetMeta("estadio_nombre")).ToUpperInvariant() : "ESTADIO DESTRUCTIBLE";
 		}
 		else if (col != null && col.HasMeta("is_postes_ambient")) blanco = "POSTE DE ALUMBRADO";
 		else if (col != null && col.HasMeta("is_arboles_ambient")) blanco = "ÁRBOL / OBSTÁCULO";

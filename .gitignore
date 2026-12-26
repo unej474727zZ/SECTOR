@@ -20,3 +20,7 @@ logs/
 live_agent_console.log
 __pycache__/
 *.pyc
+
+# Secretos y variables de entorno locales
+.env
+.env.*

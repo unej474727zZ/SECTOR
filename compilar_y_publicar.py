@@ -180,6 +180,45 @@ def build_web_portal(meta: dict, win_mb: float, apk_mb: float, pck_mb: float, ve
         json.dump(version_json, f, indent=2, ensure_ascii=False)
 
     short_sha = apk_sha256[:12]
+    portal_dir = os.path.join(PROJECT_DIR, "web_portal")
+    tpl_path = os.path.join(portal_dir, "index.html")
+    media_src = os.path.join(portal_dir, "media")
+    media_dst = os.path.join(WEB_DIR, "media")
+
+    if os.path.isdir(media_src):
+        os.makedirs(media_dst, exist_ok=True)
+        for fn in os.listdir(media_src):
+            if fn.endswith(".import"):
+                continue
+            sp = os.path.join(media_src, fn)
+            if os.path.isfile(sp):
+                shutil.copy2(sp, os.path.join(media_dst, fn))
+
+    if os.path.isfile(tpl_path):
+        import html as _html
+        with open(tpl_path, "r", encoding="utf-8") as f:
+            tpl = f.read()
+        repls = {
+            "{{BIN_VERSION_NAME}}": _html.escape(str(meta["bin_version_name"])),
+            "{{BIN_VERSION}}": _html.escape(str(meta["bin_version"])),
+            "{{PCK_VERSION}}": _html.escape(str(meta["pck_version"])),
+            "{{WIN_MB}}": f"{win_mb:.1f}",
+            "{{APK_MB}}": f"{apk_mb:.1f}",
+            "{{PCK_MB}}": f"{pck_mb:.1f}",
+            "{{VERSIONED_APK_NAME}}": _html.escape(versioned_apk_name),
+            "{{SHORT_SHA}}": _html.escape(short_sha),
+            "{{APK_SHA256}}": _html.escape(apk_sha256),
+            "{{APK_BYTES}}": f"{apk_bytes:,}",
+            "{{LAST_UPDATE}}": _html.escape(now_str),
+            "{{CHANGELOG}}": _html.escape(str(meta["changelog"])),
+        }
+        html = tpl
+        for k, v in repls.items():
+            html = html.replace(k, v)
+        with open(os.path.join(WEB_DIR, "index.html"), "w", encoding="utf-8") as f:
+            f.write(html)
+        return
+
     html = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -596,6 +635,13 @@ def main():
             os.path.join(WEB_DIR, "version.json"),
             web_versioned_apk,
         ]
+        media_web_dir = os.path.join(WEB_DIR, "media")
+        if os.path.isdir(media_web_dir):
+            run_cmd(["ssh", *ssh_opts, VPS_HOST, f"mkdir -p {VPS_REMOTE_DIR}/media"])
+            for fn in os.listdir(media_web_dir):
+                mp = os.path.join(media_web_dir, fn)
+                if os.path.isfile(mp):
+                    run_cmd(["scp", *ssh_opts, mp, f"{VPS_HOST}:{VPS_REMOTE_DIR}/media/"])
         if not args.android_only:
             files_to_upload.extend([PCK_FILE, WIN_ZIP])
         for fpath in files_to_upload:
@@ -646,6 +692,11 @@ def main():
             files_sky = [sky_srv] + ([sky_cat] if os.path.isfile(sky_cat) else [])
             run_cmd(["scp", *ssh_opts, *files_sky, f"{VPS_HOST}:/opt/sector5/"])
             run_cmd(["ssh", *ssh_opts, VPS_HOST, "systemctl restart sector5-sky && systemctl is-active sector5-sky"])
+
+        armap_srv = os.path.join(PROJECT_DIR, "vps_server", "ar_map_capture_server.py")
+        if os.path.isfile(armap_srv):
+            run_cmd(["scp", *ssh_opts, armap_srv, f"{VPS_HOST}:/opt/sector5/ar_map_capture_server.py"])
+            run_cmd(["ssh", *ssh_opts, VPS_HOST, "systemctl restart sector5-armap && systemctl is-active sector5-armap"])
 
         if os.path.isfile(server_bin):
             print("\n[SERVER] Subiendo Servidor Dedicado Sector 5 al VPS (/opt/sector5)...")

@@ -1,6 +1,6 @@
 {
-  "bin_version": 137,
-  "bin_version_name": "1.136",
-  "pck_version": 136,
-  "changelog": "Muro perimetral del estadio continuo por Av. David Concepcion sin huecos; Estadio Jose Perez Colmenares encajado 100% dentro del muro sin invadir Av. Campo Elias; nuevas animaciones Crawl 4 direcciones + Enter/Exit sin rifle invisible en Prone."
+  "bin_version": 166,
+  "bin_version_name": "1.165",
+  "pck_version": 165,
+  "changelog": "AR HD nitido (camara 16:9 640x360 sin estiramiento + framebuffer AR 0.72x), camara AR hibrida tactil+giroscopio para jugar sentado, pools cero-GC para VFX/trazadoras, cero explosiones de edificios invisibles en AR, cola VPS en RAM sin trabones eMMC y spawn escalonado"
 }

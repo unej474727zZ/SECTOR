@@ -36,10 +36,24 @@ public partial class LobbyAvatar : Control
 	private LineEdit _txtIpManual;
 	private LineEdit _txtVpsHost;
 	private Button _btnSolo;
+	private Button _btnModoOpen;
+	private Button _btnModoMisiones;
+	private Button _btnModoAr;
+	private PanelContainer _panelMisiones;
+	private VBoxContainer _listaMisiones;
+	private Label _lblMisionResumen;
+	private readonly Dictionary<string, Button> _botonesMision = new();
 	private Button _btnHostLan;
 	private Button _btnConectarVps;
 	private Label _lblVpsSalaEstado;
 	private Label _lblVpsCapacidad;
+	private Button _btnTabJugar;
+	private Button _btnTabRed;
+	private Button _btnTabAudio;
+	private VBoxContainer _tabJugarBox;
+	private VBoxContainer _tabRedBox;
+	private VBoxContainer _tabAudioBox;
+	private bool _esMovilLobby = false;
 
 	private CancellationTokenSource _vpsPollCts;
 	private readonly ConcurrentQueue<Action> _colaUiLobby = new();
@@ -119,80 +133,53 @@ public partial class LobbyAvatar : Control
 
 	private void ConstruirUi()
 	{
-		var fondo = new ColorRect { Color = new Color(0.03f, 0.045f, 0.075f, 1.0f) };
+		_esMovilLobby = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		int fsTitulo = _esMovilLobby ? 30 : 25;
+		int fsSec = _esMovilLobby ? 20 : 17;
+		int fsBtn = _esMovilLobby ? 19 : 16;
+		int fsCta = _esMovilLobby ? 24 : 20;
+		int fsBody = _esMovilLobby ? 18 : 15;
+		int fsSub = _esMovilLobby ? 16 : 14;
+		int hBtn = _esMovilLobby ? 50 : 42;
+		int hCta = _esMovilLobby ? 66 : 56;
+
+		var fondo = new ColorRect { Color = new Color(0.025f, 0.04f, 0.07f, 1.0f) };
 		fondo.SetAnchorsPreset(LayoutPreset.FullRect);
 		AddChild(fondo);
 
 		var margin = new MarginContainer();
 		margin.SetAnchorsPreset(LayoutPreset.FullRect);
-		margin.AddThemeConstantOverride("margin_left", 18);
-		margin.AddThemeConstantOverride("margin_right", 18);
-		margin.AddThemeConstantOverride("margin_top", 14);
-		margin.AddThemeConstantOverride("margin_bottom", 14);
+		margin.AddThemeConstantOverride("margin_left", 16);
+		margin.AddThemeConstantOverride("margin_right", 16);
+		margin.AddThemeConstantOverride("margin_top", 12);
+		margin.AddThemeConstantOverride("margin_bottom", 12);
 		AddChild(margin);
 
 		var rootVbox = new VBoxContainer();
-		rootVbox.AddThemeConstantOverride("separation", 10);
+		rootVbox.AddThemeConstantOverride("separation", 12);
 		margin.AddChild(rootVbox);
 
-		// Cabecera
+		// Cabecera limpia, grande y legible en teléfono y PC
 		var hdr = new HBoxContainer();
+		hdr.AddThemeConstantOverride("separation", 14);
 		rootVbox.AddChild(hdr);
 		var lblTitulo = new Label
 		{
 			Text = $"MARACAY DESTRUCTIBLE v{BootUpdater.LocalBinVersionName}  ·  ELIGE TU AVATAR",
-			SizeFlagsHorizontal = SizeFlags.ExpandFill
-		};
-		lblTitulo.AddThemeFontSizeOverride("font_size", 22);
-		lblTitulo.AddThemeColorOverride("font_color", new Color(0.32f, 0.86f, 1.0f));
-		hdr.AddChild(lblTitulo);
-
-		var lblTip = new Label { Text = "19 Armas (M16A2 · Deagle · SMG · .50 · Minigun · Llamas · Sierra · DShK · Gancho · RPG · ATGM · C4 · M67/RKG-3 · Sat · M18 · Revólver · Cuchillo · Palanca) · Radio Trance" };
-		lblTip.AddThemeFontSizeOverride("font_size", 12);
-		lblTip.AddThemeColorOverride("font_color", new Color(0.70f, 0.82f, 0.94f));
-		hdr.AddChild(lblTip);
-
-		// Cuerpo de 3 columnas
-		var cols = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-		cols.AddThemeConstantOverride("separation", 14);
-		rootVbox.AddChild(cols);
-
-		// ---- COLUMNA 1: PERFIL + 7 AVATARES ----
-		var panelIzq = CrearPanel(new Vector2(240, 0));
-		panelIzq.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		panelIzq.SizeFlagsStretchRatio = 1.15f;
-		cols.AddChild(panelIzq);
-
-		var vIzq = new VBoxContainer();
-		vIzq.AddThemeConstantOverride("separation", 10);
-		panelIzq.AddChild(vIzq);
-
-		var filaNick = new HBoxContainer();
-		filaNick.AddThemeConstantOverride("separation", 8);
-		vIzq.AddChild(filaNick);
-		var lblN = new Label { Text = "Nombre:" };
-		lblN.AddThemeFontSizeOverride("font_size", 16);
-		filaNick.AddChild(lblN);
-		_txtNick = new LineEdit
-		{
-			Text = AvatarCatalog.ObtenerNombreSolicitado(),
-			PlaceholderText = "Tu nombre (vacío = player_01...)",
-			MaxLength = 20,
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
-			CustomMinimumSize = new Vector2(0, 38)
+			VerticalAlignment = VerticalAlignment.Center,
+			ClipText = true
 		};
-		_txtNick.TextChanged += txt =>
-		{
-			AvatarCatalog.PerfilActual.Nickname = (txt ?? "").Trim();
-			AvatarCatalog.GuardarPerfil();
-		};
-		filaNick.AddChild(_txtNick);
+		lblTitulo.AddThemeFontSizeOverride("font_size", fsTitulo);
+		lblTitulo.AddThemeColorOverride("font_color", new Color(0.32f, 0.88f, 1.0f));
+		hdr.AddChild(lblTitulo);
 
 		_btnVistaToggle = CrearBotonAccion(
 			AvatarCatalog.PerfilActual.VistaTerceraPersona ? "VISTA: 3ª PERSONA ⇄" : "VISTA: 1ª PERSONA ⇄",
 			new Color(0.10f, 0.44f, 0.78f),
-			38);
-		_btnVistaToggle.CustomMinimumSize = new Vector2(185, 38);
+			hBtn);
+		_btnVistaToggle.CustomMinimumSize = new Vector2(_esMovilLobby ? 270 : 230, hBtn);
+		_btnVistaToggle.AddThemeFontSizeOverride("font_size", fsBtn);
 		var sbVista = new StyleBoxFlat
 		{
 			BgColor = new Color(0.08f, 0.36f, 0.66f, 0.96f),
@@ -201,10 +188,10 @@ public partial class LobbyAvatar : Control
 			BorderWidthRight = 2,
 			BorderWidthTop = 2,
 			BorderWidthBottom = 2,
-			CornerRadiusTopLeft = 8,
-			CornerRadiusTopRight = 8,
-			CornerRadiusBottomLeft = 8,
-			CornerRadiusBottomRight = 8
+			CornerRadiusTopLeft = 9,
+			CornerRadiusTopRight = 9,
+			CornerRadiusBottomLeft = 9,
+			CornerRadiusBottomRight = 9
 		};
 		_btnVistaToggle.AddThemeStyleboxOverride("normal", sbVista);
 		_btnVistaToggle.AddThemeStyleboxOverride("hover", sbVista);
@@ -215,14 +202,52 @@ public partial class LobbyAvatar : Control
 			AvatarCatalog.GuardarPerfil();
 			_btnVistaToggle.Text = AvatarCatalog.PerfilActual.VistaTerceraPersona ? "VISTA: 3ª PERSONA ⇄" : "VISTA: 1ª PERSONA ⇄";
 		};
-		filaNick.AddChild(_btnVistaToggle);
+		hdr.AddChild(_btnVistaToggle);
+
+		// Cuerpo de 3 columnas amplias y equilibradas
+		var cols = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+		cols.AddThemeConstantOverride("separation", 14);
+		rootVbox.AddChild(cols);
+
+		// ---- COLUMNA 1: PERFIL + 7 AVATARES EN TARJETAS GRANDES (2 COLUMNAS) ----
+		var panelIzq = CrearPanel(new Vector2(260, 0));
+		panelIzq.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		panelIzq.SizeFlagsStretchRatio = 1.08f;
+		cols.AddChild(panelIzq);
+
+		var vIzq = new VBoxContainer();
+		vIzq.AddThemeConstantOverride("separation", 10);
+		panelIzq.AddChild(vIzq);
+
+		var filaNick = new HBoxContainer();
+		filaNick.AddThemeConstantOverride("separation", 10);
+		vIzq.AddChild(filaNick);
+		var lblN = new Label { Text = "Nombre:", VerticalAlignment = VerticalAlignment.Center };
+		lblN.AddThemeFontSizeOverride("font_size", fsSec);
+		lblN.AddThemeColorOverride("font_color", new Color(0.84f, 0.93f, 1.0f));
+		filaNick.AddChild(lblN);
+		_txtNick = new LineEdit
+		{
+			Text = AvatarCatalog.ObtenerNombreSolicitado(),
+			PlaceholderText = "Tu nombre...",
+			MaxLength = 20,
+			SizeFlagsHorizontal = SizeFlags.ExpandFill,
+			CustomMinimumSize = new Vector2(0, hBtn)
+		};
+		_txtNick.AddThemeFontSizeOverride("font_size", fsBody);
+		_txtNick.TextChanged += txt =>
+		{
+			AvatarCatalog.PerfilActual.Nickname = (txt ?? "").Trim();
+			AvatarCatalog.GuardarPerfil();
+		};
+		filaNick.AddChild(_txtNick);
 
 		var scrollAv = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
 		vIzq.AddChild(scrollAv);
 
-		var gridAv = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		gridAv.AddThemeConstantOverride("h_separation", 8);
-		gridAv.AddThemeConstantOverride("v_separation", 8);
+		var gridAv = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		gridAv.AddThemeConstantOverride("h_separation", 10);
+		gridAv.AddThemeConstantOverride("v_separation", 10);
 		scrollAv.AddChild(gridAv);
 
 		_botonesAvatar.Clear();
@@ -230,20 +255,27 @@ public partial class LobbyAvatar : Control
 		{
 			var btn = new Button
 			{
-				CustomMinimumSize = new Vector2(106, 134),
+				CustomMinimumSize = new Vector2(130, _esMovilLobby ? 168 : 146),
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
 				ClipText = true
 			};
+			var mCard = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+			mCard.SetAnchorsPreset(LayoutPreset.FullRect);
+			mCard.AddThemeConstantOverride("margin_left", 6);
+			mCard.AddThemeConstantOverride("margin_right", 6);
+			mCard.AddThemeConstantOverride("margin_top", 6);
+			mCard.AddThemeConstantOverride("margin_bottom", 8);
+			btn.AddChild(mCard);
+
 			var vb = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-			vb.SetAnchorsPreset(LayoutPreset.FullRect);
 			vb.AddThemeConstantOverride("separation", 4);
-			btn.AddChild(vb);
+			mCard.AddChild(vb);
 
 			var texRect = new TextureRect
 			{
 				ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
 				StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-				CustomMinimumSize = new Vector2(88, 88),
+				CustomMinimumSize = new Vector2(96, 96),
 				SizeFlagsVertical = SizeFlags.ExpandFill,
 				MouseFilter = MouseFilterEnum.Ignore
 			};
@@ -257,9 +289,11 @@ public partial class LobbyAvatar : Control
 			{
 				Text = av.Nombre,
 				HorizontalAlignment = HorizontalAlignment.Center,
-				MouseFilter = MouseFilterEnum.Ignore
+				MouseFilter = MouseFilterEnum.Ignore,
+				ClipText = true
 			};
-			lblAv.AddThemeFontSizeOverride("font_size", 12);
+			lblAv.AddThemeFontSizeOverride("font_size", fsBody);
+			lblAv.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.0f));
 			vb.AddChild(lblAv);
 
 			int capturedId = av.Id;
@@ -268,10 +302,10 @@ public partial class LobbyAvatar : Control
 			_botonesAvatar.Add(btn);
 		}
 
-		// ---- COLUMNA 2: VISOR 3D GIRATORIO ----
-		var panelCentro = CrearPanel(new Vector2(210, 0));
+		// ---- COLUMNA 2: VISOR 3D GIRATORIO AMPLIO ----
+		var panelCentro = CrearPanel(new Vector2(220, 0));
 		panelCentro.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		panelCentro.SizeFlagsStretchRatio = 1.0f;
+		panelCentro.SizeFlagsStretchRatio = 0.92f;
 		cols.AddChild(panelCentro);
 
 		var vCentro = new VBoxContainer();
@@ -279,13 +313,13 @@ public partial class LobbyAvatar : Control
 		panelCentro.AddChild(vCentro);
 
 		_lblAvatarNombre = new Label { HorizontalAlignment = HorizontalAlignment.Center };
-		_lblAvatarNombre.AddThemeFontSizeOverride("font_size", 20);
-		_lblAvatarNombre.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.0f));
+		_lblAvatarNombre.AddThemeFontSizeOverride("font_size", _esMovilLobby ? 28 : 24);
+		_lblAvatarNombre.AddThemeColorOverride("font_color", new Color(0.96f, 0.99f, 1.0f));
 		vCentro.AddChild(_lblAvatarNombre);
 
 		_lblAvatarRol = new Label { HorizontalAlignment = HorizontalAlignment.Center };
-		_lblAvatarRol.AddThemeFontSizeOverride("font_size", 13);
-		_lblAvatarRol.AddThemeColorOverride("font_color", new Color(0.55f, 0.85f, 1.0f));
+		_lblAvatarRol.AddThemeFontSizeOverride("font_size", fsBody);
+		_lblAvatarRol.AddThemeColorOverride("font_color", new Color(0.55f, 0.88f, 1.0f));
 		vCentro.AddChild(_lblAvatarRol);
 
 		var svContainer = new SubViewportContainer
@@ -316,173 +350,247 @@ public partial class LobbyAvatar : Control
 
 		var lblRot = new Label
 		{
-			Text = "Desliza sobre el personaje para girarlo 360°",
+			Text = "↻ Desliza sobre el personaje para girar 360°",
 			HorizontalAlignment = HorizontalAlignment.Center
 		};
-		lblRot.AddThemeFontSizeOverride("font_size", 12);
-		lblRot.AddThemeColorOverride("font_color", new Color(0.62f, 0.72f, 0.84f));
+		lblRot.AddThemeFontSizeOverride("font_size", fsSub);
+		lblRot.AddThemeColorOverride("font_color", new Color(0.68f, 0.80f, 0.92f));
 		vCentro.AddChild(lblRot);
 
-		// ---- PANEL MICRÓFONO EN VIVO (PC + TELÉFONO, PUSH-TO-TALK) ----
-		var panelMic = new PanelContainer();
-		panelMic.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+		// ---- COLUMNA 3: PANEL ORGANIZADO POR 3 PESTAÑAS GRANDES Y LEGIBLES (JUGAR / RED-VPS / RADIO-VOZ) ----
+		var panelDer = CrearPanel(new Vector2(300, 0));
+		panelDer.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		panelDer.SizeFlagsStretchRatio = 1.42f;
+		cols.AddChild(panelDer);
+
+		var vDer = new VBoxContainer();
+		vDer.AddThemeConstantOverride("separation", 12);
+		panelDer.AddChild(vDer);
+
+		// Barra superior de 3 pestañas amplias
+		var hTabs = new HBoxContainer();
+		hTabs.AddThemeConstantOverride("separation", 8);
+		vDer.AddChild(hTabs);
+
+		_btnTabJugar = CrearBotonAccion("🎮 JUGAR", new Color(0.12f, 0.56f, 0.88f), hBtn);
+		_btnTabJugar.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnTabJugar.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnTabJugar.Pressed += () => CambiarPestanaDerecha(0);
+		hTabs.AddChild(_btnTabJugar);
+
+		_btnTabRed = CrearBotonAccion("🌐 LAN / VPS", new Color(0.16f, 0.24f, 0.36f), hBtn);
+		_btnTabRed.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnTabRed.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnTabRed.Pressed += () => CambiarPestanaDerecha(1);
+		hTabs.AddChild(_btnTabRed);
+
+		_btnTabAudio = CrearBotonAccion("♪ RADIO / VOZ", new Color(0.16f, 0.24f, 0.36f), hBtn);
+		_btnTabAudio.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnTabAudio.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnTabAudio.Pressed += () => CambiarPestanaDerecha(2);
+		hTabs.AddChild(_btnTabAudio);
+
+		var scrollDer = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		vDer.AddChild(scrollDer);
+
+		var stackDer = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		stackDer.AddThemeConstantOverride("separation", 12);
+		scrollDer.AddChild(stackDer);
+
+		// ================= PESTAÑA 0: JUGAR (MODOS + MISIONES + INICIAR) =================
+		_tabJugarBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		_tabJugarBox.AddThemeConstantOverride("separation", 12);
+		stackDer.AddChild(_tabJugarBox);
+
+		var panelModo = new PanelContainer();
+		panelModo.AddThemeStyleboxOverride("panel", new StyleBoxFlat
 		{
-			BgColor = new Color(0.035f, 0.08f, 0.095f, 0.96f),
-			BorderColor = new Color(0.22f, 0.92f, 0.56f, 0.65f),
-			BorderWidthLeft = 1,
-			BorderWidthRight = 1,
-			BorderWidthTop = 1,
-			BorderWidthBottom = 1,
+			BgColor = new Color(0.035f, 0.065f, 0.115f, 0.96f),
+			BorderColor = new Color(0.28f, 0.80f, 1.0f, 0.60f),
+			BorderWidthLeft = 2,
+			BorderWidthRight = 2,
+			BorderWidthTop = 2,
+			BorderWidthBottom = 2,
+			CornerRadiusTopLeft = 10,
+			CornerRadiusTopRight = 10,
+			CornerRadiusBottomLeft = 10,
+			CornerRadiusBottomRight = 10,
+			ContentMarginLeft = 12,
+			ContentMarginRight = 12,
+			ContentMarginTop = 10,
+			ContentMarginBottom = 10
+		});
+		_tabJugarBox.AddChild(panelModo);
+
+		var vModo = new VBoxContainer();
+		vModo.AddThemeConstantOverride("separation", 10);
+		panelModo.AddChild(vModo);
+
+		var lblModoTit = new Label { Text = "ELIGE EL MODO DE JUEGO:" };
+		lblModoTit.AddThemeFontSizeOverride("font_size", fsSec);
+		lblModoTit.AddThemeColorOverride("font_color", new Color(0.45f, 0.90f, 1.0f));
+		vModo.AddChild(lblModoTit);
+
+		var hModoBtns = new HBoxContainer();
+		hModoBtns.AddThemeConstantOverride("separation", 8);
+		vModo.AddChild(hModoBtns);
+
+		_btnModoOpen = CrearBotonAccion("🌍 OPEN", new Color(0.10f, 0.54f, 0.82f), hBtn + 4);
+		_btnModoOpen.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnModoOpen.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnModoOpen.Pressed += () => SeleccionarModoJuego(SistemaMisiones.ModoJuego.MundoAbierto);
+		hModoBtns.AddChild(_btnModoOpen);
+
+		_btnModoMisiones = CrearBotonAccion("🎯 MISIONES", new Color(0.22f, 0.30f, 0.44f), hBtn + 4);
+		_btnModoMisiones.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnModoMisiones.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnModoMisiones.Pressed += () => SeleccionarModoJuego(SistemaMisiones.ModoJuego.Misiones);
+		hModoBtns.AddChild(_btnModoMisiones);
+
+		_btnModoAr = CrearBotonAccion("📷 AR / VR", new Color(0.08f, 0.52f, 0.46f), hBtn + 4);
+		_btnModoAr.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnModoAr.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnModoAr.Pressed += () => SeleccionarModoJuego(SistemaMisiones.ModoJuego.VisorArMixta);
+		hModoBtns.AddChild(_btnModoAr);
+
+		_panelMisiones = new PanelContainer { Visible = SistemaMisiones.EnModoMision };
+		_panelMisiones.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+		{
+			BgColor = new Color(0.055f, 0.045f, 0.02f, 0.94f),
+			BorderColor = new Color(1.0f, 0.76f, 0.24f, 0.72f),
+			BorderWidthLeft = 2,
+			BorderWidthRight = 2,
+			BorderWidthTop = 2,
+			BorderWidthBottom = 2,
 			CornerRadiusTopLeft = 8,
 			CornerRadiusTopRight = 8,
 			CornerRadiusBottomLeft = 8,
 			CornerRadiusBottomRight = 8,
-			ContentMarginLeft = 8,
-			ContentMarginRight = 8,
-			ContentMarginTop = 6,
-			ContentMarginBottom = 6
+			ContentMarginLeft = 10,
+			ContentMarginRight = 10,
+			ContentMarginTop = 8,
+			ContentMarginBottom = 8
 		});
-		vCentro.AddChild(panelMic);
+		vModo.AddChild(_panelMisiones);
 
-		var vMic = new VBoxContainer();
-		vMic.AddThemeConstantOverride("separation", 5);
-		panelMic.AddChild(vMic);
+		var vMis = new VBoxContainer();
+		vMis.AddThemeConstantOverride("separation", 8);
+		_panelMisiones.AddChild(vMis);
 
-		var lblMicTit = new Label { Text = "🎙 VOZ EN VIVO (PC: mantén SHIFT · Móvil: botón MIC)" };
-		lblMicTit.AddThemeFontSizeOverride("font_size", 11);
-		lblMicTit.AddThemeColorOverride("font_color", new Color(0.42f, 0.98f, 0.68f));
-		vMic.AddChild(lblMicTit);
+		_listaMisiones = new VBoxContainer();
+		_listaMisiones.AddThemeConstantOverride("separation", 6);
+		vMis.AddChild(_listaMisiones);
 
-		var hMicBtns = new HBoxContainer();
-		hMicBtns.AddThemeConstantOverride("separation", 5);
-		vMic.AddChild(hMicBtns);
-
-		_btnMicToggle = CrearBotonAccion("MIC: ON", new Color(0.10f, 0.58f, 0.34f), 28);
-		_btnMicToggle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		_btnMicToggle.AddThemeFontSizeOverride("font_size", 11);
-		_btnMicToggle.Pressed += () =>
+		_botonesMision.Clear();
+		foreach (var m in SistemaMisiones.Catalogo)
 		{
-			var vm = VozLiveManager.Instancia;
-			if (vm != null) vm.EstablecerMicHabilitado(!vm.MicHabilitado, true);
-		};
-		hMicBtns.AddChild(_btnMicToggle);
-
-		_btnMicCanal = CrearBotonAccion("PROX 3D", new Color(0.14f, 0.42f, 0.72f), 28);
-		_btnMicCanal.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		_btnMicCanal.AddThemeFontSizeOverride("font_size", 11);
-		_btnMicCanal.Pressed += () => VozLiveManager.Instancia?.AlternarCanalVoz();
-		hMicBtns.AddChild(_btnMicCanal);
-
-		_btnMicTest = CrearBotonAccion("PROBAR", new Color(0.46f, 0.30f, 0.76f), 28);
-		_btnMicTest.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		_btnMicTest.AddThemeFontSizeOverride("font_size", 11);
-		_btnMicTest.Pressed += () =>
-		{
-			var vm = VozLiveManager.Instancia;
-			if (vm != null) vm.EstablecerPruebaLobby(!vm.ProbandoLobby);
-		};
-		hMicBtns.AddChild(_btnMicTest);
-
-		if (!OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase))
-		{
-			_btnMicDisp = CrearBotonAccion("DISP: Default", new Color(0.16f, 0.24f, 0.36f), 26);
-			_btnMicDisp.AddThemeFontSizeOverride("font_size", 11);
-			_btnMicDisp.ClipText = true;
-			_btnMicDisp.Pressed += CiclarDispositivoMicPc;
-			vMic.AddChild(_btnMicDisp);
+			var btnM = new Button
+			{
+				Text = m.Titulo,
+				Disabled = !m.Disponible,
+				CustomMinimumSize = new Vector2(0, hBtn),
+				ClipText = true
+			};
+			btnM.AddThemeFontSizeOverride("font_size", fsBody);
+			string idCap = m.Id;
+			btnM.Pressed += () =>
+			{
+				SistemaMisiones.MisionSeleccionadaId = idCap;
+				ActualizarUiModoJuego();
+			};
+			_listaMisiones.AddChild(btnM);
+			_botonesMision[m.Id] = btnM;
 		}
 
-		_vuMic = new ProgressBar
+		_lblMisionResumen = new Label
 		{
-			MinValue = 0.0,
-			MaxValue = 100.0,
-			Value = 0.0,
-			ShowPercentage = false,
-			CustomMinimumSize = new Vector2(0, 9)
+			AutowrapMode = TextServer.AutowrapMode.Word,
+			CustomMinimumSize = new Vector2(0, 48)
 		};
-		var vuBg = new StyleBoxFlat { BgColor = new Color(0.06f, 0.10f, 0.14f, 0.9f), CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4 };
-		var vuFill = new StyleBoxFlat { BgColor = new Color(0.20f, 0.96f, 0.48f, 0.95f), CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4 };
-		_vuMic.AddThemeStyleboxOverride("background", vuBg);
-		_vuMic.AddThemeStyleboxOverride("fill", vuFill);
-		vMic.AddChild(_vuMic);
+		_lblMisionResumen.AddThemeFontSizeOverride("font_size", fsSub);
+		_lblMisionResumen.AddThemeColorOverride("font_color", new Color(0.98f, 0.88f, 0.58f));
+		vMis.AddChild(_lblMisionResumen);
 
-		_lblMicEstado = new Label { Text = "Micrófono listo", ClipText = true };
-		_lblMicEstado.AddThemeFontSizeOverride("font_size", 11);
-		_lblMicEstado.AddThemeColorOverride("font_color", new Color(0.75f, 0.88f, 0.94f));
-		vMic.AddChild(_lblMicEstado);
-
-		// ---- COLUMNA 3: MODOS DE JUEGO / MULTIJUGADOR ----
-		var panelDer = CrearPanel(new Vector2(240, 0));
-		panelDer.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		panelDer.SizeFlagsStretchRatio = 1.05f;
-		cols.AddChild(panelDer);
-
-		var vDer = new VBoxContainer();
-		vDer.AddThemeConstantOverride("separation", 10);
-		panelDer.AddChild(vDer);
-
-		_btnSolo = CrearBotonAccion("JUGAR SOLO (OFFLINE)", new Color(0.10f, 0.56f, 0.88f), 46);
+		_btnSolo = CrearBotonAccion("JUGAR MUNDO ABIERTO (OPEN)", new Color(0.10f, 0.56f, 0.88f), hCta);
+		_btnSolo.AddThemeFontSizeOverride("font_size", fsCta);
 		_btnSolo.Pressed += () =>
 		{
 			RedMultijugador.Instancia?.IniciarSolo();
 			EntrarAlMundo();
 		};
-		vDer.AddChild(_btnSolo);
+		_tabJugarBox.AddChild(_btnSolo);
+		ActualizarUiModoJuego();
 
-		_btnHostLan = CrearBotonAccion("CREAR SALA (HOST LAN TELÉFONO / PC)", new Color(0.08f, 0.62f, 0.36f), 46);
+		var btnAccesoRed = CrearBotonAccion("🌐 MULTIJUGADOR LAN / SERVIDOR VPS ▶", new Color(0.10f, 0.48f, 0.36f), hBtn + 4);
+		btnAccesoRed.AddThemeFontSizeOverride("font_size", fsBtn);
+		btnAccesoRed.Pressed += () => CambiarPestanaDerecha(1);
+		_tabJugarBox.AddChild(btnAccesoRed);
+
+		// ================= PESTAÑA 1: MULTIJUGADOR LAN + VPS =================
+		_tabRedBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+		_tabRedBox.AddThemeConstantOverride("separation", 12);
+		stackDer.AddChild(_tabRedBox);
+
+		_btnHostLan = CrearBotonAccion("CREAR SALA (HOST LAN WI-FI / HOTSPOT)", new Color(0.08f, 0.62f, 0.36f), hBtn + 8);
+		_btnHostLan.AddThemeFontSizeOverride("font_size", fsBtn);
 		_btnHostLan.Pressed += () =>
 		{
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.MundoAbierto;
 			if (RedMultijugador.Instancia != null && RedMultijugador.Instancia.CrearHostLan(RedMultijugador.PuertoJuegoDefault))
 			{
 				EntrarAlMundo();
 			}
 		};
-		vDer.AddChild(_btnHostLan);
+		_tabRedBox.AddChild(_btnHostLan);
 
 		var lblLanTit = new Label { Text = "SALAS EN TU RED WI-FI / HOTSPOT:" };
-		lblLanTit.AddThemeFontSizeOverride("font_size", 13);
+		lblLanTit.AddThemeFontSizeOverride("font_size", fsSec);
 		lblLanTit.AddThemeColorOverride("font_color", new Color(0.55f, 0.90f, 1.0f));
-		vDer.AddChild(lblLanTit);
+		_tabRedBox.AddChild(lblLanTit);
 
-		var scrollLan = new ScrollContainer { CustomMinimumSize = new Vector2(0, 68), SizeFlagsVertical = SizeFlags.ExpandFill };
-		vDer.AddChild(scrollLan);
+		var scrollLan = new ScrollContainer { CustomMinimumSize = new Vector2(0, _esMovilLobby ? 110 : 86) };
+		_tabRedBox.AddChild(scrollLan);
 		_listaSalasLan = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		_listaSalasLan.AddThemeConstantOverride("separation", 6);
+		_listaSalasLan.AddThemeConstantOverride("separation", 8);
 		scrollLan.AddChild(_listaSalasLan);
 
 		var hManual = new HBoxContainer();
-		hManual.AddThemeConstantOverride("separation", 6);
-		vDer.AddChild(hManual);
+		hManual.AddThemeConstantOverride("separation", 8);
+		_tabRedBox.AddChild(hManual);
 		_txtIpManual = new LineEdit
 		{
 			Text = AvatarCatalog.PerfilActual.UltimaIpLan,
 			PlaceholderText = "IP LAN manual (ej. 192.168.43.1)",
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
-			CustomMinimumSize = new Vector2(0, 36)
+			CustomMinimumSize = new Vector2(0, hBtn)
 		};
+		_txtIpManual.AddThemeFontSizeOverride("font_size", fsBody);
 		hManual.AddChild(_txtIpManual);
-		var btnIp = CrearBotonAccion("UNIRSE IP", new Color(0.24f, 0.44f, 0.78f), 36);
-		btnIp.CustomMinimumSize = new Vector2(105, 36);
+		var btnIp = CrearBotonAccion("UNIRSE IP", new Color(0.24f, 0.44f, 0.78f), hBtn);
+		btnIp.CustomMinimumSize = new Vector2(_esMovilLobby ? 150 : 130, hBtn);
+		btnIp.AddThemeFontSizeOverride("font_size", fsBtn);
 		btnIp.Pressed += () => ConectarCliente(_txtIpManual.Text, RedMultijugador.PuertoJuegoDefault, esVps: false);
 		hManual.AddChild(btnIp);
 
 		var lblVpsTit = new Label { Text = "SERVIDOR DEDICADO POR INTERNET (VPS):" };
-		lblVpsTit.AddThemeFontSizeOverride("font_size", 13);
+		lblVpsTit.AddThemeFontSizeOverride("font_size", fsSec);
 		lblVpsTit.AddThemeColorOverride("font_color", new Color(1.0f, 0.78f, 0.36f));
-		vDer.AddChild(lblVpsTit);
+		_tabRedBox.AddChild(lblVpsTit);
 
 		var hVps = new HBoxContainer();
-		hVps.AddThemeConstantOverride("separation", 6);
-		vDer.AddChild(hVps);
+		hVps.AddThemeConstantOverride("separation", 8);
+		_tabRedBox.AddChild(hVps);
 		_txtVpsHost = new LineEdit
 		{
 			Text = $"{AvatarCatalog.PerfilActual.HostVps}:{AvatarCatalog.PerfilActual.PuertoVps}",
 			SizeFlagsHorizontal = SizeFlags.ExpandFill,
-			CustomMinimumSize = new Vector2(0, 36)
+			CustomMinimumSize = new Vector2(0, hBtn)
 		};
+		_txtVpsHost.AddThemeFontSizeOverride("font_size", fsBody);
 		hVps.AddChild(_txtVpsHost);
-		_btnConectarVps = CrearBotonAccion("CONECTAR VPS", new Color(0.84f, 0.44f, 0.12f), 36);
-		_btnConectarVps.CustomMinimumSize = new Vector2(138, 36);
+		_btnConectarVps = CrearBotonAccion("CONECTAR VPS", new Color(0.84f, 0.44f, 0.12f), hBtn);
+		_btnConectarVps.CustomMinimumSize = new Vector2(_esMovilLobby ? 190 : 165, hBtn);
+		_btnConectarVps.AddThemeFontSizeOverride("font_size", fsBtn);
 		_btnConectarVps.Pressed += () =>
 		{
 			ParsearHostPuerto(_txtVpsHost.Text, out string host, out int port);
@@ -497,24 +605,24 @@ public partial class LobbyAvatar : Control
 		panelVpsInfo.AddThemeStyleboxOverride("panel", new StyleBoxFlat
 		{
 			BgColor = new Color(0.045f, 0.06f, 0.095f, 0.94f),
-			BorderColor = new Color(1.0f, 0.72f, 0.24f, 0.55f),
-			BorderWidthLeft = 1,
-			BorderWidthRight = 1,
-			BorderWidthTop = 1,
-			BorderWidthBottom = 1,
-			CornerRadiusTopLeft = 7,
-			CornerRadiusTopRight = 7,
-			CornerRadiusBottomLeft = 7,
-			CornerRadiusBottomRight = 7,
-			ContentMarginLeft = 8,
-			ContentMarginRight = 8,
-			ContentMarginTop = 5,
-			ContentMarginBottom = 5
+			BorderColor = new Color(1.0f, 0.72f, 0.24f, 0.60f),
+			BorderWidthLeft = 2,
+			BorderWidthRight = 2,
+			BorderWidthTop = 2,
+			BorderWidthBottom = 2,
+			CornerRadiusTopLeft = 8,
+			CornerRadiusTopRight = 8,
+			CornerRadiusBottomLeft = 8,
+			CornerRadiusBottomRight = 8,
+			ContentMarginLeft = 10,
+			ContentMarginRight = 10,
+			ContentMarginTop = 8,
+			ContentMarginBottom = 8
 		});
-		vDer.AddChild(panelVpsInfo);
+		_tabRedBox.AddChild(panelVpsInfo);
 
 		var vVpsInfo = new VBoxContainer();
-		vVpsInfo.AddThemeConstantOverride("separation", 2);
+		vVpsInfo.AddThemeConstantOverride("separation", 4);
 		panelVpsInfo.AddChild(vVpsInfo);
 
 		_lblVpsSalaEstado = new Label
@@ -522,46 +630,50 @@ public partial class LobbyAvatar : Control
 			Text = "⏳ Consultando estado de la sala VPS...",
 			AutowrapMode = TextServer.AutowrapMode.Word
 		};
-		_lblVpsSalaEstado.AddThemeFontSizeOverride("font_size", 12);
+		_lblVpsSalaEstado.AddThemeFontSizeOverride("font_size", fsBody);
 		_lblVpsSalaEstado.AddThemeColorOverride("font_color", new Color(0.96f, 0.86f, 0.45f));
 		vVpsInfo.AddChild(_lblVpsSalaEstado);
 
 		_lblVpsCapacidad = new Label
 		{
-			Text = "Capacidad óptima VPS: 8–12 jugadores · 1 moto propia sin respawn (roba y acumula) · T-72 oculto",
+			Text = "Capacidad óptima VPS: 8–12 jugadores · 1 moto propia sin respawn · T-72 oculto",
 			AutowrapMode = TextServer.AutowrapMode.Word
 		};
-		_lblVpsCapacidad.AddThemeFontSizeOverride("font_size", 11);
+		_lblVpsCapacidad.AddThemeFontSizeOverride("font_size", fsSub);
 		_lblVpsCapacidad.AddThemeColorOverride("font_color", new Color(0.86f, 0.88f, 0.92f));
 		vVpsInfo.AddChild(_lblVpsCapacidad);
 
-		// ---- RADIO TRANCE EN VIVO (6 CANALES, ESTILO NEON) ----
+		// ================= PESTAÑA 2: RADIO TRANCE + MICRÓFONO EN VIVO =================
+		_tabAudioBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false };
+		_tabAudioBox.AddThemeConstantOverride("separation", 12);
+		stackDer.AddChild(_tabAudioBox);
+
 		var panelRadio = new PanelContainer();
 		panelRadio.AddThemeStyleboxOverride("panel", new StyleBoxFlat
 		{
 			BgColor = new Color(0.03f, 0.055f, 0.115f, 0.96f),
-			BorderColor = new Color(0.18f, 0.78f, 0.98f, 0.65f),
-			BorderWidthLeft = 1,
-			BorderWidthRight = 1,
-			BorderWidthTop = 1,
-			BorderWidthBottom = 1,
-			CornerRadiusTopLeft = 8,
-			CornerRadiusTopRight = 8,
-			CornerRadiusBottomLeft = 8,
-			CornerRadiusBottomRight = 8,
-			ContentMarginLeft = 8,
-			ContentMarginRight = 8,
-			ContentMarginTop = 7,
-			ContentMarginBottom = 7
+			BorderColor = new Color(0.18f, 0.78f, 0.98f, 0.70f),
+			BorderWidthLeft = 2,
+			BorderWidthRight = 2,
+			BorderWidthTop = 2,
+			BorderWidthBottom = 2,
+			CornerRadiusTopLeft = 10,
+			CornerRadiusTopRight = 10,
+			CornerRadiusBottomLeft = 10,
+			CornerRadiusBottomRight = 10,
+			ContentMarginLeft = 12,
+			ContentMarginRight = 12,
+			ContentMarginTop = 10,
+			ContentMarginBottom = 10
 		});
-		vDer.AddChild(panelRadio);
+		_tabAudioBox.AddChild(panelRadio);
 
 		var vRadio = new VBoxContainer();
-		vRadio.AddThemeConstantOverride("separation", 5);
+		vRadio.AddThemeConstantOverride("separation", 8);
 		panelRadio.AddChild(vRadio);
 
 		var lblRadTit = new Label { Text = "♪ RADIO TRANCE EN VIVO · 6 CANALES" };
-		lblRadTit.AddThemeFontSizeOverride("font_size", 12);
+		lblRadTit.AddThemeFontSizeOverride("font_size", fsSec);
 		lblRadTit.AddThemeColorOverride("font_color", new Color(0.32f, 0.92f, 1.0f));
 		vRadio.AddChild(lblRadTit);
 
@@ -570,13 +682,13 @@ public partial class LobbyAvatar : Control
 			Text = "RADIO APAGADA · Elige tu estilo Trance",
 			ClipText = true
 		};
-		_lblRadioEstado.AddThemeFontSizeOverride("font_size", 11);
-		_lblRadioEstado.AddThemeColorOverride("font_color", new Color(0.74f, 0.86f, 0.96f));
+		_lblRadioEstado.AddThemeFontSizeOverride("font_size", fsBody);
+		_lblRadioEstado.AddThemeColorOverride("font_color", new Color(0.76f, 0.88f, 0.98f));
 		vRadio.AddChild(_lblRadioEstado);
 
-		var gridRadio = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-		gridRadio.AddThemeConstantOverride("h_separation", 5);
-		gridRadio.AddThemeConstantOverride("v_separation", 5);
+		var gridRadio = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		gridRadio.AddThemeConstantOverride("h_separation", 8);
+		gridRadio.AddThemeConstantOverride("v_separation", 8);
 		vRadio.AddChild(gridRadio);
 
 		_botonesRadio.Clear();
@@ -587,62 +699,184 @@ public partial class LobbyAvatar : Control
 			{
 				Text = ch.Nombre,
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
-				CustomMinimumSize = new Vector2(0, 28),
+				CustomMinimumSize = new Vector2(0, hBtn),
 				ClipText = true
 			};
-			btnCh.AddThemeFontSizeOverride("font_size", 11);
+			btnCh.AddThemeFontSizeOverride("font_size", fsBtn);
 			btnCh.Pressed += () => RadioTranceManager.Instancia?.ReproducirCanal(cid, 0);
 			gridRadio.AddChild(btnCh);
 			_botonesRadio[cid] = btnCh;
 		}
 
 		var hRadCtrl = new HBoxContainer();
-		hRadCtrl.AddThemeConstantOverride("separation", 5);
+		hRadCtrl.AddThemeConstantOverride("separation", 8);
 		vRadio.AddChild(hRadCtrl);
 
-		var btnOff = CrearBotonAccion("OFF", new Color(0.62f, 0.16f, 0.24f), 28);
+		var btnOff = CrearBotonAccion("OFF", new Color(0.62f, 0.16f, 0.24f), hBtn);
 		btnOff.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		btnOff.AddThemeFontSizeOverride("font_size", 11);
+		btnOff.AddThemeFontSizeOverride("font_size", fsBtn);
 		btnOff.Pressed += () => RadioTranceManager.Instancia?.DetenerRadio();
 		hRadCtrl.AddChild(btnOff);
 
-		var btnSig = CrearBotonAccion("SIG. ▶", new Color(0.16f, 0.44f, 0.78f), 28);
+		var btnSig = CrearBotonAccion("SIG. ▶", new Color(0.16f, 0.44f, 0.78f), hBtn);
 		btnSig.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		btnSig.AddThemeFontSizeOverride("font_size", 11);
+		btnSig.AddThemeFontSizeOverride("font_size", fsBtn);
 		btnSig.Pressed += () => RadioTranceManager.Instancia?.SiguienteEmisora();
 		hRadCtrl.AddChild(btnSig);
 
-		var btnVolMenos = CrearBotonAccion("VOL -", new Color(0.14f, 0.22f, 0.34f), 28);
-		btnVolMenos.CustomMinimumSize = new Vector2(54, 28);
-		btnVolMenos.AddThemeFontSizeOverride("font_size", 11);
+		var btnVolMenos = CrearBotonAccion("VOL -", new Color(0.14f, 0.22f, 0.34f), hBtn);
+		btnVolMenos.CustomMinimumSize = new Vector2(82, hBtn);
+		btnVolMenos.AddThemeFontSizeOverride("font_size", fsBtn);
 		btnVolMenos.Pressed += () => RadioTranceManager.Instancia?.AjustarVolumen(-0.10f);
 		hRadCtrl.AddChild(btnVolMenos);
 
 		_lblRadioVol = new Label
 		{
 			Text = $"{Mathf.RoundToInt(AvatarCatalog.PerfilActual.RadioVolumen * 100.0f)}%",
-			CustomMinimumSize = new Vector2(40, 28),
+			CustomMinimumSize = new Vector2(58, hBtn),
 			HorizontalAlignment = HorizontalAlignment.Center,
 			VerticalAlignment = VerticalAlignment.Center
 		};
-		_lblRadioVol.AddThemeFontSizeOverride("font_size", 11);
+		_lblRadioVol.AddThemeFontSizeOverride("font_size", fsBody);
 		_lblRadioVol.AddThemeColorOverride("font_color", new Color(0.86f, 0.96f, 1.0f));
 		hRadCtrl.AddChild(_lblRadioVol);
 
-		var btnVolMas = CrearBotonAccion("VOL +", new Color(0.14f, 0.22f, 0.34f), 28);
-		btnVolMas.CustomMinimumSize = new Vector2(54, 28);
-		btnVolMas.AddThemeFontSizeOverride("font_size", 11);
+		var btnVolMas = CrearBotonAccion("VOL +", new Color(0.14f, 0.22f, 0.34f), hBtn);
+		btnVolMas.CustomMinimumSize = new Vector2(82, hBtn);
+		btnVolMas.AddThemeFontSizeOverride("font_size", fsBtn);
 		btnVolMas.Pressed += () => RadioTranceManager.Instancia?.AjustarVolumen(0.10f);
 		hRadCtrl.AddChild(btnVolMas);
 
+		// Panel Micrófono en Vivo grande y cómodo
+		var panelMic = new PanelContainer();
+		panelMic.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+		{
+			BgColor = new Color(0.035f, 0.08f, 0.095f, 0.96f),
+			BorderColor = new Color(0.22f, 0.92f, 0.56f, 0.70f),
+			BorderWidthLeft = 2,
+			BorderWidthRight = 2,
+			BorderWidthTop = 2,
+			BorderWidthBottom = 2,
+			CornerRadiusTopLeft = 10,
+			CornerRadiusTopRight = 10,
+			CornerRadiusBottomLeft = 10,
+			CornerRadiusBottomRight = 10,
+			ContentMarginLeft = 12,
+			ContentMarginRight = 12,
+			ContentMarginTop = 10,
+			ContentMarginBottom = 10
+		});
+		_tabAudioBox.AddChild(panelMic);
+
+		var vMic = new VBoxContainer();
+		vMic.AddThemeConstantOverride("separation", 8);
+		panelMic.AddChild(vMic);
+
+		var lblMicTit = new Label { Text = "🎙 VOZ EN VIVO (PC: SHIFT · Móvil: MIC)" };
+		lblMicTit.AddThemeFontSizeOverride("font_size", fsSec);
+		lblMicTit.AddThemeColorOverride("font_color", new Color(0.42f, 0.98f, 0.68f));
+		vMic.AddChild(lblMicTit);
+
+		var hMicBtns = new HBoxContainer();
+		hMicBtns.AddThemeConstantOverride("separation", 8);
+		vMic.AddChild(hMicBtns);
+
+		_btnMicToggle = CrearBotonAccion("MIC: ON", new Color(0.10f, 0.58f, 0.34f), hBtn);
+		_btnMicToggle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnMicToggle.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnMicToggle.Pressed += () =>
+		{
+			var vm = VozLiveManager.Instancia;
+			if (vm != null) vm.EstablecerMicHabilitado(!vm.MicHabilitado, true);
+		};
+		hMicBtns.AddChild(_btnMicToggle);
+
+		_btnMicCanal = CrearBotonAccion("PROX 3D", new Color(0.14f, 0.42f, 0.72f), hBtn);
+		_btnMicCanal.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnMicCanal.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnMicCanal.Pressed += () => VozLiveManager.Instancia?.AlternarCanalVoz();
+		hMicBtns.AddChild(_btnMicCanal);
+
+		_btnMicTest = CrearBotonAccion("PROBAR", new Color(0.46f, 0.30f, 0.76f), hBtn);
+		_btnMicTest.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+		_btnMicTest.AddThemeFontSizeOverride("font_size", fsBtn);
+		_btnMicTest.Pressed += () =>
+		{
+			var vm = VozLiveManager.Instancia;
+			if (vm != null) vm.EstablecerPruebaLobby(!vm.ProbandoLobby);
+		};
+		hMicBtns.AddChild(_btnMicTest);
+
+		if (!OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase))
+		{
+			_btnMicDisp = CrearBotonAccion("DISP: Default", new Color(0.16f, 0.24f, 0.36f), hBtn - 4);
+			_btnMicDisp.AddThemeFontSizeOverride("font_size", fsBody);
+			_btnMicDisp.ClipText = true;
+			_btnMicDisp.Pressed += CiclarDispositivoMicPc;
+			vMic.AddChild(_btnMicDisp);
+		}
+
+		_vuMic = new ProgressBar
+		{
+			MinValue = 0.0,
+			MaxValue = 100.0,
+			Value = 0.0,
+			ShowPercentage = false,
+			CustomMinimumSize = new Vector2(0, 14)
+		};
+		var vuBg = new StyleBoxFlat { BgColor = new Color(0.06f, 0.10f, 0.14f, 0.9f), CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6 };
+		var vuFill = new StyleBoxFlat { BgColor = new Color(0.20f, 0.96f, 0.48f, 0.95f), CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6 };
+		_vuMic.AddThemeStyleboxOverride("background", vuBg);
+		_vuMic.AddThemeStyleboxOverride("fill", vuFill);
+		vMic.AddChild(_vuMic);
+
+		_lblMicEstado = new Label { Text = "Micrófono listo", ClipText = true };
+		_lblMicEstado.AddThemeFontSizeOverride("font_size", fsSub);
+		_lblMicEstado.AddThemeColorOverride("font_color", new Color(0.75f, 0.88f, 0.94f));
+		vMic.AddChild(_lblMicEstado);
+
+		// Pie de estado fijo debajo de las pestañas
 		_lblEstadoRed = new Label
 		{
-			Text = "Listo. Elige tu avatar y el modo de partida.",
+			Text = "Listo. Elige tu avatar y toca JUGAR.",
 			AutowrapMode = TextServer.AutowrapMode.Word
 		};
-		_lblEstadoRed.AddThemeFontSizeOverride("font_size", 13);
-		_lblEstadoRed.AddThemeColorOverride("font_color", new Color(0.86f, 0.92f, 0.98f));
+		_lblEstadoRed.AddThemeFontSizeOverride("font_size", fsBody);
+		_lblEstadoRed.AddThemeColorOverride("font_color", new Color(0.88f, 0.94f, 1.0f));
 		vDer.AddChild(_lblEstadoRed);
+
+		CambiarPestanaDerecha(0);
+	}
+
+	private void CambiarPestanaDerecha(int idx)
+	{
+		if (_tabJugarBox != null) _tabJugarBox.Visible = (idx == 0);
+		if (_tabRedBox != null) _tabRedBox.Visible = (idx == 1);
+		if (_tabAudioBox != null) _tabAudioBox.Visible = (idx == 2);
+
+		void EstilarTab(Button b, bool act, Color bgOn, Color bdOn)
+		{
+			if (b == null) return;
+			var sb = new StyleBoxFlat
+			{
+				BgColor = act ? bgOn : new Color(0.11f, 0.16f, 0.25f, 0.94f),
+				BorderColor = act ? bdOn : new Color(0.24f, 0.34f, 0.48f, 0.55f),
+				BorderWidthLeft = act ? 2 : 1,
+				BorderWidthRight = act ? 2 : 1,
+				BorderWidthTop = act ? 2 : 1,
+				BorderWidthBottom = act ? 3 : 1,
+				CornerRadiusTopLeft = 9,
+				CornerRadiusTopRight = 9,
+				CornerRadiusBottomLeft = 9,
+				CornerRadiusBottomRight = 9
+			};
+			b.AddThemeStyleboxOverride("normal", sb);
+			b.AddThemeStyleboxOverride("hover", sb);
+			b.AddThemeStyleboxOverride("pressed", sb);
+		}
+		EstilarTab(_btnTabJugar, idx == 0, new Color(0.10f, 0.50f, 0.84f, 0.98f), new Color(0.42f, 0.92f, 1.0f, 0.98f));
+		EstilarTab(_btnTabRed, idx == 1, new Color(0.10f, 0.54f, 0.36f, 0.98f), new Color(0.34f, 1.0f, 0.66f, 0.98f));
+		EstilarTab(_btnTabAudio, idx == 2, new Color(0.46f, 0.24f, 0.72f, 0.98f), new Color(0.84f, 0.56f, 1.0f, 0.98f));
 	}
 
 	private void ConstruirEscenaPreview(SubViewport sv)
@@ -810,8 +1044,8 @@ public partial class LobbyAvatar : Control
 				Text = "Buscando salas en Wi-Fi / Hotspot...",
 				AutowrapMode = TextServer.AutowrapMode.Word
 			};
-			vacio.AddThemeFontSizeOverride("font_size", 12);
-			vacio.AddThemeColorOverride("font_color", new Color(0.62f, 0.70f, 0.80f));
+			vacio.AddThemeFontSizeOverride("font_size", _esMovilLobby ? 17 : 15);
+			vacio.AddThemeColorOverride("font_color", new Color(0.68f, 0.78f, 0.88f));
 			_listaSalasLan.AddChild(vacio);
 			return;
 		}
@@ -819,20 +1053,23 @@ public partial class LobbyAvatar : Control
 		foreach (var s in salas)
 		{
 			var fila = new HBoxContainer();
-			fila.AddThemeConstantOverride("separation", 6);
+			fila.AddThemeConstantOverride("separation", 8);
 			var lbl = new Label
 			{
 				Text = $"{s.Sala} ({s.Ip}) [{s.Jugadores}/{s.Max}]",
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
+				VerticalAlignment = VerticalAlignment.Center,
 				ClipText = true
 			};
-			lbl.AddThemeFontSizeOverride("font_size", 13);
+			lbl.AddThemeFontSizeOverride("font_size", _esMovilLobby ? 18 : 15);
 			fila.AddChild(lbl);
 
 			string ipCap = s.Ip;
 			int portCap = s.Puerto > 0 ? s.Puerto : RedMultijugador.PuertoJuegoDefault;
-			var btn = CrearBotonAccion("UNIRSE", new Color(0.16f, 0.62f, 0.86f), 32);
-			btn.CustomMinimumSize = new Vector2(88, 32);
+			int hJoin = _esMovilLobby ? 44 : 38;
+			var btn = CrearBotonAccion("UNIRSE", new Color(0.16f, 0.62f, 0.86f), hJoin);
+			btn.CustomMinimumSize = new Vector2(_esMovilLobby ? 124 : 104, hJoin);
+			btn.AddThemeFontSizeOverride("font_size", _esMovilLobby ? 17 : 15);
 			btn.Pressed += () => ConectarCliente(ipCap, portCap, esVps: false);
 			fila.AddChild(btn);
 
@@ -840,9 +1077,146 @@ public partial class LobbyAvatar : Control
 		}
 	}
 
+	private void SeleccionarModoJuego(SistemaMisiones.ModoJuego modo)
+	{
+		SistemaMisiones.ModoSeleccionado = modo;
+		ActualizarUiModoJuego();
+	}
+
+	private void ActualizarUiModoJuego()
+	{
+		bool enMis = SistemaMisiones.EnModoMision;
+		bool enAr = SistemaMisiones.EnModoArMixta;
+		bool enOpen = !enMis && !enAr;
+		if (_panelMisiones != null) _panelMisiones.Visible = enMis;
+
+		StyleBoxFlat MkTab(bool activo, Color bgOn, Color bdOn) => new()
+		{
+			BgColor = activo ? bgOn : new Color(0.16f, 0.22f, 0.32f, 0.92f),
+			BorderColor = activo ? bdOn : new Color(0.28f, 0.38f, 0.52f, 0.45f),
+			BorderWidthLeft = activo ? 2 : 1,
+			BorderWidthRight = activo ? 2 : 1,
+			BorderWidthTop = activo ? 2 : 1,
+			BorderWidthBottom = activo ? 2 : 1,
+			CornerRadiusTopLeft = 7,
+			CornerRadiusTopRight = 7,
+			CornerRadiusBottomLeft = 7,
+			CornerRadiusBottomRight = 7
+		};
+		var sbOpen = MkTab(enOpen, new Color(0.10f, 0.54f, 0.86f, 0.98f), new Color(0.42f, 0.92f, 1.0f, 0.95f));
+		var sbMis = MkTab(enMis, new Color(0.76f, 0.46f, 0.08f, 0.98f), new Color(1.0f, 0.84f, 0.30f, 0.98f));
+		var sbAr = MkTab(enAr, new Color(0.06f, 0.60f, 0.54f, 0.98f), new Color(0.30f, 1.0f, 0.88f, 0.98f));
+		if (_btnModoOpen != null)
+		{
+			_btnModoOpen.AddThemeStyleboxOverride("normal", sbOpen);
+			_btnModoOpen.AddThemeStyleboxOverride("hover", sbOpen);
+			_btnModoOpen.AddThemeStyleboxOverride("pressed", sbOpen);
+		}
+		if (_btnModoMisiones != null)
+		{
+			_btnModoMisiones.AddThemeStyleboxOverride("normal", sbMis);
+			_btnModoMisiones.AddThemeStyleboxOverride("hover", sbMis);
+			_btnModoMisiones.AddThemeStyleboxOverride("pressed", sbMis);
+		}
+		if (_btnModoAr != null)
+		{
+			_btnModoAr.AddThemeStyleboxOverride("normal", sbAr);
+			_btnModoAr.AddThemeStyleboxOverride("hover", sbAr);
+			_btnModoAr.AddThemeStyleboxOverride("pressed", sbAr);
+		}
+
+		var sel = SistemaMisiones.ObtenerMisionSeleccionada();
+		foreach (var kv in _botonesMision)
+		{
+			bool activo = kv.Key == sel.Id;
+			kv.Value.AddThemeStyleboxOverride("normal", new StyleBoxFlat
+			{
+				BgColor = activo ? new Color(0.62f, 0.38f, 0.08f, 0.96f) : new Color(0.13f, 0.16f, 0.22f, 0.88f),
+				BorderColor = activo ? new Color(1.0f, 0.86f, 0.32f, 0.95f) : new Color(0.32f, 0.38f, 0.46f, 0.45f),
+				BorderWidthLeft = activo ? 2 : 1,
+				BorderWidthRight = activo ? 2 : 1,
+				BorderWidthTop = activo ? 2 : 1,
+				BorderWidthBottom = activo ? 2 : 1,
+				CornerRadiusTopLeft = 5,
+				CornerRadiusTopRight = 5,
+				CornerRadiusBottomLeft = 5,
+				CornerRadiusBottomRight = 5
+			});
+		}
+
+		if (_lblMisionResumen != null) _lblMisionResumen.Text = sel.Resumen;
+		if (_btnSolo != null)
+		{
+			if (enAr)
+			{
+				_btnSolo.Text = "📷 INICIAR VISOR AR / VR MIXTA";
+				var sbPlayAr = new StyleBoxFlat
+				{
+					BgColor = new Color(0.06f, 0.62f, 0.54f, 0.98f),
+					CornerRadiusTopLeft = 8,
+					CornerRadiusTopRight = 8,
+					CornerRadiusBottomLeft = 8,
+					CornerRadiusBottomRight = 8
+				};
+				_btnSolo.AddThemeStyleboxOverride("normal", sbPlayAr);
+				_btnSolo.AddThemeStyleboxOverride("hover", new StyleBoxFlat
+				{
+					BgColor = new Color(0.10f, 0.74f, 0.64f, 0.98f),
+					CornerRadiusTopLeft = 8,
+					CornerRadiusTopRight = 8,
+					CornerRadiusBottomLeft = 8,
+					CornerRadiusBottomRight = 8
+				});
+			}
+			else if (enMis)
+			{
+				_btnSolo.Text = $"▶ INICIAR MISIÓN {sel.Numero:D2} (OFFLINE)";
+				var sbPlayMis = new StyleBoxFlat
+				{
+					BgColor = new Color(0.84f, 0.46f, 0.08f, 0.98f),
+					CornerRadiusTopLeft = 8,
+					CornerRadiusTopRight = 8,
+					CornerRadiusBottomLeft = 8,
+					CornerRadiusBottomRight = 8
+				};
+				_btnSolo.AddThemeStyleboxOverride("normal", sbPlayMis);
+				_btnSolo.AddThemeStyleboxOverride("hover", new StyleBoxFlat
+				{
+					BgColor = new Color(0.92f, 0.56f, 0.14f, 0.98f),
+					CornerRadiusTopLeft = 8,
+					CornerRadiusTopRight = 8,
+					CornerRadiusBottomLeft = 8,
+					CornerRadiusBottomRight = 8
+				});
+			}
+			else
+			{
+				_btnSolo.Text = "JUGAR MUNDO ABIERTO (OPEN)";
+				var sbPlayOpen = new StyleBoxFlat
+				{
+					BgColor = new Color(0.10f, 0.56f, 0.88f, 0.98f),
+					CornerRadiusTopLeft = 8,
+					CornerRadiusTopRight = 8,
+					CornerRadiusBottomLeft = 8,
+					CornerRadiusBottomRight = 8
+				};
+				_btnSolo.AddThemeStyleboxOverride("normal", sbPlayOpen);
+				_btnSolo.AddThemeStyleboxOverride("hover", new StyleBoxFlat
+				{
+					BgColor = new Color(0.18f, 0.64f, 0.94f, 0.98f),
+					CornerRadiusTopLeft = 8,
+					CornerRadiusTopRight = 8,
+					CornerRadiusBottomLeft = 8,
+					CornerRadiusBottomRight = 8
+				});
+			}
+		}
+	}
+
 	private void ConectarCliente(string host, int puerto, bool esVps)
 	{
 		if (RedMultijugador.Instancia == null) return;
+		SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.MundoAbierto;
 		if (!esVps && !string.IsNullOrWhiteSpace(host))
 		{
 			AvatarCatalog.PerfilActual.UltimaIpLan = host.Trim();
@@ -1078,7 +1452,7 @@ public partial class LobbyAvatar : Control
 			Text = texto,
 			CustomMinimumSize = new Vector2(0, height)
 		};
-		b.AddThemeFontSizeOverride("font_size", 14);
+		b.AddThemeFontSizeOverride("font_size", 17);
 		var sb = new StyleBoxFlat
 		{
 			BgColor = bg,

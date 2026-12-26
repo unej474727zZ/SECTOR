@@ -649,22 +649,37 @@ public partial class ControlesTactiles : Control
 	{
 		if (_jugador == null) return true;
 		if (_jugador.BinocularesActivos) return false;
+		if (_jugador.EnModoAr)
+		{
+			bool enVehAr = _jugador.EnVehiculo;
+			// En Visor AR mostrar controles esenciales + invocar vehículos (MOTO / T-72) + DETONAR C4 al plantar!
+			if (btn.Id == "FUEGO" || btn.Id == "ZOOM" || btn.Id == "TANQUE" || btn.Id == "MOTO") return true;
+			if (btn.Id == "ARMAS" || btn.Id == "RECARGAR" || btn.Id == "SALTAR") return !enVehAr;
+			if (btn.Id == "FRENO" || btn.Id == "TURBO") return enVehAr;
+			if (btn.Id == "DETONAR") return enVehAr || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados;
+			return false;
+		}
 		bool enVeh = _jugador.EnVehiculo;
+		bool enPickup = _jugador.EnPickupTorreta;
 		if (btn.Id == "ZOOM") return true;
-		if (btn.Id == "ARMAS") return !enVeh;
+		if (btn.Id == "ARMAS") return !enVeh && !_jugador.ArmasBloqueadasPorMision;
 		if (btn.Id == "MOCHILA") return !enVeh && !_jugador.EscondidoEnTanqueAgua;
-		if (btn.Id == "FRENO") return enVeh;
+		if (btn.Id == "FRENO") return enVeh && !enPickup;
+		if (btn.Id == "TURBO") return !enPickup;
+		if (btn.Id == "DRON") return !enPickup;
 		if (btn.Id == "SALTAR") return !enVeh && !_jugador.EnModoDron;
 		if (btn.Id == "DRON_UP" || btn.Id == "DRON_DN") return !enVeh && _jugador.EnModoDron;
-		if (btn.Id == "USAR") return _jugador.NecesitaUsar;
-		if (btn.Id == "DETONAR") return enVeh || (!_jugador.EnModoDron && !_jugador.EnModoKungFu && (_jugador.CargandoObjeto || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados));
+		if (btn.Id == "USAR") return !enPickup && _jugador.NecesitaUsar;
+		if (btn.Id == "DETONAR") return (_jugador.EnTanque || _jugador.EnMoto) || (!enVeh && !_jugador.EnModoDron && !_jugador.EnModoKungFu && !_jugador.ArmasBloqueadasPorMision && (_jugador.CargandoObjeto || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados));
+		if (btn.Id == "FUEGO") return enPickup || enVeh || !_jugador.ArmasBloqueadasPorMision;
 		if (btn.Id == "KF_PATADA" || btn.Id == "KF_BLOQ" || btn.Id == "KF_ROLL" || btn.Id == "KF_TAUNT" || btn.Id == "KF_KATANA")
 			return _jugador.EnModoKungFu;
 		if (btn.Id == "SUBIR_M" || btn.Id == "BAJAR_M")
 			return false;
 		if (btn.Id == "VISTA") return !enVeh && !_jugador.EnModoDron;
-		if (btn.Id == "FIGHT") return !enVeh && !_jugador.EnModoDron && !_jugador.EnAsiento;
-		if (btn.Id == "TANQUE") return !_jugador.EsPartidaVps || _jugador.EnTanque || _jugador.CercaDeTanque;
+		if (btn.Id == "FIGHT") return !enVeh && !_jugador.EnModoDron && !_jugador.EnAsiento && !_jugador.ArmasBloqueadasPorMision;
+		if (btn.Id == "TANQUE") return !SistemaMisiones.EnModoMision && (!_jugador.EsPartidaVps || _jugador.EnTanque || _jugador.CercaDeTanque);
+		if (btn.Id == "MOTO") return !_jugador.EnMiniTanque && !enPickup && (!SistemaMisiones.EnModoMision || _jugador.EnMoto || _jugador.CercaDeMoto);
 		return true;
 	}
 
@@ -843,7 +858,7 @@ public partial class ControlesTactiles : Control
 	{
 		if (!Activo || _jugador == null) return;
 
-		if (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto)
+		if (_jugador.EstaMuerto || _jugador.EnPausaGlobal || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto)
 		{
 			if (_dedoMovimiento != -1 || _dedosCamara.Count > 0 || _toquesPantalla.Count > 0 ||
 				_autoFireActivo || _dedoDisparoPantalla != -1 || _btnSecundarioPresionado ||
@@ -881,6 +896,14 @@ public partial class ControlesTactiles : Control
 
 	private void ManejarTouchDown(InputEventScreenTouch touch, Vector2 vp, long nowMs)
 	{
+		// 00. Botón START permanente, Menú de Pausa y botones del Visor AR -> dejar pasar directo al botón UI sin mover cámara ni disparar
+		if (_jugador.PuntoEnMenuStartPausa(touch.Position) || _jugador.PuntoEnHudAr(touch.Position))
+		{
+			_ultimoTapMs = 0;
+			_dedosUiBloqueados.Add(touch.Index);
+			return;
+		}
+
 		// 0A. En modo Binoculares: botones superiores pasan directo al UI; doble toque en el centro de la palanca desactiva; el resto es cámara + pinch zoom
 		if (_jugador.BinocularesActivos)
 		{
@@ -974,8 +997,8 @@ public partial class ControlesTactiles : Control
 			}
 		}
 
-		// 4. Joystick virtual en zona inferior izquierda (doble toque en el centro activa BINOC sin estorbar al caminar)
-		if (touch.Position.X < vp.X * 0.40f && touch.Position.Y > vp.Y * 0.42f && _dedoMovimiento == -1)
+		// 4. Joystick virtual en zona inferior izquierda (desactivado en Pickup automática: toda la pantalla apunta la M2 .50)
+		if (!_jugador.EnPickupTorreta && touch.Position.X < vp.X * 0.40f && touch.Position.Y > vp.Y * 0.42f && _dedoMovimiento == -1)
 		{
 			_dedoMovimiento = touch.Index;
 			if (!_jugador.EnVehiculo && !_jugador.EnModoDron && !_jugador.EnAsiento &&
@@ -1275,9 +1298,11 @@ public partial class ControlesTactiles : Control
 	private void ManejarAccionBoton(string id, bool presionado)
 	{
 		bool enTanque = _jugador.EnTanque;
+		bool enMiniTanque = _jugador.EnMiniTanque;
+		bool enPickup = _jugador.EnPickupTorreta;
 		bool enMoto = _jugador.EnMoto;
 		bool enVehUrb = _jugador.EnVehiculoUrbano;
-		bool enVeh = enTanque || enMoto || enVehUrb;
+		bool enVeh = enTanque || enMiniTanque || enPickup || enMoto || enVehUrb;
 
 		if (id == "FRENO")
 		{
@@ -1404,7 +1429,7 @@ public partial class ControlesTactiles : Control
 		}
 		if (id == "ZOOM")
 		{
-			_jugador.AlternarZoomMaximoMovil();
+			_jugador.AvanzarZoomProgresivoMovil();
 			QueueRedraw();
 			return;
 		}
@@ -1455,6 +1480,7 @@ public partial class ControlesTactiles : Control
 			{
 				case "DRON":
 					if (enTanque) _jugador.AlternarCamaraTanqueMovil();
+					else if (enMiniTanque) _jugador.AlternarCamaraMiniTanqueMovil();
 					else if (enMoto) _jugador.AlternarCamaraMotoMovil();
 					else if (enVehUrb) _jugador.AlternarCamaraVehiculoUrbanoMovil();
 					break;
@@ -1514,33 +1540,38 @@ public partial class ControlesTactiles : Control
 			return;
 		}
 
-		// Joystick grande y muy transparente + icono BINOC ×2 en el centro de la palanca
-		DrawCircle(_centroPad, _radioPad, new Color(0.55f, 0.45f, 0.85f, 0.10f));
-		DrawArc(_centroPad, _radioPad, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, 0.30f), 2.2f);
-		DrawArc(_centroPad, _radioPad * 0.55f, 0, Mathf.Tau, 36, new Color(1.0f, 1.0f, 1.0f, 0.14f), 1.2f);
-		float alphaStick = _dedoMovimiento >= 0 ? 0.42f : 0.24f;
-		DrawCircle(_posStick, _radioStick, new Color(0.90f, 0.94f, 1.0f, alphaStick));
-		DrawArc(_posStick, _radioStick, 0, Mathf.Tau, 32, new Color(1.0f, 1.0f, 1.0f, 0.45f), 1.8f);
-		if (_posStick.DistanceSquaredTo(_centroPad) < 100.0f)
+		if (_jugador == null || !_jugador.EnPickupTorreta)
 		{
-			float rL = 7.0f * _escala;
-			Color cBin = new Color(0.45f, 0.94f, 1.0f, 0.75f);
-			DrawArc(_centroPad + new Vector2(-rL * 0.82f, -4.0f * _escala), rL * 0.72f, 0, Mathf.Tau, 20, cBin, 1.6f);
-			DrawArc(_centroPad + new Vector2(rL * 0.82f, -4.0f * _escala), rL * 0.72f, 0, Mathf.Tau, 20, cBin, 1.6f);
-			if (font != null)
+			// Joystick grande y muy transparente + icono BINOC ×2 en el centro de la palanca
+			DrawCircle(_centroPad, _radioPad, new Color(0.55f, 0.45f, 0.85f, 0.10f));
+			DrawArc(_centroPad, _radioPad, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, 0.30f), 2.2f);
+			DrawArc(_centroPad, _radioPad * 0.55f, 0, Mathf.Tau, 36, new Color(1.0f, 1.0f, 1.0f, 0.14f), 1.2f);
+			float alphaStick = _dedoMovimiento >= 0 ? 0.42f : 0.24f;
+			DrawCircle(_posStick, _radioStick, new Color(0.90f, 0.94f, 1.0f, alphaStick));
+			DrawArc(_posStick, _radioStick, 0, Mathf.Tau, 32, new Color(1.0f, 1.0f, 1.0f, 0.45f), 1.8f);
+			if (_posStick.DistanceSquaredTo(_centroPad) < 100.0f)
 			{
-				int fsBin = Mathf.Max(10, Mathf.RoundToInt(10.0f * _escala));
-				string tBin = "BINOC ×2";
-				Vector2 szBin = font.GetStringSize(tBin, HorizontalAlignment.Left, -1, fsBin);
-				DrawString(font, _centroPad + new Vector2(-szBin.X * 0.5f, 12.0f * _escala), tBin, HorizontalAlignment.Left, -1, fsBin, new Color(0.85f, 0.98f, 1.0f, 0.82f));
+				float rL = 7.0f * _escala;
+				Color cBin = new Color(0.45f, 0.94f, 1.0f, 0.75f);
+				DrawArc(_centroPad + new Vector2(-rL * 0.82f, -4.0f * _escala), rL * 0.72f, 0, Mathf.Tau, 20, cBin, 1.6f);
+				DrawArc(_centroPad + new Vector2(rL * 0.82f, -4.0f * _escala), rL * 0.72f, 0, Mathf.Tau, 20, cBin, 1.6f);
+				if (font != null)
+				{
+					int fsBin = Mathf.Max(10, Mathf.RoundToInt(10.0f * _escala));
+					string tBin = "BINOC ×2";
+					Vector2 szBin = font.GetStringSize(tBin, HorizontalAlignment.Left, -1, fsBin);
+					DrawString(font, _centroPad + new Vector2(-szBin.X * 0.5f, 12.0f * _escala), tBin, HorizontalAlignment.Left, -1, fsBin, new Color(0.85f, 0.98f, 1.0f, 0.82f));
+				}
 			}
 		}
 
 		bool enTanque = _jugador != null && _jugador.EnTanque;
+		bool enMiniTanque = _jugador != null && _jugador.EnMiniTanque;
 		bool enMoto = _jugador != null && _jugador.EnMoto;
 		bool enVehUrb = _jugador != null && _jugador.EnVehiculoUrbano;
 		bool enDron = _jugador != null && _jugador.EnModoDron;
-		bool enVeh = enTanque || enMoto || enVehUrb;
+		bool enVeh = enTanque || enMiniTanque || enMoto || enVehUrb;
+		bool cercaMiniTanque = _jugador != null && _jugador.CercaDeMiniTanque;
 		bool cercaTanque = _jugador != null && _jugador.CercaDeTanque;
 		bool cercaMoto = _jugador != null && _jugador.CercaDeMoto;
 		bool menuArmasAbierto = _jugador != null && _jugador.MenuArmasAbierto;
@@ -1553,7 +1584,7 @@ public partial class ControlesTactiles : Control
 
 			if (btn.Id == "FUEGO")
 			{
-				DibujarBotonFuego(font, btn, enTanque, enMoto);
+				DibujarBotonFuego(font, btn, enTanque, enMoto, enMiniTanque);
 				continue;
 			}
 			if (btn.Id == "ARMAS")
@@ -1564,7 +1595,7 @@ public partial class ControlesTactiles : Control
 
 			string textoVis = btn.Id switch
 			{
-				"DETONAR" => enTanque ? "MG 12.7" : (enMoto ? "FRAG" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoBotiquin ? "CURAR +" : "SOLTAR") : btn.Texto)),
+				"DETONAR" => enTanque ? "MG 12.7" : (enMoto ? "FRAG" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoBotiquin ? "CURAR +" : "SOLTAR") : ((_jugador != null && _jugador.TieneC4Plantados) ? $"💥 C4! ({_jugador.CantidadC4Plantados})" : btn.Texto))),
 				"MOCHILA" => _jugador != null ? $"BAG ({_jugador.ItemsMochilaCount}/4 · {_jugador.PesoActualMochilaKg:F1}kg)" : "BAG",
 				"FRENO" => "FRENO",
 				"SALTAR" => btn.Texto,
@@ -1582,8 +1613,8 @@ public partial class ControlesTactiles : Control
 				"CHAT" => (ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0)
 					? $"CHAT({ChatSocialManager.Instancia.TotalNoLeidos})"
 					: "CHAT",
-				"USAR" => enVeh ? "SALIR" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoObjetoPesado ? "SOLTAR" : "GUARDAR") : (tieneInteraccion ? etqUsar : (cercaTanque ? "T-72 ↑" : (cercaMoto ? "MOTO ↑" : "USAR")))),
-				"DRON" => enTanque ? "MIRA" : ((enMoto || enVehUrb) ? "VISTA" : (enDron ? "SALIR" : "DRON")),
+				"USAR" => enVeh ? "SALIR" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoObjetoPesado ? "SOLTAR" : "GUARDAR") : (tieneInteraccion ? etqUsar : (cercaMiniTanque ? "PUMA ↑" : (cercaTanque ? "T-72 ↑" : (cercaMoto ? "MOTO ↑" : "USAR"))))),
+				"DRON" => enTanque ? "MIRA" : ((enMoto || enVehUrb || enMiniTanque) ? "VISTA" : (enDron ? "SALIR" : "DRON")),
 				"CLIMA" => _jugador != null
 					? (_jugador.ClimaExtremoActivo ? _jugador.EtiquetaClimaCortaMovil : $"☀ {_jugador.EtiquetaClimaCortaMovil}")
 					: "☀ REAL",
@@ -1653,11 +1684,19 @@ public partial class ControlesTactiles : Control
 							? new Color(0.55f, 0.96f, 1.0f, 0.94f)
 							: (resaltarSubir ? new Color(0.45f, 1.0f, 0.65f, 0.88f) : btn.ColorBorde)))));
 
-			Color fondo = pulsado ? new Color(fondoBase.R, fondoBase.G, fondoBase.B, 0.50f) : fondoBase;
-			Color borde = pulsado ? new Color(bordeBase.R, bordeBase.G, bordeBase.B, 0.95f) : bordeBase;
+			bool enArHud = _jugador != null && _jugador.EnModoAr;
+			Color fondo = enArHud
+				? (pulsado ? new Color(bordeBase.R, bordeBase.G, bordeBase.B, 0.16f) : new Color(0.0f, 0.0f, 0.0f, 0.0f))
+				: (pulsado ? new Color(fondoBase.R, fondoBase.G, fondoBase.B, 0.50f) : fondoBase);
+			bool fondoClaroAr = enArHud && _jugador.ObtenerLuminanciaFondoAr(btn.Rect) > 0.52f;
+			Color borde = enArHud
+				? (fondoClaroAr
+					? new Color(bordeBase.R * 0.42f, bordeBase.G * 0.42f, bordeBase.B * 0.42f, pulsado ? 0.90f : 0.62f)
+					: new Color(bordeBase.R, bordeBase.G, bordeBase.B, pulsado ? 0.92f : 0.58f))
+				: (pulsado ? new Color(bordeBase.R, bordeBase.G, bordeBase.B, 0.95f) : bordeBase);
 
-			DrawRect(btn.Rect, fondo, true);
-			DrawRect(btn.Rect, borde, false, 2.2f);
+			if (fondo.A > 0.005f) DrawRect(btn.Rect, fondo, true);
+			DrawRect(btn.Rect, borde, false, enArHud ? 1.6f : 2.2f);
 
 			// Barra visual discreta de progreso al mantener 2s el botón de marcha para guardar arma (Modo Casual)
 			if (btn.Id == "TURBO" && _turboHoldDedo != -1 && !_turboHoldCasualHecho && _turboHoldSeg > 0.22f && !enVeh && !enDron)
@@ -1672,30 +1711,50 @@ public partial class ControlesTactiles : Control
 			{
 				Vector2 ts = font.GetStringSize(textoVis, HorizontalAlignment.Left, -1, btn.FontSize);
 				Vector2 p = btn.Rect.Position + (btn.Rect.Size - ts) * 0.5f + new Vector2(0, ts.Y * 0.78f);
-				DrawString(font, p + new Vector2(1.5f, 1.5f), textoVis, HorizontalAlignment.Left, -1, btn.FontSize, new Color(0, 0, 0, 0.55f));
-				DrawString(font, p, textoVis, HorizontalAlignment.Left, -1, btn.FontSize, new Color(1, 1, 1, 0.90f));
+				Color colTxt = enArHud
+					? (fondoClaroAr ? new Color(0.05f, 0.09f, 0.15f, 0.98f) : new Color(0.98f, 0.99f, 1.0f, 0.98f))
+					: new Color(1, 1, 1, 0.90f);
+				Color colSom = enArHud
+					? (fondoClaroAr ? new Color(1.0f, 1.0f, 1.0f, 0.68f) : new Color(0.0f, 0.0f, 0.0f, 0.72f))
+					: new Color(0, 0, 0, 0.55f);
+				DrawString(font, p + new Vector2(1.5f, 1.5f), textoVis, HorizontalAlignment.Left, -1, btn.FontSize, colSom);
+				DrawString(font, p, textoVis, HorizontalAlignment.Left, -1, btn.FontSize, colTxt);
 			}
 		}
 	}
 
-	private void DibujarBotonFuego(Font font, RectBoton btn, bool enTanque, bool enMoto)
+	private void DibujarBotonFuego(Font font, RectBoton btn, bool enTanque, bool enMoto, bool enMiniTanque)
 	{
 		bool pulsado = btn.Dedo >= 0;
-		Color bg = _autoFireActivo
-			? new Color(0.92f, 0.22f, 0.08f, pulsado ? 0.95f : 0.88f)
-			: new Color(0.08f, 0.10f, 0.14f, pulsado ? 0.94f : 0.85f);
-		Color bd = _autoFireActivo
-			? new Color(1.00f, 0.88f, 0.25f, 0.98f)
-			: new Color(1.00f, 0.85f, 0.25f, 0.95f);
+		bool enAr = _jugador != null && _jugador.EnModoAr;
+		bool claroAr = enAr && _jugador.ObtenerLuminanciaFondoAr(btn.Rect) > 0.52f;
+		bool pumaLock = enMiniTanque && !_autoFireActivo && _jugador?.MiniTanqueActual != null && _jugador.MiniTanqueActual.AutoFireEnganchado;
+		Color bg = enAr
+			? (_autoFireActivo ? new Color(0.92f, 0.22f, 0.08f, 0.18f) : (pulsado ? new Color(1.0f, 0.85f, 0.25f, 0.16f) : new Color(0.0f, 0.0f, 0.0f, 0.0f)))
+			: (_autoFireActivo
+				? new Color(0.92f, 0.22f, 0.08f, pulsado ? 0.95f : 0.88f)
+				: (pumaLock
+					? new Color(0.08f, 0.36f, 0.34f, pulsado ? 0.95f : 0.88f)
+					: new Color(0.08f, 0.10f, 0.14f, pulsado ? 0.94f : 0.85f)));
+		Color bd = enAr
+			? (_autoFireActivo
+				? (claroAr ? new Color(0.78f, 0.08f, 0.02f, 0.90f) : new Color(1.00f, 0.86f, 0.25f, 0.88f))
+				: (claroAr ? new Color(0.18f, 0.22f, 0.28f, 0.65f) : new Color(1.00f, 0.85f, 0.25f, 0.62f)))
+			: (_autoFireActivo
+				? new Color(1.00f, 0.88f, 0.25f, 0.98f)
+				: (pumaLock
+					? new Color(0.45f, 1.00f, 0.78f, 0.98f)
+					: new Color(1.00f, 0.85f, 0.25f, 0.95f)));
 
-		DibujarCajaEstiloOssVr(btn.Rect, bg, bd, 10.0f * _escala, 2.2f);
+		DibujarCajaEstiloOssVr(btn.Rect, bg, bd, 10.0f * _escala, enAr ? 1.6f : 2.2f);
 
 		if (font == null) return;
 
-		bool cargandoObj = !enTanque && !enMoto && _jugador != null && _jugador.CargandoObjeto;
-		bool enKungFu = !enTanque && !enMoto && !cargandoObj && _jugador != null && _jugador.EnModoKungFu;
+		bool enVehFuego = enTanque || enMoto || enMiniTanque;
+		bool cargandoObj = !enVehFuego && _jugador != null && _jugador.CargandoObjeto;
+		bool enKungFu = !enVehFuego && !cargandoObj && _jugador != null && _jugador.EnModoKungFu;
 		bool enKatana = enKungFu && _jugador.EnModoKatanaFight;
-		bool enCasual = !enTanque && !enMoto && !cargandoObj && !enKungFu && _jugador != null && _jugador.EnModoCasual;
+		bool enCasual = !enVehFuego && !cargandoObj && !enKungFu && _jugador != null && _jugador.EnModoCasual;
 		string titulo = cargandoObj
 			? "LANZAR"
 			: (enKatana
@@ -1706,7 +1765,7 @@ public partial class ControlesTactiles : Control
 						? "CASUAL"
 						: (_autoFireActivo
 							? "FUEGO: FIJADO"
-							: (enTanque ? "125mm AUTO" : (enMoto ? "TIRO AUTO" : "FUEGO"))))));
+							: (enTanque ? "125mm AUTO" : (enMiniTanque ? (pumaLock ? "30mm LOCK" : "AUTOFIRE 30mm") : (_jugador != null && _jugador.EnPickupTorreta ? "M2 .50" : (enMoto ? "TIRO AUTO" : "FUEGO"))))))));
 		string sub = cargandoObj
 			? $"{_jugador.MasaObjetoCargadoKg:F1} KG"
 			: (enKatana
@@ -1715,35 +1774,52 @@ public partial class ControlesTactiles : Control
 					? "COMBO KUNG FU"
 					: (enCasual
 						? "SIN ARMA"
-						: (_autoFireActivo ? "TOCA PARA PARAR" : "DISPARO AUTO"))));
+						: (_autoFireActivo ? "TOCA PARA PARAR" : (enMiniTanque ? (pumaLock ? "DISPARANDO SOLO" : "BUSCA ENEMIGOS") : "DISPARO AUTO")))));
+
+		Color colTit = enAr
+			? (claroAr ? (_autoFireActivo ? new Color(0.76f, 0.06f, 0.02f, 0.98f) : new Color(0.05f, 0.08f, 0.14f, 0.98f))
+			           : new Color(1.0f, _autoFireActivo ? 0.96f : 0.98f, _autoFireActivo ? 0.45f : 1.0f, 0.98f))
+			: new Color(1.0f, _autoFireActivo ? 0.98f : 0.96f, _autoFireActivo ? 0.86f : 0.98f, 0.98f);
+		Color colSub = enAr
+			? (claroAr ? new Color(0.22f, 0.14f, 0.02f, 0.95f) : new Color(1.0f, 0.90f, 0.35f, 0.95f))
+			: new Color(1.0f, 0.90f, 0.35f, 0.95f);
+		Color colSom = enAr
+			? (claroAr ? new Color(1.0f, 1.0f, 1.0f, 0.70f) : new Color(0.0f, 0.0f, 0.0f, 0.72f))
+			: new Color(0, 0, 0, 0.72f);
 
 		Vector2 ts = font.GetStringSize(titulo, HorizontalAlignment.Left, -1, btn.FontSize);
 		Vector2 p = btn.Rect.Position + new Vector2((btn.Rect.Size.X - ts.X) * 0.5f, btn.Rect.Size.Y * 0.45f + ts.Y * 0.28f);
-		DrawString(font, p + new Vector2(1.5f, 1.5f), titulo, HorizontalAlignment.Left, -1, btn.FontSize, new Color(0, 0, 0, 0.72f));
-		DrawString(font, p, titulo, HorizontalAlignment.Left, -1, btn.FontSize, new Color(1.0f, _autoFireActivo ? 0.98f : 0.96f, _autoFireActivo ? 0.86f : 0.98f, 0.98f));
+		DrawString(font, p + new Vector2(1.5f, 1.5f), titulo, HorizontalAlignment.Left, -1, btn.FontSize, colSom);
+		DrawString(font, p, titulo, HorizontalAlignment.Left, -1, btn.FontSize, colTit);
 
 		int fsSub = Mathf.Max(11, Mathf.RoundToInt(btn.FontSize * 0.64f));
 		Vector2 tsSub = font.GetStringSize(sub, HorizontalAlignment.Left, -1, fsSub);
 		Vector2 pSub = btn.Rect.Position + new Vector2((btn.Rect.Size.X - tsSub.X) * 0.5f, btn.Rect.Size.Y * 0.80f);
-		DrawString(font, pSub + new Vector2(1.0f, 1.0f), sub, HorizontalAlignment.Left, -1, fsSub, new Color(0, 0, 0, 0.65f));
-		DrawString(font, pSub, sub, HorizontalAlignment.Left, -1, fsSub, new Color(1.0f, 0.90f, 0.35f, 0.95f));
+		DrawString(font, pSub + new Vector2(1.0f, 1.0f), sub, HorizontalAlignment.Left, -1, fsSub, colSom);
+		DrawString(font, pSub, sub, HorizontalAlignment.Left, -1, fsSub, colSub);
 	}
 
 	private void DibujarBotonArmas(Font font, RectBoton btn, bool menuAbierto)
 	{
 		bool pulsado = btn.Dedo >= 0;
 		bool swipeFlash = _armasSwipeFlashTimer > 0.0f;
+		bool enAr = _jugador != null && _jugador.EnModoAr;
+		bool claroAr = enAr && _jugador.ObtenerLuminanciaFondoAr(btn.Rect) > 0.52f;
 
-		Color bg = swipeFlash
-			? new Color(0.36f, 0.28f, 0.06f, 0.92f)
-			: (menuAbierto
-				? new Color(0.28f, 0.24f, 0.05f, pulsado ? 0.96f : 0.90f)
-				: new Color(0.08f, 0.10f, 0.14f, pulsado ? 0.94f : 0.85f));
-		Color bd = menuAbierto || swipeFlash
-			? new Color(1.00f, 0.95f, 0.45f, 1.00f)
-			: new Color(1.00f, 0.85f, 0.25f, 0.95f);
+		Color bg = enAr
+			? (pulsado || menuAbierto ? new Color(1.0f, 0.88f, 0.28f, 0.16f) : new Color(0.0f, 0.0f, 0.0f, 0.0f))
+			: (swipeFlash
+				? new Color(0.36f, 0.28f, 0.06f, 0.92f)
+				: (menuAbierto
+					? new Color(0.28f, 0.24f, 0.05f, pulsado ? 0.96f : 0.90f)
+					: new Color(0.08f, 0.10f, 0.14f, pulsado ? 0.94f : 0.85f)));
+		Color bd = enAr
+			? (claroAr ? new Color(0.24f, 0.18f, 0.02f, menuAbierto ? 0.88f : 0.62f) : new Color(1.00f, 0.88f, 0.30f, menuAbierto ? 0.92f : 0.62f))
+			: (menuAbierto || swipeFlash
+				? new Color(1.00f, 0.95f, 0.45f, 1.00f)
+				: new Color(1.00f, 0.85f, 0.25f, 0.95f));
 
-		DibujarCajaEstiloOssVr(btn.Rect, bg, bd, 10.0f * _escala, 2.2f);
+		DibujarCajaEstiloOssVr(btn.Rect, bg, bd, 10.0f * _escala, enAr ? 1.6f : 2.2f);
 
 		float iconPad = 6.0f * _escala;
 		float iconSide = btn.Rect.Size.Y - iconPad * 2.0f;
@@ -1763,13 +1839,19 @@ public partial class ControlesTactiles : Control
 			btn.Rect.Position.X + leftZone + (textAreaW - ts.X) * 0.5f,
 			btn.Rect.Position.Y + (btn.Rect.Size.Y + ts.Y) * 0.5f - 2.0f * _escala
 		);
-		DrawString(font, p + new Vector2(1.2f, 1.2f), txt, HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.78f));
-		DrawString(font, p, txt, HorizontalAlignment.Left, -1, fs, menuAbierto ? new Color(1.0f, 0.96f, 0.52f, 1.0f) : new Color(0.98f, 0.98f, 1.0f, 0.98f));
+		Color colTxt = enAr
+			? (claroAr ? new Color(0.06f, 0.08f, 0.14f, 0.98f) : (menuAbierto ? new Color(1.0f, 0.96f, 0.52f, 1.0f) : new Color(0.98f, 0.99f, 1.0f, 0.98f)))
+			: (menuAbierto ? new Color(1.0f, 0.96f, 0.52f, 1.0f) : new Color(0.98f, 0.98f, 1.0f, 0.98f));
+		Color colSom = enAr
+			? (claroAr ? new Color(1.0f, 1.0f, 1.0f, 0.72f) : new Color(0.0f, 0.0f, 0.0f, 0.75f))
+			: new Color(0, 0, 0, 0.78f);
+		DrawString(font, p + new Vector2(1.2f, 1.2f), txt, HorizontalAlignment.Left, -1, fs, colSom);
+		DrawString(font, p, txt, HorizontalAlignment.Left, -1, fs, colTxt);
 	}
 
 	private void DibujarCajaEstiloOssVr(Rect2 r, Color bg, Color border, float radius, float borderW)
 	{
-		DrawRect(r, bg, true);
+		if (bg.A > 0.005f) DrawRect(r, bg, true);
 		DrawRect(r, border, false, borderW);
 		// Refuerzo de esquinas tácticas estilo o_s_s_vr
 		float c = Mathf.Min(radius, Mathf.Min(r.Size.X, r.Size.Y) * 0.28f);

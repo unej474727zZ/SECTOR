@@ -90,8 +90,8 @@ public partial class GestorVehiculosUrbanos : Node3D
 	private Random _rngSesion;
 	private int _semillaSesion;
 
-	private int MaxParqueadosActivos => _esMovil ? 3 : (_esGpuIntegrada ? 10 : 28);
-	private int MaxTraficoNpc => _esMovil ? 2 : (_esGpuIntegrada ? 4 : 10);
+	private int MaxParqueadosActivos => SistemaMisiones.EnModoMision ? (_esMovil ? 2 : (_esGpuIntegrada ? 6 : 16)) : (_esMovil ? 3 : (_esGpuIntegrada ? 10 : 28));
+	private int MaxTraficoNpc => SistemaMisiones.EnModoMision ? (_esMovil ? 0 : (_esGpuIntegrada ? 1 : 3)) : (_esMovil ? 2 : (_esGpuIntegrada ? 4 : 10));
 	private int MaxCocherasSimultaneas => _esMovil ? 1 : (_esGpuIntegrada ? 2 : 5);
 	private float RadioStreamingParqueo => _esMovil ? 48.0f : (_esGpuIntegrada ? 84.0f : 145.0f);
 
@@ -101,6 +101,8 @@ public partial class GestorVehiculosUrbanos : Node3D
 	private float _acumAudioCalle = 0.0f;
 	private float _timerMadDriver = 3.5f;
 	private int _rrTraficoRay = 0;
+	private Vector2[] _corredorMisionLibre;
+	private float _radioCorredorMision = 15.0f;
 	private readonly List<(float DistSq, Vector3 Pos, float VelNorm)> _candAudioCalle = new();
 	private readonly List<(Vector3 Pos, float VelNorm)> _topAudioCalle = new(3);
 
@@ -130,8 +132,8 @@ public partial class GestorVehiculosUrbanos : Node3D
 		CargarSpotsParqueo(spotsCarros);
 		CargarSegmentosCalle(ptsCallePares);
 
-		// Instanciar el Autobús Único "SECTOR ZERO LA COROMOTO"
-		if (_escenas.TryGetValue(VehiculoUrbano.TipoVehiculoUrbano.AutobusSectorZero, out var escBus))
+		// Instanciar el Autobús Único "SECTOR ZERO LA COROMOTO" solo en modo abierto (evita colisión con SPz Puma en Misión 01)
+		if (!SistemaMisiones.EnModoMision && _escenas.TryGetValue(VehiculoUrbano.TipoVehiculoUrbano.AutobusSectorZero, out var escBus))
 		{
 			Autobus = new AutobusSectorZero();
 			AddChild(Autobus);
@@ -416,6 +418,10 @@ public partial class GestorVehiculosUrbanos : Node3D
 		for (int k = 0; k < candidatos.Count && activosCount < MaxParqueadosActivos && spawneadosTick < maxSpawnTick; k++)
 		{
 			var sp = candidatos[k].sp;
+			if (SistemaMisiones.EnModoMision && PuntoEnCorredorMision(new Vector2(sp.Pos.X, sp.Pos.Z), margenExtra: 0.0f))
+			{
+				continue;
+			}
 			float sy = ObtenerAlturaAsfaltoExacta(space, sp.Pos.X, sp.Pos.Z);
 			Vector3 p = new Vector3(sp.Pos.X, sy + 0.01f, sp.Pos.Z);
 			var v = InstanciarVehiculo(sp.Tipo, p, sp.Yaw, sp.Color, dormido: true, conConductorNpc: sp.ConChoferSentado);
@@ -524,8 +530,9 @@ public partial class GestorVehiculosUrbanos : Node3D
 		float sy = ObtenerAlturaAsfaltoExacta(GetWorld3D()?.DirectSpaceState, p2.X, p2.Y);
 		Vector3 posSpawn = new Vector3(p2.X, sy + 0.02f, p2.Y);
 
-		// Evitar spawnear encima de jugador, bus o otro carro activo
-		if (posSpawn.DistanceSquaredTo(posJ) < 17.0f * 17.0f) return;
+		// Evitar spawnear encima de jugador, bus, ruta de misión o otro carro activo
+		if (posSpawn.DistanceSquaredTo(posJ) < (SistemaMisiones.EnModoMision ? 48.0f * 48.0f : 17.0f * 17.0f)) return;
+		if (SistemaMisiones.EnModoMision && PuntoEnCorredorMision(p2, margenExtra: 4.0f)) return;
 		foreach (var vEx in ObtenerVehiculosActivos())
 		{
 			if (vEx.GlobalPosition.DistanceSquaredTo(posSpawn) < 8.5f * 8.5f) return;
@@ -1262,7 +1269,7 @@ public partial class GestorVehiculosUrbanos : Node3D
 		{
 			if (_trafico[m].EsMadDriver) { hayMadDriverActivo = true; break; }
 		}
-		if (!hayMadDriverActivo)
+		if (!hayMadDriverActivo && !SistemaMisiones.EnModoMision)
 		{
 			_timerMadDriver -= dt;
 			if (_timerMadDriver <= 0.0f)
@@ -1278,7 +1285,8 @@ public partial class GestorVehiculosUrbanos : Node3D
 
 		_acumSpawnTrafico += dt;
 		float intSpawn = _esMovil ? 2.4f : 0.8f;
-		if (_acumSpawnTrafico >= intSpawn && _trafico.Count < MaxTraficoNpc + 1)
+		int limiteTrafico = SistemaMisiones.EnModoMision ? MaxTraficoNpc : (MaxTraficoNpc + 1);
+		if (_acumSpawnTrafico >= intSpawn && MaxTraficoNpc > 0 && _trafico.Count < limiteTrafico)
 		{
 			_acumSpawnTrafico = 0.0f;
 			SpawnearAgenteTrafico(preferirCercano: _trafico.Count < (_esMovil ? 2 : 4));
@@ -1686,6 +1694,124 @@ public partial class GestorVehiculosUrbanos : Node3D
 			}
 		}
 		return golpeoAlgo;
+	}
+
+	private static float DistPuntoASegmento2D(Vector2 p, Vector2 a, Vector2 b)
+	{
+		Vector2 ab = b - a;
+		float l2 = ab.LengthSquared();
+		if (l2 < 1e-5f) return p.DistanceTo(a);
+		float t = Mathf.Clamp((p - a).Dot(ab) / l2, 0.0f, 1.0f);
+		return p.DistanceTo(a + ab * t);
+	}
+
+	private bool PuntoEnCorredorMision(Vector2 p2, float margenExtra)
+	{
+		if (_corredorMisionLibre == null || _corredorMisionLibre.Length < 2) return false;
+		float rad = _radioCorredorMision + margenExtra;
+		// Despeje extra amplio alrededor del punto de arranque de la pickup
+		if (p2.DistanceSquaredTo(_corredorMisionLibre[0]) <= (rad + 28.0f) * (rad + 28.0f)) return true;
+		for (int i = 0; i < _corredorMisionLibre.Length - 1; i++)
+		{
+			if (DistPuntoASegmento2D(p2, _corredorMisionLibre[i], _corredorMisionLibre[i + 1]) <= rad)
+				return true;
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// Define el corredor libre de la Misión 01 y retira cualquier carro atravesado frente a la pickup
+	/// al arrancar o reintentar para que jamás haya un auto estorbando al inicio ni bloqueando el paso.
+	/// </summary>
+	public void ConfigurarCorredorMisionLibre(Vector2[] ruta, float radioCorredor = 16.0f)
+	{
+		_corredorMisionLibre = ruta;
+		_radioCorredorMision = Mathf.Max(8.0f, radioCorredor);
+		if (ruta == null || ruta.Length < 2) return;
+
+		for (int i = 0; i < _spotsParqueo.Count; i++)
+		{
+			var sp = _spotsParqueo[i];
+			if (sp.Activo != null && IsInstanceValid(sp.Activo) && !sp.Activo.OcupadoPorJugador)
+			{
+				Vector2 p2 = new Vector2(sp.Activo.GlobalPosition.X, sp.Activo.GlobalPosition.Z);
+				if (PuntoEnCorredorMision(p2, margenExtra: 4.0f))
+				{
+					sp.Activo.QueueFree();
+					sp.Activo = null;
+				}
+			}
+		}
+		for (int i = _trafico.Count - 1; i >= 0; i--)
+		{
+			var v = _trafico[i].Veh;
+			if (v == null || !IsInstanceValid(v)) { _trafico.RemoveAt(i); continue; }
+			if (v.OcupadoPorJugador) continue;
+			Vector2 p2 = new Vector2(v.GlobalPosition.X, v.GlobalPosition.Z);
+			if (PuntoEnCorredorMision(p2, margenExtra: 6.0f))
+			{
+				v.QueueFree();
+				_trafico.RemoveAt(i);
+			}
+		}
+		for (int i = _vehiculosLibres.Count - 1; i >= 0; i--)
+		{
+			var v = _vehiculosLibres[i];
+			if (v == null || !IsInstanceValid(v)) { _vehiculosLibres.RemoveAt(i); continue; }
+			if (v.OcupadoPorJugador) continue;
+			Vector2 p2 = new Vector2(v.GlobalPosition.X, v.GlobalPosition.Z);
+			if (PuntoEnCorredorMision(p2, margenExtra: 4.0f))
+			{
+				v.QueueFree();
+				_vehiculosLibres.RemoveAt(i);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Barrido frontal exclusivo de la Pickup de misión: si algún auto urbano o chatarra se cruza,
+	/// lo aparta violentamente a un costado y devuelve su cuerpo para excluir su colisión (0 frenado, tumbo realista).
+	/// </summary>
+	public bool BarrerVehiculosPorPickup(
+		Vector3 posPickup,
+		Vector3 dirMov,
+		float velPickup,
+		GestorDestruccion gestor,
+		out Vector3 puntoImpacto,
+		out float ladoImpacto,
+		out PhysicsBody3D cuerpoApartado)
+	{
+		puntoImpacto = posPickup;
+		ladoImpacto = 1.0f;
+		cuerpoApartado = null;
+		Vector3 right = new Vector3(-dirMov.Z, 0.0f, dirMov.X);
+		Vector3 focoFrente = posPickup + dirMov * 3.1f;
+
+		foreach (var v in ObtenerVehiculosActivos())
+		{
+			if (v == null || !IsInstanceValid(v) || v.OcupadoPorJugador) continue;
+			float margen = v.EsAutobus ? 5.6f : 3.9f;
+			float d1 = new Vector2(v.GlobalPosition.X - posPickup.X, v.GlobalPosition.Z - posPickup.Z).Length();
+			float d2 = new Vector2(v.GlobalPosition.X - focoFrente.X, v.GlobalPosition.Z - focoFrente.Z).Length();
+			if ((d1 <= margen || d2 <= margen) && Mathf.Abs(v.GlobalPosition.Y - posPickup.Y) <= 4.0f)
+			{
+				Vector3 toCar = v.GlobalPosition - posPickup;
+				float lado = toCar.Dot(right) >= 0.0f ? 1.0f : -1.0f;
+				Vector3 emp = (right * lado * 1.15f + dirMov * 0.65f + Vector3.Up * 0.42f).Normalized() * Mathf.Max(14.0f, velPickup * 0.85f);
+				v.Freeze = false;
+				v.LinearVelocity = emp;
+				v.AngularVelocity = new Vector3((float)GD.RandRange(-2.0, 2.0), lado * 3.2f, -lado * 2.4f);
+				if (!v.Destruido)
+				{
+					v.RecibirDano(65.0f, posPickup + dirMov * 2.2f, emp, VehiculoUrbano.TipoDanoVehiculo.Choque, gestor);
+				}
+				puntoImpacto = v.GlobalPosition + Vector3.Up * 0.8f;
+				ladoImpacto = lado;
+				cuerpoApartado = v;
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private void ActualizarAudioTraficoCalle()

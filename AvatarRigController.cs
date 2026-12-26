@@ -42,15 +42,15 @@ public partial class AvatarRigController : Node3D
 
 	private static readonly WeaponRigDef[] ArmaRigs =
 	{
-		// [0] M16A2 (agarres medidos en m16a2_clean.glb y alineados estilo o_s_s: palma derecha alta en empuñadura hacia gatillo + palma izquierda abrazando el guardamano acanalado)
+		// [0] M16A2 (agarres medidos en m16a2_clean.glb y alineados estilo o_s_s: palma derecha firme en empuñadura hacia gatillo + palma izquierda abrazando el guardamano acanalado)
 		new()
 		{
 			Pos = new Vector3(0.095f, -0.088f, -0.29f), Offset1P = new Vector3(0.0f, 0.055f, -0.02f),
 			RotDeg = Vector3.Zero, Escala = 0.88f, TorsoBladeDeg = 20.0f,
-			GripR = new Vector3(0.009f, -0.010f, 0.025f), FingerDirR = new Vector3(-0.14f, 0.08f, -0.987f), PalmDirR = Vector3.Left,
-			PoleR = new Vector3(0.75f, -0.65f, 0.25f), CurlDer = 80.0f,
-			GripL = new Vector3(-0.008f, 0.034f, -0.225f), FingerDirL = new Vector3(0.80f, 0.06f, -0.59f), PalmDirL = new Vector3(0.50f, 0.85f, -0.14f),
-			PoleL = new Vector3(-0.52f, -0.82f, 0.24f), CurlIzq = 76.0f
+			GripR = new Vector3(0.006f, -0.014f, 0.028f), FingerDirR = new Vector3(-0.14f, 0.06f, -0.988f), PalmDirR = Vector3.Left,
+			PoleR = new Vector3(0.75f, -0.65f, 0.25f), CurlDer = 88.0f,
+			GripL = new Vector3(-0.006f, 0.032f, -0.225f), FingerDirL = new Vector3(0.80f, 0.06f, -0.59f), PalmDirL = new Vector3(0.50f, 0.85f, -0.14f),
+			PoleL = new Vector3(-0.52f, -0.82f, 0.24f), CurlIzq = 84.0f
 		},
 		// [1] Dual Desert Eagle (Akimbo simétrico estilo o_s_s: armas metidas hacia adentro de las palmas y dedos alineados con el armazón)
 		new()
@@ -68,14 +68,14 @@ public partial class AvatarRigController : Node3D
 			GripR = new Vector3(0.022f, 0.072f, 0.016f), FingerDirR = new Vector3(-0.04f, -0.02f, -0.999f), PalmDirR = new Vector3(-0.996f, 0.087f, 0.0f), CurlDer = 82.0f,
 			GripL = new Vector3(-0.022f, 0.072f, 0.016f), FingerDirL = new Vector3(0.04f, -0.02f, -0.999f), PalmDirL = new Vector3(0.996f, 0.087f, 0.0f), CurlIzq = 82.0f
 		},
-		// [3] Sniper .50 Cal (mano trasera desplazada atrás sobre la empuñadura bullpup real; mano frontal con muñeca girada hacia adentro agarrando el foregrip vertical con pulgar/índice arriba)
+		// [3] Sniper .50 Cal (empuñadura bullpup real medida en sniper_50cal_clean.glb: trigger Z=-0.442, grip_bmg_0 Z=[-0.165,-0.114]; dedos cerrados firmes sin flotar)
 		new()
 		{
-			Pos = new Vector3(0.062f, 0.012f, -0.63f), Offset1P = new Vector3(0.0f, 0.052f, -0.03f),
+			Pos = new Vector3(0.062f, 0.012f, -0.63f), Offset1P = new Vector3(0.0f, 0.044f, -0.04f),
 			RotDeg = new Vector3(0.0f, 180.0f, 0.0f), Escala = 0.58f, TorsoBladeDeg = 28.0f,
-			GripR = new Vector3(-0.012f, -0.052f, -0.522f), FingerDirR = new Vector3(-0.18f, -0.08f, -0.98f), PalmDirR = Vector3.Left, PoleR = new Vector3(0.95f, -0.65f, 0.06f), CurlDer = 78.0f,
-			GripL = new Vector3(0.022f, -0.086f, -0.165f), FingerDirL = new Vector3(0.24f, -0.04f, -0.97f), PalmDirL = new Vector3(0.97f, 0.06f, 0.24f),
-			PoleL = new Vector3(-0.84f, -0.62f, 0.18f), CurlIzq = 80.0f
+			GripR = new Vector3(-0.004f, -0.070f, -0.565f), FingerDirR = new Vector3(-0.14f, -0.06f, -0.988f), PalmDirR = Vector3.Left, PoleR = new Vector3(0.95f, -0.65f, 0.06f), CurlDer = 92.0f,
+			GripL = new Vector3(0.010f, -0.106f, -0.142f), FingerDirL = new Vector3(0.20f, -0.04f, -0.978f), PalmDirL = new Vector3(0.97f, 0.06f, 0.24f),
+			PoleL = new Vector3(-0.84f, -0.62f, 0.18f), CurlIzq = 90.0f
 		},
 		// [4] Minigun M134 (disparo desde la cadera; agarre en barra vertical frontal izq + asa trasera der)
 		new()
@@ -93,11 +93,11 @@ public partial class AvatarRigController : Node3D
 			GripL = new Vector3(-0.052f, 0.105f, -0.045f), FingerDirL = new Vector3(0.68f, -0.18f, -0.71f), PalmDirL = new Vector3(0.30f, -0.92f, -0.24f),
 			PoleL = new Vector3(-0.80f, -0.55f, 0.30f), CurlIzq = 76.0f
 		},
-		// [6] Motosierra (mano izq por arriba del manillar + mano der gatillo trasero, igual que chainsaw_weapon.gd)
+		// [6] Motosierra (en 1ªP se eleva y agranda al estilo DOOM para lucir una gran motosierra demente!)
 		new()
 		{
-			Pos = new Vector3(0.09f, -0.24f, -0.24f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
-			RotDeg = new Vector3(6.0f, 16.0f, -6.0f), Escala = 0.90f, TorsoBladeDeg = 16.0f, DedoIndiceGatillo = false,
+			Pos = new Vector3(0.09f, -0.24f, -0.24f), Offset1P = new Vector3(0.055f, 0.165f, -0.075f),
+			RotDeg = new Vector3(11.0f, 12.0f, -8.0f), Escala = 0.98f, TorsoBladeDeg = 16.0f, DedoIndiceGatillo = false,
 			GripR = new Vector3(0.025f, -0.058f, 0.105f), FingerDirR = new Vector3(-0.30f, -0.20f, -0.93f), PalmDirR = Vector3.Left, CurlDer = 80.0f,
 			GripL = new Vector3(0.010f, 0.144f, -0.188f), FingerDirL = new Vector3(0.78f, -0.25f, -0.56f), PalmDirL = new Vector3(0.15f, -0.97f, -0.15f),
 			PoleL = new Vector3(-0.90f, -0.38f, 0.32f), CurlIzq = 80.0f
@@ -327,6 +327,7 @@ public partial class AvatarRigController : Node3D
 	private float _katIdleCycleTimer = 4.5f;
 	private int _katIdleVariant = 0;
 	private bool _eraBloqueandoKatana = false;
+	private bool _katCrouchMoviendoPrev = false;
 	private bool _eraMuertoRig = false;
 	private float _timerClimb1m = 0.0f;
 	private bool _enCaidaLibre = false;
@@ -343,12 +344,25 @@ public partial class AvatarRigController : Node3D
 	private float _lodAccumDt = 0.0f;
 	private bool _ocultarArmaPorDistancia = false;
 	private bool _ocultarArmaPorAds = false;
+	private Node3D _anclaArmaAds = null;
+	private Node3D _anclaArmaAdsIzq = null;
 
 	public void EstablecerOcultarArmaPorAds(bool ocultar)
 	{
+		if (!ocultar)
+		{
+			_anclaArmaAds = null;
+			_anclaArmaAdsIzq = null;
+		}
 		if (_ocultarArmaPorAds == ocultar) return;
 		_ocultarArmaPorAds = ocultar;
 		ActualizarVisibilidadArmas();
+	}
+
+	public void EstablecerAnclaArmaAds(Node3D modDer, Node3D modIzq = null)
+	{
+		_anclaArmaAds = modDer;
+		_anclaArmaAdsIzq = modIzq;
 	}
 
 	private int _boneHipsIdx = -1;
@@ -1470,10 +1484,33 @@ public partial class AvatarRigController : Node3D
 		}
 	}
 
+	private float _proneSlopePitch = 0.0f;
+	private float _proneSlopeLiftY = 0.0f;
+
+	/// <summary>
+	/// Adapta suavemente la inclinación y altura visual del cuerpo en Prone para que siga rampas
+	/// y bordes de acera reales sin quedar tragado por el pavimento.
+	/// </summary>
+	public void EstablecerAlineacionProne(float pitchRampRad, float yLiftM, float dt)
+	{
+		float targetPitch = EnProne ? Mathf.Clamp(pitchRampRad, -0.48f, 0.48f) : 0.0f;
+		float targetLift = EnProne ? Mathf.Clamp(yLiftM, 0.0f, 0.42f) : 0.0f;
+		float k = Mathf.Clamp(dt * 14.0f, 0.0f, 1.0f);
+		_proneSlopePitch = Mathf.Lerp(_proneSlopePitch, targetPitch, k);
+		_proneSlopeLiftY = Mathf.Lerp(_proneSlopeLiftY, targetLift, k);
+		if (_modeloRaiz != null && GodotObject.IsInstanceValid(_modeloRaiz))
+		{
+			// _modeloRaiz mira +Z antes de rotar 180° en Y -> X negativo levanta la cabeza (+Z local) en subidas!
+			_modeloRaiz.Position = new Vector3(0.0f, _proneSlopeLiftY, 0.0f);
+			_modeloRaiz.Rotation = new Vector3(-_proneSlopePitch, Mathf.Pi, 0.0f);
+		}
+	}
+
 	public void EstablecerProne(bool prone)
 	{
 		if (EnProne == prone) return;
 		EnProne = prone;
+		_katCrouchMoviendoPrev = false;
 		if (ModoKungFu && ModoKatanaFight && !_muerto && !_enVehiculo)
 		{
 			_timerProneEnter = 0.0f;
@@ -1959,19 +1996,33 @@ public partial class AvatarRigController : Node3D
 			return;
 		}
 
-		// Guardia agachada samurai cuando activas Prone/Agacharse con la Katana desenvainada
+		// Guardia agachada samurai con Katana desenvainada:
+		// al moverse (W/A/S/D o joystick móvil) se levanta y camina/trota/corre con locomoción real de katana;
+		// al soltar el movimiento vuelve a agacharse en guardia samurai.
 		if (EnProne && enSuelo && ModoKungFu && ModoKatanaFight)
 		{
-			_corriendoAnim = false;
 			bool movCrouch = velLocal.LengthSquared() > 0.004f;
-			if (movCrouch && _nodeKatCrouchMoveDyn != null)
+			if (movCrouch)
 			{
-				var libC = AvatarCatalog.ObtenerAnimLibraryCompartida();
-				string cClip = velLocal.Y < -0.10f ? "kat_crouch_move_1" : "kat_crouch_move_2";
-				if (libC != null && libC.HasAnimation(cClip)) _nodeKatCrouchMoveDyn.Animation = cClip;
+				_katCrouchMoviendoPrev = true;
+				_corriendoAnim = velLocal.Length() > 0.65f;
+				CambiarEstadoAnim("katana_move");
+				_animTree.Set("parameters/katana_move_scale/scale", Mathf.Clamp(moveTimeScale, 0.68f, 1.48f));
+				_animTree.Set("parameters/katana_move_bs/blend_position", new Vector2(
+					Mathf.Clamp(velLocal.X, -1.0f, 1.0f),
+					Mathf.Clamp(velLocal.Y, -1.0f, 1.0f)
+				));
+				_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
+				return;
 			}
-			CambiarEstadoAnim(movCrouch ? "kat_crouch_move" : "kat_crouch_idle");
-			_animTree.Set("parameters/kat_crouch_move_scale/scale", Mathf.Clamp(moveTimeScale, 0.75f, 1.35f));
+			_corriendoAnim = false;
+			if (_katCrouchMoviendoPrev)
+			{
+				_katCrouchMoviendoPrev = false;
+				ReproducirAccionKungFu("kat_crouch_enter", 0.28f, speedScale: 1.75f, interrumpible: true);
+				return;
+			}
+			CambiarEstadoAnim("kat_crouch_idle");
 			_animTree.Set("parameters/upper_blend/blend_amount", 0.0f);
 			return;
 		}
@@ -2395,6 +2446,9 @@ public partial class AvatarRigController : Node3D
 			float reachScale = Mathf.Clamp(_armReach / 0.48f, 0.86f, 1.08f);
 			_propsArma[_armaActual].Position = def.Pos + off1p + extraLocalOffset + meleePos * reachScale;
 			_propsArma[_armaActual].RotationDegrees = def.RotDeg + meleeRotDeg;
+			// En 1ªP la Motosierra [6] se luce mucho más grande e imponente (gran motosierra demente!)
+			float escArma = (_armaActual == 6 && EnPrimeraPersona && !_modoPreview) ? 1.52f : def.Escala;
+			_propsArma[_armaActual].Scale = Vector3.One * escArma;
 		}
 	}
 
@@ -2713,11 +2767,12 @@ public partial class AvatarRigController : Node3D
 
 		// 3. Inclinación natural de cintura para arriba (en Modo Casual 3P / Prone no doblar columna para evitar joroba)
 		bool enAccion = EnAccionAnimadaMano();
+		bool usandoAnclaAdsTemprano = EnPrimeraPersona && !_modoPreview && _ocultarArmaPorAds && _anclaArmaAds != null && GodotObject.IsInstanceValid(_anclaArmaAds);
 		if (!_modoPreview && !enAccion && Mathf.Abs(_aimPitchRad) >= 0.008f)
 		{
 			bool soloCuelloCabeza = EnProne || (ModoCasual && !EnPrimeraPersona);
 			float maxPitchProne = EnProne ? Mathf.Clamp(_aimPitchRad, Mathf.DegToRad(-20.0f), Mathf.DegToRad(28.0f)) : _aimPitchRad;
-			float factorPitch = _enAsiento ? 0.55f : (EnPrimeraPersona ? 0.45f : (soloCuelloCabeza ? 0.65f : 1.0f));
+			float factorPitch = _enAsiento ? 0.55f : (EnPrimeraPersona ? (usandoAnclaAdsTemprano ? 0.80f : 0.55f) : (soloCuelloCabeza ? 0.65f : 1.0f));
 			float pTotal = maxPitchProne * factorPitch;
 			void AplicarPitchHueso(int boneIdx, float peso)
 			{
@@ -2759,10 +2814,11 @@ public partial class AvatarRigController : Node3D
 			return;
 		}
 
-		// 4. Giro táctico de torso (bladed stance) para rifles/lanzadores + torsión dinámica en tajos/golpes melee (omitir en Prone)
+		// 4. Giro táctico de torso (bladed stance) para rifles/lanzadores + torsión dinámica en tajos/golpes melee (omitir en Prone; suavizar en ADS 1P)
 		var def = ArmaRigs[_armaActual];
+		bool usandoAnclaAds = EnPrimeraPersona && !_modoPreview && _ocultarArmaPorAds && _anclaArmaAds != null && GodotObject.IsInstanceValid(_anclaArmaAds);
 		EvaluarAnimacionMelee(out _, out _, out float torsoMeleeExtraDeg);
-		float bladeTotalDeg = EnProne ? 0.0f : (def.TorsoBladeDeg + torsoMeleeExtraDeg);
+		float bladeTotalDeg = EnProne ? 0.0f : ((usandoAnclaAds ? def.TorsoBladeDeg * 0.35f : def.TorsoBladeDeg) + torsoMeleeExtraDeg);
 		if (Mathf.Abs(bladeTotalDeg) > 0.1f)
 		{
 			float bladeRad = Mathf.DegToRad(bladeTotalDeg);
@@ -2817,38 +2873,42 @@ public partial class AvatarRigController : Node3D
 		}
 
 		// Posicionar arma en AimPivot con ajuste automático de alcance para cualquier avatar (avatar_01..07)
+		// Si estamos en ADS 1ªP, las manos del avatar siguen directamente el modelo ADS de la cámara (cero manos flotando vacías!)
 		ActualizarAimPivotTransform();
-		Node3D modDer = _propsArma[_armaActual];
+		Node3D modDer = usandoAnclaAds ? _anclaArmaAds : _propsArma[_armaActual];
 		if (modDer == null || !GodotObject.IsInstanceValid(modDer)) return;
 
-		float maxReachSeguro = _armReach * 0.94f;
-		float shiftZ = 0.0f;
-		if (def.UsaIkDer && _boneRightUpperArmIdx >= 0)
+		if (!usandoAnclaAds)
 		{
-			Vector3 shRW = _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin;
-			Vector3 gRW = modDer.GlobalTransform * def.GripR;
-			float distR = shRW.DistanceTo(gRW);
-			if (distR > maxReachSeguro) shiftZ = Mathf.Max(shiftZ, distR - maxReachSeguro);
-		}
-		if (def.UsaIkIzq && !def.EsDual && _boneLeftUpperArmIdx >= 0)
-		{
-			Vector3 shLW = _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin;
-			Vector3 gLW = modDer.GlobalTransform * def.GripL;
-			float distL = shLW.DistanceTo(gLW);
-			if (distL > maxReachSeguro) shiftZ = Mathf.Max(shiftZ, distL - maxReachSeguro);
-		}
-		if (shiftZ > 0.002f)
-		{
-			float maxShift = _armaActual == 3
-				? (EnProne ? 0.18f : 0.035f)
-				: (EnProne ? 0.32f : 0.18f);
-			ActualizarAimPivotTransform(new Vector3(0.0f, 0.0f, Mathf.Min(shiftZ, maxShift)));
+			float maxReachSeguro = _armReach * 0.94f;
+			float shiftZ = 0.0f;
+			if (def.UsaIkDer && _boneRightUpperArmIdx >= 0)
+			{
+				Vector3 shRW = _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneRightUpperArmIdx).Origin;
+				Vector3 gRW = modDer.GlobalTransform * def.GripR;
+				float distR = shRW.DistanceTo(gRW);
+				if (distR > maxReachSeguro) shiftZ = Mathf.Max(shiftZ, distR - maxReachSeguro);
+			}
+			if (def.UsaIkIzq && !def.EsDual && _boneLeftUpperArmIdx >= 0)
+			{
+				Vector3 shLW = _skeleton.GlobalTransform * _skeleton.GetBoneGlobalPose(_boneLeftUpperArmIdx).Origin;
+				Vector3 gLW = modDer.GlobalTransform * def.GripL;
+				float distL = shLW.DistanceTo(gLW);
+				if (distL > maxReachSeguro) shiftZ = Mathf.Max(shiftZ, distL - maxReachSeguro);
+			}
+			if (shiftZ > 0.002f)
+			{
+				float maxShift = _armaActual == 3
+					? (EnProne ? 0.18f : 0.035f)
+					: (EnProne ? 0.32f : 0.18f);
+				ActualizarAimPivotTransform(new Vector3(0.0f, 0.0f, Mathf.Min(shiftZ, maxShift)));
+			}
 		}
 
 		if (_aimPivot == null || !GodotObject.IsInstanceValid(_aimPivot)) return;
 		// 6. Resolver IK de ambos brazos sobre los agarres reales (GripR / GripL) del arma activa
 		Transform3D xfDer = modDer.GlobalTransform;
-		Basis rigBasis = _aimPivot.GlobalTransform.Basis;
+		Basis rigBasis = usandoAnclaAds ? xfDer.Basis.Orthonormalized() : _aimPivot.GlobalTransform.Basis;
 
 		if (def.UsaIkDer)
 		{
@@ -2856,7 +2916,7 @@ public partial class AvatarRigController : Node3D
 			Vector3 targetDerW = xfDer * def.GripR;
 			Vector3 fingerDerW = (handRefBasis * def.FingerDirR).Normalized();
 			Vector3 palmDerW = (handRefBasis * def.PalmDirR).Normalized();
-			Vector3 poleDerW = (GlobalTransform.Basis * def.PoleR).Normalized();
+			Vector3 poleDerW = ((usandoAnclaAds ? rigBasis : GlobalTransform.Basis) * def.PoleR).Normalized();
 			ResolverIkBrazo(_boneRightShoulderIdx, _boneRightUpperArmIdx, _boneRightLowerArmIdx, _boneRightHandIdx,
 				targetDerW, fingerDerW, palmDerW, poleDerW, 0.052f, true);
 			AplicarCierreDedos(_dedosDer, _pulgarDer, def.CurlDer, true, def.DedoIndiceGatillo);
@@ -2864,13 +2924,19 @@ public partial class AvatarRigController : Node3D
 
 		if (def.UsaIkIzq)
 		{
-			Node3D modIzq = _armaActual == 1 && _propDualDeagleIzq != null ? _propDualDeagleIzq
-						  : (_armaActual == 2 && _propDualSmgIzq != null ? _propDualSmgIzq : modDer);
+			Node3D modIzq = usandoAnclaAds && _anclaArmaAdsIzq != null && GodotObject.IsInstanceValid(_anclaArmaAdsIzq)
+						  ? _anclaArmaAdsIzq
+						  : (_armaActual == 1 && _propDualDeagleIzq != null ? _propDualDeagleIzq
+						    : (_armaActual == 2 && _propDualSmgIzq != null ? _propDualSmgIzq : modDer));
 			Transform3D xfIzq = modIzq.GlobalTransform;
-			Vector3 targetIzqW = xfIzq * def.GripL;
+			// En ADS 1ªP de M16A2, bajar ligeramente el agarre izquierdo por debajo del guardamano para que nunca tape el alza/huequito en ningún ángulo!
+			Vector3 gripLLocal = (usandoAnclaAds && _armaActual == 0)
+				? (def.GripL + new Vector3(-0.006f, -0.028f, -0.045f))
+				: def.GripL;
+			Vector3 targetIzqW = xfIzq * gripLLocal;
 			Vector3 fingerIzqW = (rigBasis * def.FingerDirL).Normalized();
 			Vector3 palmIzqW = (rigBasis * def.PalmDirL).Normalized();
-			Vector3 poleIzqW = (GlobalTransform.Basis * def.PoleL).Normalized();
+			Vector3 poleIzqW = ((usandoAnclaAds ? rigBasis : GlobalTransform.Basis) * def.PoleL).Normalized();
 			ResolverIkBrazo(_boneLeftShoulderIdx, _boneLeftUpperArmIdx, _boneLeftLowerArmIdx, _boneLeftHandIdx,
 				targetIzqW, fingerIzqW, palmIzqW, poleIzqW, 0.052f, false);
 			AplicarCierreDedos(_dedosIzq, _pulgarIzq, def.CurlIzq, false, def.EsDual && def.DedoIndiceGatillo);

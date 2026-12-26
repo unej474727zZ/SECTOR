@@ -10,6 +10,8 @@ public partial class EnemigoIA : CharacterBody3D
 {
 	public bool EsPesado { get; private set; }
 	public bool EsSniper { get; private set; }
+	public bool ModoEmboscadaMision { get; private set; } = false;
+	public bool EstaDisparandoAhora => _tiempoFlash > 0.0f || _balasEnRafaga > 0;
 	public int EdificioAzoteaId { get; private set; } = -1;
 	public int Bando { get; private set; }
 	public float Hp { get; private set; }
@@ -48,6 +50,7 @@ public partial class EnemigoIA : CharacterBody3D
 	private bool _tieneVisionJugador = false;
 	private float _timerApuntadoJugador = 0.0f;
 	private float _cooldownDisparoJugador = 2.6f;
+	private float _intensidadEmboscada = 1.0f;
 	private StandardMaterial3D _matHazLaser;
 	private Godot.Collections.Array<Rid> _exclSelf;
 
@@ -88,6 +91,44 @@ public partial class EnemigoIA : CharacterBody3D
 		_tiempoNuevoDestino = (float)GD.RandRange(7.0, 14.0);
 
 		ConstruirVisualYColision(combate);
+	}
+
+	public bool EsHostilAr { get; private set; } = false;
+
+	/// <summary>
+	/// Configura el enemigo para combate AR en espacios interiores/exteriores reales:
+	/// siempre encara y presiona en rango cercano (3.5-7.8m), sin perderse tras edificios invisibles.
+	/// </summary>
+	public void ConfigurarModoAr()
+	{
+		EsHostilAr = true;
+		ModoEmboscadaMision = true;
+		_intensidadEmboscada = 0.85f;
+		_velocidad = EsPesado ? 2.6f : 3.3f;
+		_danoBala = EsPesado ? 5.0f : 3.5f;
+		HpMax = EsPesado ? 92.0f : 56.0f;
+		Hp = HpMax;
+		_cooldownRafaga = (float)GD.RandRange(0.45, 1.05);
+		_cooldownDisparoJugador = (float)GD.RandRange(0.35, 0.90);
+		_tiempoCambioStrafe = (float)GD.RandRange(0.85, 1.65);
+		_tieneVisionJugador = true;
+	}
+
+	/// <summary>
+	/// Activa modo combate intenso de emboscada contra el jugador (Misión 01 Fase 7):
+	/// alerta instantánea, flanqueo táctico agresivo, ráfagas intensas con trazadoras visibles y cobertura real.
+	/// </summary>
+	public void ConfigurarModoEmboscadaIntensa(float intensidad = 1.0f)
+	{
+		ModoEmboscadaMision = true;
+		_intensidadEmboscada = Mathf.Clamp(intensidad, 0.8f, 1.8f);
+		_velocidad = EsPesado ? 4.4f : 5.4f;
+		_danoBala = EsPesado ? 8.0f : 6.0f;
+		HpMax = EsPesado ? 135.0f : 82.0f;
+		Hp = HpMax;
+		_cooldownRafaga = (float)GD.RandRange(0.25, 0.75);
+		_cooldownDisparoJugador = (float)GD.RandRange(0.20, 0.65);
+		_tiempoCambioStrafe = (float)GD.RandRange(0.9, 1.8);
 	}
 
 	public void InicializarSniperAzotea(Vector3 pos, int edificioId, float radioAzotea, int oleada, Jugador jugador, GestorCombate combate, GestorDestruccion gestorDest, int bando = 0)
@@ -346,7 +387,7 @@ public partial class EnemigoIA : CharacterBody3D
 			}
 		}
 
-		if (!_combate.CombateActivo)
+		if (!_combate.CombateActivo && !ModoEmboscadaMision)
 		{
 			if (_hazLaser != null) _hazLaser.Visible = false;
 			Vector3 vQuiet = Velocity;
@@ -355,6 +396,13 @@ public partial class EnemigoIA : CharacterBody3D
 			vQuiet.Z = Mathf.MoveToward(vQuiet.Z, 0.0f, 12.0f * dt);
 			Velocity = vQuiet;
 			MoveAndSlide();
+			return;
+		}
+
+		// MODO EMBOSCADA INTENSA (Fase 7 Misión 01): combate activo directo contra el jugador!
+		if (ModoEmboscadaMision && !EsSniper && _jugador != null && IsInstanceValid(_jugador))
+		{
+			ProcesarModoEmboscadaIntensa(dt);
 			return;
 		}
 
@@ -446,8 +494,9 @@ public partial class EnemigoIA : CharacterBody3D
 				_hazLaser.Visible = mostrarLaser;
 				if (mostrarLaser)
 				{
+					float altJugLaser = _jugador != null ? ObtenerAlturaBlancoJugador() : 1.15f;
 					Vector3 targetPos = apuntandoAJugador
-						? _jugador.GlobalPosition + Vector3.Up * 1.15f
+						? _jugador.GlobalPosition + Vector3.Up * altJugLaser
 						: _objetivoNpc.GlobalPosition + Vector3.Up * 1.2f;
 					Vector3 oriLaser = _cuerpoVisual.GlobalPosition + GlobalTransform.Basis * new Vector3(0.26f, 1.18f, -0.52f);
 					Vector3 dL = targetPos - oriLaser;
@@ -583,26 +632,57 @@ public partial class EnemigoIA : CharacterBody3D
 		return _exclSelf ?? (_exclSelf = new Godot.Collections.Array<Rid> { GetRid() });
 	}
 
+	private float ObtenerAlturaBlancoJugador()
+	{
+		if (_jugador == null || !IsInstanceValid(_jugador)) return 1.18f;
+		if (_jugador.EnVehiculo) return 1.15f;
+		// En postura Prone (cuerpo a tierra), la cápsula física mide 0.65m (centro 0.325m): un muro/parapeto de 0.92m cubre 100% al avatar!
+		return _jugador.EnProne ? 0.32f : 1.18f;
+	}
+
+	private bool EsColliderDelJugador(object col)
+	{
+		if (col == null || _jugador == null || !IsInstanceValid(_jugador)) return false;
+		return col == _jugador
+			|| (col is VehiculoUrbano vu && vu == _jugador.VehiculoActual)
+			|| (col is MotoUrbana mo && mo == _jugador.MotoActual)
+			|| (col is TanqueT72 tq && tq == _jugador.TanqueActual)
+			|| (col is MiniTanquePuma pm && pm == _jugador.MiniTanqueActual)
+			|| (col is PickupTorretaM2 pk && pk == _jugador.PickupTorretaActual);
+	}
+
 	private bool ComprobarLineaVisionJugador()
 	{
 		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto || _jugador.EnModoDron || _jugador.ModoSandbox || _jugador.EnInspectorSandbox || _jugador.EscondidoEnTanqueAgua || DialogoMemeUi.EstaAbiertoGlobal)
 			return false;
+		if (EsSniper && _jugador.EnModoAr) return false;
 		float distSq = GlobalPosition.DistanceSquaredTo(_jugador.GlobalPosition);
-		if (distSq > 170.0f * 170.0f || distSq < 12.0f * 12.0f) return false;
+		if (EsHostilAr)
+		{
+			return distSq <= 42.0f * 42.0f && distSq >= 0.8f;
+		}
+		float minDist = ModoEmboscadaMision ? 1.2f : 12.0f;
+		float maxDist = ModoEmboscadaMision ? 120.0f : 170.0f;
+		if (distSq > maxDist * maxDist || distSq < minDist * minDist) return false;
 		var space = GetWorld3D().DirectSpaceState;
 		Vector3 origen = GlobalPosition + new Vector3(0, 1.48f, 0);
-		Vector3 destino = _jugador.GlobalPosition + new Vector3(0, 1.25f, 0);
+		float altBase = ObtenerAlturaBlancoJugador();
+		Vector3 destino = _jugador.GlobalPosition + new Vector3(0, altBase, 0);
 		if (_gestorDest != null && _gestorDest.SegmentoBloqueadoPorHumo(origen, destino)) return false;
-		var q = PhysicsRayQueryParameters3D.Create(origen, destino);
-		q.CollisionMask = 1;
-		q.Exclude = ObtenerExclSelf();
-		var hit = space.IntersectRay(q);
-		if (hit.Count == 0) return true;
-		var col = hit["collider"].Obj;
-		return col == _jugador
-			|| (col is VehiculoUrbano vu && vu == _jugador.VehiculoActual)
-			|| (col is MotoUrbana mo && mo == _jugador.MotoActual)
-			|| (col is TanqueT72 tq && tq == _jugador.TanqueActual);
+
+		// Comprobar tanto centro como parte superior real según postura (Prone = 0.30m/0.46m, De pie = 1.18m/1.50m)
+		float[] alturasTest = _jugador.EnProne ? new[] { 0.30f, 0.46f } : new[] { altBase, 1.50f };
+		foreach (float h in alturasTest)
+		{
+			Vector3 dstH = _jugador.GlobalPosition + new Vector3(0.0f, h, 0.0f);
+			var q = PhysicsRayQueryParameters3D.Create(origen, dstH);
+			q.CollisionMask = 1;
+			q.Exclude = ObtenerExclSelf();
+			var hit = space.IntersectRay(q);
+			if (hit.Count == 0) return true;
+			if (EsColliderDelJugador(hit["collider"].Obj)) return true;
+		}
+		return false;
 	}
 
 	private void DispararSniperContraJugador()
@@ -610,7 +690,8 @@ public partial class EnemigoIA : CharacterBody3D
 		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto || DialogoMemeUi.EstaAbiertoGlobal) return;
 
 		Vector3 origen = GlobalPosition + new Vector3(0, 1.38f, 0) + (-GlobalTransform.Basis.Z) * 0.55f;
-		Vector3 blancoBase = _jugador.GlobalPosition + new Vector3(0, 1.20f, 0);
+		float altBlanco = ObtenerAlturaBlancoJugador();
+		Vector3 blancoBase = _jugador.GlobalPosition + new Vector3(0, altBlanco, 0);
 		float dist = origen.DistanceTo(blancoBase);
 
 		if (_flashBoca != null)
@@ -628,24 +709,42 @@ public partial class EnemigoIA : CharacterBody3D
 		if (intentoEficaz)
 		{
 			Vector3 dir = (blancoBase - origen).Normalized();
-			var q = PhysicsRayQueryParameters3D.Create(origen, origen + dir * 185.0f);
+			var q = PhysicsRayQueryParameters3D.Create(origen, origen + dir * Mathf.Min(185.0f, dist + 6.0f));
 			q.CollisionMask = 1;
 			q.Exclude = ObtenerExclSelf();
 			var hit = space.IntersectRay(q);
 			Vector3 puntoFin = blancoBase;
-			bool golpeoJugador = true;
+			bool golpeoJugador = false;
 
 			if (hit.Count > 0)
 			{
 				puntoFin = hit["position"].AsVector3();
 				var col = hit["collider"].Obj;
-				bool esObjetivoJugador = col == _jugador
-					|| (col is VehiculoUrbano vu && vu == _jugador.VehiculoActual)
-					|| (col is MotoUrbana mo && mo == _jugador.MotoActual)
-					|| (col is TanqueT72 tq && tq == _jugador.TanqueActual);
-				if (!esObjetivoJugador && origen.DistanceSquaredTo(puntoFin) < origen.DistanceSquaredTo(blancoBase) - 2.2f)
+				if (EsColliderDelJugador(col))
 				{
-					// El jugador alcanzó a cubrirse detrás de una pared/árbol/edificio antes del tiro!
+					golpeoJugador = true;
+				}
+				else
+				{
+					// El muro, parapeto, árbol o edificio detuvo la bala de forma 100% física!
+					golpeoJugador = false;
+					_gestorDest?.CrearPuffVfx(puntoFin, Vector3.Up * 1.2f, 0.14f, 0.55f, 0.35f, new Color(0.95f, 0.85f, 0.55f, 0.85f), true);
+				}
+			}
+			else
+			{
+				// Verificar que absolutamente ningún muro bloquea el segmento exacto hasta el cuerpo del jugador
+				var qCheck = PhysicsRayQueryParameters3D.Create(origen, blancoBase);
+				qCheck.CollisionMask = 1;
+				qCheck.Exclude = ObtenerExclSelf();
+				var hitCheck = space.IntersectRay(qCheck);
+				if (hitCheck.Count == 0 || EsColliderDelJugador(hitCheck["collider"].Obj))
+				{
+					golpeoJugador = !_jugador.EnProne;
+				}
+				else
+				{
+					puntoFin = hitCheck["position"].AsVector3();
 					golpeoJugador = false;
 					_gestorDest?.CrearPuffVfx(puntoFin, Vector3.Up * 1.2f, 0.14f, 0.55f, 0.35f, new Color(0.95f, 0.85f, 0.55f, 0.85f), true);
 				}
@@ -765,6 +864,190 @@ public partial class EnemigoIA : CharacterBody3D
 			_balasEnRafaga = EsSniper ? 1 : 3;
 			_cooldownEntreBalas = 0.0f;
 			_cooldownRafaga = EsSniper ? (float)GD.RandRange(2.4, 4.0) : (float)GD.RandRange(1.5, 2.8);
+		}
+	}
+
+	private void ProcesarModoEmboscadaIntensa(float dt)
+	{
+		if (_jugador.EstaMuerto)
+		{
+			Velocity = new Vector3(0.0f, IsOnFloor() ? 0.0f : Velocity.Y - _gravedad * dt, 0.0f);
+			MoveAndSlide();
+			return;
+		}
+
+		float intervaloS = _esMovil ? 0.34f : 0.22f;
+		_acumSensor += dt;
+		if (_acumSensor >= intervaloS)
+		{
+			_acumSensor = 0.0f;
+			_tieneVisionJugador = ComprobarLineaVisionJugador();
+			Vector3 dJ = (_jugador.GlobalPosition - GlobalPosition) with { Y = 0.0f };
+			if (dJ.LengthSquared() > 0.04f) ActualizarSensorObstaculos(dJ.Normalized());
+
+			if (GlobalPosition.DistanceSquaredTo(_ultimaPosChequeo) < 0.05f)
+			{
+				_tiempoAtascado += intervaloS;
+				if (_tiempoAtascado > 0.85f)
+				{
+					_dirStrafe = -_dirStrafe;
+					if (IsOnFloor()) Velocity = new Vector3(Velocity.X, 5.2f, Velocity.Z);
+					_tiempoAtascado = 0.0f;
+				}
+			}
+			else _tiempoAtascado = 0.0f;
+			_ultimaPosChequeo = GlobalPosition;
+		}
+
+		_tiempoCambioStrafe -= dt;
+		if (_tiempoCambioStrafe <= 0.0f)
+		{
+			_tiempoCambioStrafe = (float)GD.RandRange(0.95, 2.05);
+			_dirStrafe = -_dirStrafe;
+		}
+
+		Vector3 deltaJ = _jugador.GlobalPosition - GlobalPosition;
+		float distJ = deltaJ.Length();
+		Vector3 dirH = new Vector3(deltaJ.X, 0.0f, deltaJ.Z);
+		dirH = dirH.LengthSquared() > 0.01f ? dirH.Normalized() : Vector3.Forward;
+
+		// Girar rápido para encarar al jugador siempre
+		float yawTarget = Mathf.Atan2(-dirH.X, -dirH.Z);
+		Rotation = new Vector3(0.0f, Mathf.LerpAngle(Rotation.Y, yawTarget, Mathf.Clamp(dt * 11.5f, 0.0f, 1.0f)), 0.0f);
+
+		// Movimiento táctico agresivo: avanzar presionando si está lejos, flanquear / strafear veloz en rango de tiroteo
+		Vector3 lat = new Vector3(-dirH.Z, 0.0f, dirH.X) * _dirStrafe;
+		Vector3 dirMov;
+		float velObj;
+		float distMinCombate = EsHostilAr ? 3.5f : 8.5f;
+		float distMaxCombate = EsHostilAr ? 7.8f : 26.0f;
+		if (!_tieneVisionJugador || distJ > distMaxCombate)
+		{
+			// Avanzar rodeando obstáculos y buscando línea de tiro franca
+			dirMov = (dirH * 0.84f + lat * 0.42f).Normalized().Rotated(Vector3.Up, EsHostilAr ? 0.0f : _anguloDesvio);
+			velObj = _velocidad * 1.08f;
+		}
+		else if (distJ < distMinCombate)
+		{
+			// Mantener distancia táctica flanqueando hacia atrás/costado
+			dirMov = (lat * 0.82f - dirH * 0.55f).Normalized().Rotated(Vector3.Up, EsHostilAr ? 0.0f : _anguloDesvio * 0.5f);
+			velObj = _velocidad * 0.90f;
+		}
+		else
+		{
+			// Combate a media distancia: strafe ágil con ligera presión hacia adelante
+			dirMov = (lat * 0.86f + dirH * 0.36f).Normalized().Rotated(Vector3.Up, EsHostilAr ? 0.0f : _anguloDesvio * 0.5f);
+			velObj = _velocidad * 0.88f;
+		}
+
+		Vector3 vel = Velocity;
+		if (!IsOnFloor()) vel.Y -= _gravedad * dt;
+		vel.X = Mathf.Lerp(vel.X, dirMov.X * velObj, Mathf.Clamp(dt * 8.5f, 0.0f, 1.0f));
+		vel.Z = Mathf.Lerp(vel.Z, dirMov.Z * velObj, Mathf.Clamp(dt * 8.5f, 0.0f, 1.0f));
+		Velocity = vel;
+		MoveAndSlide();
+
+		// Ráfagas automáticas intensas contra el jugador con trazadoras visibles, fuego de supresión y cobertura física real
+		if (_tieneVisionJugador && distJ <= 92.0f)
+		{
+			if (_balasEnRafaga > 0)
+			{
+				_cooldownEntreBalas -= dt;
+				if (_cooldownEntreBalas <= 0.0f)
+				{
+					DispararBalaEmboscadaContraJugador(distJ);
+					_balasEnRafaga--;
+					_cooldownEntreBalas = EsPesado ? 0.11f : 0.135f;
+				}
+			}
+			else
+			{
+				_cooldownRafaga -= dt;
+				if (_cooldownRafaga <= 0.0f)
+				{
+					_balasEnRafaga = EsPesado ? GD.RandRange(5, 7) : GD.RandRange(3, 5);
+					_cooldownEntreBalas = 0.0f;
+					_cooldownRafaga = (float)GD.RandRange(0.55, 1.25) / _intensidadEmboscada;
+				}
+			}
+		}
+		else
+		{
+			_balasEnRafaga = 0;
+		}
+
+		if (GlobalPosition.Y < -20.0f) QueueFree();
+	}
+
+	private void DispararBalaEmboscadaContraJugador(float dist)
+	{
+		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto) return;
+
+		Vector3 origen = GlobalPosition + new Vector3(0.0f, 1.38f, 0.0f) + (-GlobalTransform.Basis.Z) * 0.58f;
+		float altBlanco = ObtenerAlturaBlancoJugador();
+		Vector3 blanco = _jugador.GlobalPosition + new Vector3(0.0f, altBlanco, 0.0f);
+
+		if (_flashBoca != null)
+		{
+			_flashBoca.Visible = true;
+			_tiempoFlash = 0.065f;
+		}
+
+		float volDist = Mathf.Clamp(1.0f - (dist / 95.0f), 0.20f, 0.88f);
+		if (_balasEnRafaga % 2 == 1) _gestorDest?.Audio?.ReproducirDisparoEnemigo(volDist * 0.72f);
+
+		// Precisión intensa y emocionante (~30-36% de impacto directo si estás expuesto, 65% ráfagas de supresión rozando alrededor)
+		bool disparoPreciso = GD.Randf() < (EsPesado ? 0.36f : 0.30f);
+		Vector3 dir = (blanco - origen).Normalized();
+		float disp = disparoPreciso
+			? Mathf.Lerp(0.012f, 0.032f, Mathf.Clamp(dist / 75.0f, 0.0f, 1.0f))
+			: Mathf.Lerp(0.065f, 0.115f, Mathf.Clamp(dist / 75.0f, 0.0f, 1.0f));
+		dir = (dir + new Vector3(
+			(float)GD.RandRange(-disp, disp),
+			(float)GD.RandRange(-disp * 0.55f, disp * 0.65f),
+			(float)GD.RandRange(-disp, disp)
+		)).Normalized();
+
+		var space = GetWorld3D().DirectSpaceState;
+		Vector3 fin = origen + dir * Mathf.Min(110.0f, dist + 14.0f);
+		var q = PhysicsRayQueryParameters3D.Create(origen, fin);
+		q.CollisionMask = 1;
+		q.Exclude = ObtenerExclSelf();
+		var hit = space.IntersectRay(q);
+
+		Vector3 puntoFin = fin;
+		bool golpeoJugador = false;
+		if (hit.Count > 0)
+		{
+			puntoFin = hit["position"].AsVector3();
+			if (EsColliderDelJugador(hit["collider"].Obj))
+			{
+				golpeoJugador = true;
+			}
+			else
+			{
+				// Muro/cobertura física bloqueó el impacto: chispas/polvo real en la pared!
+				_gestorDest?.CrearPuffVfx(puntoFin, Vector3.Up * 1.0f, 0.11f, 0.42f, 0.26f, new Color(0.95f, 0.86f, 0.58f, 0.85f), true);
+			}
+		}
+
+		_combate?.CrearTrazadora(origen, puntoFin, esEnemiga: true);
+
+		if (golpeoJugador)
+		{
+			if (_jugador.EnMoto && _jugador.MotoActual != null)
+			{
+				_jugador.MotoActual.RecibirDano(_danoBala * 1.4f, puntoFin, dir * 2.5f, MotoUrbana.TipoDanoMoto.BalaCalibreMedio, desdeRed: false, origenAtacante: origen);
+				_jugador.RecibirDano(_danoBala * 0.75f, origen);
+			}
+			else if (_jugador.EnVehiculoUrbano && _jugador.VehiculoActual != null)
+			{
+				_jugador.VehiculoActual.RecibirDano(_danoBala * 1.4f, puntoFin, dir * 2.2f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestorDest);
+			}
+			else
+			{
+				_jugador.RecibirDano(_danoBala, origen);
+			}
 		}
 	}
 

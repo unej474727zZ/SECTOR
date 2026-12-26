@@ -628,11 +628,14 @@ public partial class CorotoReactivo : RigidBody3D
 	{
 		if (Destruido) return;
 		Destruido = true;
-		Vector3 pos = GlobalPosition + Vector3.Up * 0.2f;
-		float radio = Tipo == TipoCoroto.BombonaGas ? 5.2f : 3.8f;
-		float dano = Tipo == TipoCoroto.BombonaGas ? 175.0f : 120.0f;
+		Vector3 pos = GlobalPosition + Vector3.Up * 0.30f;
+		bool esBombona = Tipo == TipoCoroto.BombonaGas;
+		float radio = esBombona ? 11.8f : 8.6f;
+		float dano = esBombona ? 380.0f : 250.0f;
+		float impulso = esBombona ? 26.0f : 19.0f;
+		float danoEst = esBombona ? 1120.0f : 740.0f;
 		QueueFree();
-		_gestor?.DetonarExplosion(pos, radio, dano, 13.5f, GestorDestruccion.OrigenExplosion.BombonaGas);
+		_gestor?.DetonarExplosion(pos, radio, dano, impulso, GestorDestruccion.OrigenExplosion.BombonaGas, danoEstructuralMax: danoEst);
 	}
 
 	public override void _PhysicsProcess(double delta)

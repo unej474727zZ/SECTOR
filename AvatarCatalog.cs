@@ -62,6 +62,8 @@ public static class AvatarCatalog
 		return string.IsNullOrWhiteSpace(req) ? "player_01" : req;
 	}
 
+	public static bool EsAvatarFemenino(int avatarId) => avatarId == 0 || avatarId == 4 || avatarId == 5;
+
 	public const string RutaAnimLibrary = "res://assets/animations/humanoid_combat.res";
 	public const string RutaJumpOss = "res://assets/animations/jump_oss.res";
 	public const string RutaLocoIdle = "res://assets/animations/loco_idle.res";
