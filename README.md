@@ -86,7 +86,8 @@
 
 - **Mapa Real de Maracay (Sector 5 / La Coromoto):** Más de **1,164 edificios destructibles** construidos desde huellas reales (*Google Open Buildings v3*), alturas satelitales (*Open Buildings 2.5D*), vialidad de *OpenStreetMap / Overture Maps* y relieve real (*AWS Terrarium DEM*). Incluye **Parque Santos Michelena**, **Estadio José Pérez Colmenares** y **Estadio Hermanos Ghersi**.
 - **Destrucción Física con Jolt Physics:** Fachadas, pisos, techos, vidrios rompibles, gasolineras explosivas con reacción en cadena e interiores visitables llenos de mobiliario ("corotos") reactivo.
-- **Modo Realidad Aumentada / Mixta (AR) Nativo en Android:** Puente Java nativo (`Sector5ArBridge.java`) usando **Camera2 (640×360 16:9)** + **Sensores 9-DoF / 6-DoF** + **GPS (`LocationManager`)** sin depender de ARCore.
+- **Modo Realidad Aumentada / Mixta (AR / VR-Ready) Nativo en Android:** Puente Java nativo (`Sector5ArBridge.java`) usando **Camera2 HD 16:9 (640×360)** + **Sensores 9-DoF / 6-DoF** (control híbrido táctil + giroscopio para jugar de pie o sentado) + **GPS (`LocationManager`)** sin depender de ARCore, con enemigos procedurales AR, pool cero-GC para VFX/trazadoras, audio dedicado de impactos AR y captura colaborativa de mapas al VPS.
+- **Hitos Fotorrealistas Reales de La Coromoto (`HitosCoromotoManager.cs`):** Reconstruidos con fotografías HDR reales rectificadas del sector (`texturas_hitos/`): **Iglesia Nuestra Señora de Coromoto** (fachada real con frontón, cruz, pendón jubilar, rampa con balaustrada y cerco perimetral), **Panadería Pastelería Charcutería La Nueva Mansión del Trigo IV, C.A.** (marquesina inclinada roja/dorada en esquina, piedra laja PBR, banner navideño, tachas peatonales y **Rigo Licorería Sports Bar**), **cuadra real de Calle Aragua junto a Casa #70** (casa 2 plantas con santamaría azul, muro verde menta con portón blanco y frente de Casa #70), **FETRARAGUA** (edificio azul/crema, Salón de Eventos y valla real), **muro desgastado con cartel "SE VENDE TERRENO"** de la parcela vecina y **casa rosada** frente a la Iglesia.
 - **Misión 01 — Persecución en Maracay:** Narrativa cinematográfica con 34 transmisiones de radio militar, 7 perfiles de voz por avatar, persecución con vehículos, SPz Puma, moto y RPG.
 - **Combate Completo (19 Armas + La Hora del Kung Fu):** Desde armas de fuego y lanzallamas hasta katana, motosierra, gancho táctico, dron FPV, ataque orbital satelital y combate cuerpo a cuerpo Kung Fu (`Jab → Cross → Hook`, `Hurricane Kick`, bloqueo, roll y slide).
 - **Clima Extremo y Cielo Astronómico Real:** Ciclo real 24h, lluvia, tormenta eléctrica, huracán con granizo e inundación, tornado EF-4, binoculares astronómicos (`10x–45x`) y paso orbital real de la **Estación Espacial Internacional (ISS)**.
@@ -231,9 +232,10 @@ Además de los archivos grabados/generados, [`AudioDestruccion.cs`](AudioDestruc
 
 ## 🎨 Texturas PBR y Shaders GLSL Personalizados
 
-### Texturas PBR (`texturas_pbr/` — 22 mapas Albedo + Normal)
+### Texturas PBR (`texturas_pbr/` — 22 mapas Albedo + Normal) y Hitos Reales (`texturas_hitos/` — 14 texturas)
 - **Poly Haven (CC0 1.0):** `asfalto_albedo/normal.png` (`clean_asphalt`) y `corteza_albedo/normal.png` (`bark_brown_02`).
 - **Materiales Urbanos y Tropicales de Maracay:** `acera_albedo/normal.png`, `fachada_friso_albedo/normal.png`, `ladrillo_albedo/normal.png`, `techo_platabanda_albedo/normal.png`, `techo_teja_albedo/normal.png`, `techo_zinc_albedo/normal.png`, `grama_albedo.png`, `suelo_normal.png`, `hojas_tropical_albedo/normal.png`, `palma_hoja_albedo/normal.png`.
+- **Hitos Fotorrealistas Propios de La Coromoto (`texturas_hitos/` — 12 texturas rectificadas + 2 mapas PBR normal):** `iglesia_fachada_coromoto.png`, `fetraragua_valla.jpg`, `panaderia_toldo_frente.jpg`, `panaderia_toldo_esquina.jpg`, `panaderia_banner_jamon.jpg`, `piedra_laja_maracay_albedo.jpg` + `_normal.png`, `licoreria_rigo_valla.jpg`, `muro_se_vende_puerta.jpg`, `muro_blanco_ladrillo_albedo.jpg` + `_normal.png`, `cuadra_muro_verde_menta.jpg`, `cuadra_porton_negro.jpg`, `casa_rosada_porton_blanco.jpg`.
 
 ### Shaders Personalizados (`shaders/` — 19 archivos `.gdshader`)
 - **Terreno y Arquitectura (PC + variante optimizada `_movil`):** `asfalto_maracay.gdshader`, `asfalto_maracay_movil.gdshader`, `fachada_maracay.gdshader`, `fachada_maracay_movil.gdshader`, `suelo_urbano_maracay.gdshader`, `suelo_urbano_maracay_movil.gdshader`, `ladrillo_roto.gdshader`, `follaje_maracay.gdshader`.
@@ -245,9 +247,9 @@ Además de los archivos grabados/generados, [`AudioDestruccion.cs`](AudioDestruc
 
 ## 🏗️ Arquitectura del Proyecto (C#, Android AR y VPS)
 
-El proyecto consta de **81 scripts C# (.NET)** en la raíz, un **puente nativo Android Java** y **6 microservicios Python** para el VPS:
+El proyecto consta de **82 scripts C# (.NET)** en la raíz, un **puente nativo Android Java** y **6 microservicios Python** para el VPS:
 
-- **Núcleo de Mundo y Destrucción:** `Mundo.cs`, `AmbientacionMaracay.cs`, `EdificioDestructible.cs`, `EdificioInterior.cs`, `GestorDestruccion.cs`, `PiezaEstructural.cs`, `VidrioRompible.cs`, `ExplosionGasolineraVfx.cs`, `EstadiosMaracay.cs`, `ParqueSantosMichelena.cs`.
+- **Núcleo de Mundo, Hitos Reales y Destrucción:** `Mundo.cs`, `AmbientacionMaracay.cs`, `HitosCoromotoManager.cs`, `EdificioDestructible.cs`, `EdificioInterior.cs`, `GestorDestruccion.cs`, `PiezaEstructural.cs`, `VidrioRompible.cs`, `ExplosionGasolineraVfx.cs`, `EstadiosMaracay.cs`, `ParqueSantosMichelena.cs`.
 - **Jugador, Combate y Misión:** `Jugador.cs`, `AvatarCatalog.cs`, `AvatarRigController.cs`, `GestorCombate.cs`, `EfectosArmas3D.cs`, `MiraBalisticaAvanzada.cs`, `ControlesTactiles.cs`, `SistemaMisiones.cs`, `MisionPersecucionDirector.cs`, `EfectosCinematicosMision.cs`.
 - **Vehículos, IA y Multitudes:** `TanqueT72.cs`, `MiniTanquePuma.cs`, `MotoUrbana.cs`, `VehiculoUrbano.cs`, `AutobusSectorZero.cs`, `GestorVehiculosUrbanos.cs`, `EnemigoIA.cs`, `EnemigoArProcedural.cs`, `CivilesPanico.cs`, `GestorMultitudProximidad.cs`.
 - **Modo AR Nativo:** `ModoArManager.cs`, `ArMapaCapturaCola.cs` + puente Java en [`android_overrides/src/main/java/com/godot/game/Sector5ArBridge.java`](android_overrides/src/main/java/com/godot/game/Sector5ArBridge.java) y [`GodotApp.java`](android_overrides/src/main/java/com/godot/game/GodotApp.java).
@@ -286,11 +288,9 @@ El proyecto consta de **81 scripts C# (.NET)** en la raíz, un **puente nativo A
 
 ## ⚙️ Compilación Local y CI/CD Automático (GitHub Releases)
 
-### Compilación automática en la nube (GitHub Actions)
-Cada `push` a `main` (o ejecución manual desde la pestaña **Actions**) ejecuta **[`.github/workflows/build-android-release.yml`](.github/workflows/build-android-release.yml)**:
-1. Compila `sector5.csproj` con .NET 8/9 y exporta el APK (`arm64-v8a`) con **Godot 4.7.2 Mono** aplicando `android_overrides/`.
-2. Alinea a 16 KB (`zipalign`), firma con **v1+v2+v3** (`apksigner`) y verifica la integridad del APK.
-3. Publica automáticamente `Sector5_Maracay.apk`, `Sector5_Maracay_v<versión>.apk` y `SHA256SUMS.txt` en **[GitHub Releases (`latest`)](https://github.com/unej474727zZ/SECTOR/releases/latest)**.
+### Compilación automática 24/7 en VPS y GitHub Actions
+- **Auto-Builder 24/7 en VPS (`sector5-ci-watcher.service`):** vigila `origin main` cada 45 segundos; al detectar un `push` (incluso con la PC apagada desde Antigravity Mobile), compila el APK con Godot 4.7.2 Mono + .NET 9 + Gradle, lo firma con la misma clave de PC y actualiza el portal y la consola en vivo en **`http://162.35.32.113/maracay/ci_live.html`**.
+- **GitHub Actions ([`.github/workflows/build-android-release.yml`](.github/workflows/build-android-release.yml)):** listo para compilar y publicar en **[GitHub Releases (`latest`)](https://github.com/unej474727zZ/SECTOR/releases/latest)**.
 
 > **Nota sobre firma consistente PC ⇄ GitHub:** Si configuras el secreto `ANDROID_DEBUG_KEYSTORE_BASE64` en *Settings → Secrets and variables → Actions* con tu `debug.keystore` en Base64, los APKs generados por GitHub se instalarán encima de los compilados en tu PC sin pedir desinstalar.
 
