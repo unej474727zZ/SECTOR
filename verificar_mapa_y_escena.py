@@ -273,7 +273,7 @@ def check_assets_and_exports():
 
 
 def check_disasters_hud_and_radio():
-    print("\n[6/6] Verificando Tornado EF-4 destructivo, colisiones de escombros, HUD sin marco, Pantalla 3D fija y Radio continua...")
+    print("\n[6/7] Verificando Tornado EF-4 destructivo, colisiones de escombros, HUD sin marco, Pantalla 3D fija y Radio continua...")
     clima_cs = read_text(os.path.join(PROJECT_DIR, "ClimaExtremoMaracay.cs"))
     ed_dest_cs = read_text(os.path.join(PROJECT_DIR, "EdificioDestructible.cs"))
     des_cs = read_text(os.path.join(PROJECT_DIR, "DesastresCatastroficosMaracay.cs"))
@@ -333,6 +333,113 @@ def check_disasters_hud_and_radio():
         ok(f"Radio de emergencia continua verificada ({len(radio_wavs)} boletines ElevenLabs listos).")
 
 
+def check_vehicles_hud_and_ar_quest():
+    print("\n[7/7] Verificando estabilidad física de chatarra, indicadores HUD (Tanque/NVG) y Side Quest AR Operación Perímetro Real...")
+    veh_cs = read_text(os.path.join(PROJECT_DIR, "VehiculoUrbano.cs"))
+    des_cs = read_text(os.path.join(PROJECT_DIR, "DesastresCatastroficosMaracay.cs"))
+    jug_cs = read_text(os.path.join(PROJECT_DIR, "Jugador.cs"))
+    ar_cs = read_text(os.path.join(PROJECT_DIR, "ModoArManager.cs"))
+    sis_cs = read_text(os.path.join(PROJECT_DIR, "SistemaMisiones.cs"))
+    cfg = read_text(EXPORT_CFG)
+    op_path = os.path.join(PROJECT_DIR, "OperacionPerimetroAr.cs")
+
+    # 1. Clamp vertical por orientación + freeze de vehículos destruidos (cero rebote infinito en aceras)
+    if "offsetMinY" not in veh_cs or "_rebotesSueloDestruido" not in veh_cs:
+        err("VehiculoUrbano.cs no usa clamp vertical por orientación ni contador de estabilización para autos destruidos!")
+    elif "vt.Nodo.Visible = false;" not in des_cs:
+        err("DesastresCatastroficosMaracay.cs no limpia visualmente los vehículos tragados al cerrar la grieta!")
+    else:
+        ok("Estabilización de autos destruidos en aceras y limpieza de autos tragados verificadas.")
+
+    # 2. Indicadores PC en barra superior: Tanque ([U] Barreminas / [O] Escotilla) + Pie ([I] NVG / [Z] Luz)
+    if "[U] Barreminas" not in jug_cs or "[O] Escotilla" not in jug_cs:
+        err("Falta indicador [U] Barreminas / [O] Escotilla en la barra superior de controles del Tanque T-72!")
+    elif "[I] NVG" not in jug_cs or "[Z] Luz" not in jug_cs:
+        err("Falta indicador [I] NVG / [Z] Luz en la barra superior de controles a pie!")
+    else:
+        ok("Indicadores de controles HUD verificados ([U] Barreminas, [O] Escotilla, [I] NVG y [Z] Luz).")
+
+    # 3. Side Quest AR: Operación Perímetro Real + 5 voces radio + export_presets.cfg
+    if not os.path.isfile(op_path):
+        err("No existe OperacionPerimetroAr.cs!")
+    else:
+        op_cs = read_text(op_path)
+        req_op = ["Fase1Brecha", "Fase2Enjambre", "Fase3AsaltoAereo", "Fase4JefeNodriza", "GeneradorEscudoAr", "CajaSuministroAr", "Engine.TimeScale = 1.0"]
+        faltan_op = [t for t in req_op if t not in op_cs]
+        if faltan_op:
+            err(f"OperacionPerimetroAr.cs incompleto, faltan: {faltan_op}")
+        elif "IdSideQuestArPerimetro" not in sis_cs or "OperacionAr" not in ar_cs:
+            err("OperacionPerimetroAr no está integrado en SistemaMisiones.cs o ModoArManager.cs!")
+        elif "assets/audio/ar_mision/*" not in cfg:
+            err("export_presets.cfg no incluye 'assets/audio/ar_mision/*'!")
+        else:
+            ar_wavs = [
+                "perimetro_fase1_brecha.wav",
+                "perimetro_fase2_kamikaze.wav",
+                "perimetro_fase3_asalto.wav",
+                "perimetro_fase4_nodriza.wav",
+                "perimetro_victoria_extraccion.wav",
+            ]
+            faltan_arw = [w for w in ar_wavs if not os.path.isfile(os.path.join(PROJECT_DIR, "assets", "audio", "ar_mision", w))]
+            if faltan_arw:
+                err(f"Faltan audios tácticos de Operación Perímetro Real: {faltan_arw}")
+            else:
+                ok("Side Quest AR 'Operación Perímetro Real' (4 fases, 3 generadores, cajas paracaídas, slow-mo y 5 voces radio) verificada.")
+
+
+def check_mision_apocalipsis():
+    print("\n[8/8] Verificando Campaña 5 Etapas 'Misión 03 · Apocalipsis en Maracay', acceso físico al abismo/cráter y 8 voces ElevenLabs...")
+    apo_path = os.path.join(PROJECT_DIR, "MisionApocalipsisDirector.cs")
+    mundo_cs = read_text(os.path.join(PROJECT_DIR, "Mundo.cs"))
+    jug_cs = read_text(os.path.join(PROJECT_DIR, "Jugador.cs"))
+    sis_cs = read_text(os.path.join(PROJECT_DIR, "SistemaMisiones.cs"))
+    cfg = read_text(EXPORT_CFG)
+
+    if not os.path.isfile(apo_path):
+        err("No existe MisionApocalipsisDirector.cs!")
+        return
+
+    apo_cs = read_text(apo_path)
+    req_apo = [
+        "PrologoEclipse",
+        "Etapa1RescateAbismo",
+        "Etapa2GasYBoveda",
+        "Etapa3EscapeMeteorito",
+        "Etapa4CorazonCrater",
+        "Etapa5EvacuacionFinal",
+        "SupervivenciaInfinita",
+        "ActualizarAccesoFisicoAbismoYCrater",
+        "EscombroRescateApocalipsis",
+    ]
+    faltan = [t for t in req_apo if t not in apo_cs]
+    if faltan:
+        err(f"MisionApocalipsisDirector.cs incompleto, faltan: {faltan}")
+    elif "CuerposSuperficieSuelo" not in mundo_cs or "DirectorApocalipsis" not in mundo_cs:
+        err("Mundo.cs no registra CuerposSuperficieSuelo o DirectorApocalipsis!")
+    elif "GlobalPosition.Y < -36.0f" not in jug_cs:
+        err("Jugador.cs mantiene umbral Y < -20m que teletransportaría al jugador fuera de la grieta de 22m!")
+    elif "IdMision03Apocalipsis" not in sis_cs:
+        err("Falta IdMision03Apocalipsis en SistemaMisiones.cs!")
+    elif "assets/audio/mision_apocalipsis/*" not in cfg:
+        err("export_presets.cfg no incluye 'assets/audio/mision_apocalipsis/*'!")
+    else:
+        wavs = [
+            "apo_prologo.wav",
+            "apo_etapa1_abismo.wav",
+            "apo_auxilio_abismo.wav",
+            "apo_etapa2_gas_boveda.wav",
+            "apo_etapa3_escape.wav",
+            "apo_etapa4_crater.wav",
+            "apo_etapa5_evacuacion.wav",
+            "apo_victoria.wav",
+        ]
+        faltan_w = [w for w in wavs if not os.path.isfile(os.path.join(PROJECT_DIR, "assets", "audio", "mision_apocalipsis", w))]
+        if faltan_w:
+            err(f"Faltan audios WAV de Misión 03 Apocalipsis: {faltan_w}")
+        else:
+            ok("Campaña 5 Etapas 'Apocalipsis en Maracay' + acceso físico al abismo/cráter + Supervivencia infinita + 8 voces ElevenLabs verificados.")
+
+
 def main():
     print("=====================================================================")
     print("  VALIDADOR AUTOMÁTICO DE MAPA, FÍSICA, ESQUINAS Y ASSETS — SECTOR 5 ")
@@ -343,6 +450,8 @@ def main():
     check_interiores_exclusions()
     check_assets_and_exports()
     check_disasters_hud_and_radio()
+    check_vehicles_hud_and_ar_quest()
+    check_mision_apocalipsis()
 
     print("\n---------------------------------------------------------------------")
     if errores:

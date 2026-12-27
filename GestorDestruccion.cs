@@ -1721,9 +1721,34 @@ public partial class GestorDestruccion : Node3D
 			return;
 		}
 
+		// Impacto sobre escombro rompible de rescate en Misión 03 Apocalipsis
+		if (col is MisionApocalipsisDirector.EscombroRescateApocalipsis escApo)
+		{
+			bool roto = escApo.RecibirGolpe(danoEff);
+			_jugador?.MostrarConfirmacionImpacto(roto);
+			return;
+		}
+
+		// Impacto directo sobre generadores de escudo / cajas de suministro de Operación Perímetro Real AR
+		if (col is OperacionPerimetroAr.GeneradorEscudoAr genAr)
+		{
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
+			bool destGen = genAr.RecibirDano(danoEff, hitPos);
+			_jugador?.MostrarConfirmacionImpacto(destGen);
+			return;
+		}
+		if (col is OperacionPerimetroAr.CajaSuministroAr cajaAr)
+		{
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
+			cajaAr.Abrir(hitPos);
+			_jugador?.MostrarConfirmacionImpacto(true);
+			return;
+		}
+
 		// Impacto directo sobre soldado enemigo o enemigo procedural AR (drones, torretas, orbes)
 		if (col is EnemigoArProcedural eneAr)
 		{
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
 			CrearPuffVfx(hitPos, hitNormal * 2.0f + Vector3.Up * 0.4f, 0.16f, 0.52f, 0.22f, new Color(1.0f, 0.85f, 0.28f, 0.94f), true);
 			bool murioAr = eneAr.RecibirDano(danoEff, hitPos, direccion * (4.5f * factorEst), esExplosion: false);
 			_jugador?.MostrarConfirmacionImpacto(murioAr);
@@ -1975,8 +2000,21 @@ public partial class GestorDestruccion : Node3D
 			CrearPuffVfx(hitPos, Vector3.Up * 2.4f, 0.34f, 1.25f, 0.42f, new Color(1.0f, 0.42f, 0.08f, 0.88f), true);
 			RegistrarZonaFuego(hitPos, radio: 2.35f, duracion: 8.5f, intensidad: 1.05f, fuente: "llamas de lanzallamas");
 
-			if (col is EnemigoArProcedural eneArLlama)
+			if (col is OperacionPerimetroAr.GeneradorEscudoAr genLlama)
 			{
+				_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
+				bool destG = genLlama.RecibirDano(24.0f, hitPos);
+				_jugador?.MostrarConfirmacionImpacto(destG);
+			}
+			else if (col is OperacionPerimetroAr.CajaSuministroAr cajaLlama)
+			{
+				_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
+				cajaLlama.Abrir(hitPos);
+				_jugador?.MostrarConfirmacionImpacto(true);
+			}
+			else if (col is EnemigoArProcedural eneArLlama)
+			{
+				_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
 				bool murioAr = eneArLlama.RecibirDano(24.0f, hitPos, direccion * 2.2f, esExplosion: false);
 				_jugador?.MostrarConfirmacionImpacto(murioAr);
 			}
@@ -2106,8 +2144,28 @@ public partial class GestorDestruccion : Node3D
 		Vector3 hitNormal = hit["normal"].AsVector3();
 		Node col = hit["collider"].Obj as Node;
 
-		if (col is EnemigoArProcedural eneArSierra)
+		if (col is MisionApocalipsisDirector.EscombroRescateApocalipsis escApoSierra)
 		{
+			_audio?.ReproducirImpacto();
+			bool roto = escApoSierra.RecibirGolpe(55.0f);
+			_jugador?.MostrarConfirmacionImpacto(roto);
+		}
+		else if (col is OperacionPerimetroAr.GeneradorEscudoAr genSierra)
+		{
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
+			_audio?.ReproducirImpacto();
+			bool destG = genSierra.RecibirDano(54.0f, hitPos);
+			_jugador?.MostrarConfirmacionImpacto(destG);
+		}
+		else if (col is OperacionPerimetroAr.CajaSuministroAr cajaSierra)
+		{
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
+			cajaSierra.Abrir(hitPos);
+			_jugador?.MostrarConfirmacionImpacto(true);
+		}
+		else if (col is EnemigoArProcedural eneArSierra)
+		{
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
 			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 3.0f + Vector3.Up * 1.1f, 0.18f, 0.60f, 0.24f, new Color(1.0f, 0.84f, 0.25f, 0.95f), true);
 			_audio?.ReproducirImpacto();
 			bool murioAr = eneArSierra.RecibirDano(54.0f, hitPos, direccion * 6.5f, esExplosion: false);
@@ -2401,9 +2459,30 @@ public partial class GestorDestruccion : Node3D
 		bool dejarMarcaSuperficie = true;
 		bool audioYaReproducido = false;
 
-		if (col is EnemigoArProcedural eneArMelee)
+		if (col is MisionApocalipsisDirector.EscombroRescateApocalipsis escApoMelee)
 		{
 			dejarMarcaSuperficie = false;
+			bool roto = escApoMelee.RecibirGolpe(esPalanca ? 80.0f : 40.0f);
+			_jugador?.MostrarConfirmacionImpacto(roto);
+		}
+		else if (col is OperacionPerimetroAr.GeneradorEscudoAr genMelee)
+		{
+			dejarMarcaSuperficie = false;
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
+			bool destG = genMelee.RecibirDano(danoNpc * 1.1f, hitPos);
+			_jugador?.MostrarConfirmacionImpacto(destG);
+		}
+		else if (col is OperacionPerimetroAr.CajaSuministroAr cajaMelee)
+		{
+			dejarMarcaSuperficie = false;
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
+			cajaMelee.Abrir(hitPos);
+			_jugador?.MostrarConfirmacionImpacto(true);
+		}
+		else if (col is EnemigoArProcedural eneArMelee)
+		{
+			dejarMarcaSuperficie = false;
+			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
 			bool murioAr = eneArMelee.RecibirDano(danoNpc * 1.1f, hitPos, imp, esExplosion: esPalanca);
 			_jugador?.MostrarConfirmacionImpacto(murioAr);
 			CrearPuffVfx(hitPos, hitNormal * 2.5f + Vector3.Up * 0.8f, 0.14f, 0.48f, 0.22f, new Color(0.86f, 0.86f, 0.28f, 0.94f), true);

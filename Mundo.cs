@@ -34,6 +34,8 @@ public partial class Mundo : Node3D
 	public MiniTanquePuma MiniTanqueActivo { get; set; }
 	public EfectosCinematicosMision EfectosMision { get; private set; }
 	public MisionPersecucionDirector DirectorMision { get; private set; }
+	public MisionApocalipsisDirector DirectorApocalipsis { get; private set; }
+	public List<StaticBody3D> CuerposSuperficieSuelo { get; } = new();
 	public MenuPausaStartUi MenuPausaStart { get; private set; }
 	public ModoArManager ModoAr { get; private set; }
 	public Material MaterialEdificiosChunk => _matEdificios;
@@ -865,12 +867,26 @@ public partial class Mundo : Node3D
 		// 8I. Modo Misiones o Modo Visor AR Mixta
 		if (SistemaMisiones.EnModoMision && jugador != null)
 		{
-			EfectosMision = new EfectosCinematicosMision();
-			AddChild(EfectosMision);
+			if (SistemaMisiones.MisionSeleccionadaId == SistemaMisiones.IdSideQuestArPerimetro && ModoAr != null)
+			{
+				SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.VisorArMixta;
+				ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoArConSideQuest);
+			}
+			else if (SistemaMisiones.MisionSeleccionadaId == SistemaMisiones.IdMision03Apocalipsis)
+			{
+				DirectorApocalipsis = new MisionApocalipsisDirector();
+				AddChild(DirectorApocalipsis);
+				DirectorApocalipsis.Inicializar(this, jugador);
+			}
+			else
+			{
+				EfectosMision = new EfectosCinematicosMision();
+				AddChild(EfectosMision);
 
-			DirectorMision = new MisionPersecucionDirector();
-			AddChild(DirectorMision);
-			DirectorMision.Inicializar(this, jugador, EfectosMision);
+				DirectorMision = new MisionPersecucionDirector();
+				AddChild(DirectorMision);
+				DirectorMision.Inicializar(this, jugador, EfectosMision);
+			}
 		}
 		else if (SistemaMisiones.EnModoArMixta && ModoAr != null)
 		{
@@ -1178,11 +1194,17 @@ public partial class Mundo : Node3D
 
 	private void CrearMotoEn(Vector3 pos, float yawRad)
 	{
+		SpawnearMotoMision(pos, yawRad);
+	}
+
+	public MotoUrbana SpawnearMotoMision(Vector3 pos, float yawRad)
+	{
 		var moto = new MotoUrbana();
 		AddChild(moto);
 		moto.Inicializar(this, Gestor, Combate, pos + new Vector3(0, 0.25f, 0), yawRad);
 		_motos.Add(moto);
 		TelemetriaLive.Info("MOTO", $"Moto Urbana desplegada en ({pos.X:F1}, {pos.Y:F1}, {pos.Z:F1})");
+		return moto;
 	}
 
 	public TanqueT72 ObtenerTanqueCercano(Vector3 pos, float maxDist)
@@ -2409,6 +2431,7 @@ public partial class Mundo : Node3D
 		body.AddChild(new CollisionShape3D { Name = "ColisionTerreno", Shape = shape });
 
 		AddChild(body);
+		CuerposSuperficieSuelo.Add(body);
 	}
 
 	private static Texture2D _texAsfPbr, _normAsfPbr, _texAceraPbr, _normAceraPbr;
@@ -3069,6 +3092,11 @@ public partial class Mundo : Node3D
 			if (nombre.StartsWith("Calles_", StringComparison.OrdinalIgnoreCase) || nombre == "Veredas")
 			{
 				body.SetMeta("is_road_surface", true);
+				CuerposSuperficieSuelo.Add(body);
+			}
+			else if (nombre.StartsWith("Quebradas", StringComparison.OrdinalIgnoreCase))
+			{
+				CuerposSuperficieSuelo.Add(body);
 			}
 			body.AddChild(new MeshInstance3D
 			{

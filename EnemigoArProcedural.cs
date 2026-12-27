@@ -50,6 +50,13 @@ public partial class EnemigoArProcedural : CharacterBody3D
 	};
 
 	public event Action<Vector3> AlDesplegarKamikaze;
+	public event Action<EnemigoArProcedural, bool> AlMorir;
+	public Func<Vector3> ObtenerObjetivoPersonalizado { get; set; }
+	public bool OrbitarObjetivoPersonalizado { get; set; } = false;
+	public Action<float, Vector3> AlDanarObjetivoPersonalizado { get; set; }
+	public bool EscudoInvulnerablePorGeneradores { get; set; } = false;
+	public bool EsJefeMision { get; set; } = false;
+	private float _cooldownAvisoGeneradores = 0.0f;
 
 	private Jugador _jugador;
 	private GestorCombate _combate;
@@ -304,6 +311,36 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		Name = $"EnemigoAr_{tipo}";
 		ConstruirGeometria();
 		ConstruirHudFlotante();
+	}
+
+	public void ConfigurarEscaladoMision(float multHp, float multEscudo, string nombrePersonalizado = null, int puntosPersonalizados = -1)
+	{
+		HpMax = Mathf.Max(15.0f, HpMax * multHp);
+		Hp = HpMax;
+		if (EscudoMax > 0.0f)
+		{
+			EscudoMax = Mathf.Max(20.0f, EscudoMax * multEscudo);
+			EscudoHp = EscudoMax;
+		}
+		if (!string.IsNullOrEmpty(nombrePersonalizado))
+		{
+			_nombreBase = nombrePersonalizado;
+			if (_etiqueta != null) _etiqueta.Text = _nombreBase;
+		}
+		if (puntosPersonalizados > 0) _puntosBaja = puntosPersonalizados;
+		ActualizarBarras();
+	}
+
+	public void RomperEscudoPorGeneradores()
+	{
+		EscudoInvulnerablePorGeneradores = false;
+		EscudoHp = 0.0f;
+		if (_mallaEscudo != null) _mallaEscudo.Visible = false;
+		if (_barraEscudoFill != null) _barraEscudoFill.Visible = false;
+		_gestor?.CrearOndaChoqueHorizontal(GlobalPosition, 5.2f, 0.36f);
+		_gestor?.CrearFlashLuzTemporal(GlobalPosition, 16.0f, 9.0f, 0.25f);
+		_gestor?.Audio?.ReproducirChispaElectrica(GlobalPosition);
+		ActualizarBarras();
 	}
 
 	private void AgregarRotorEn(Node3D padre, Vector3 pos, float esc, bool conProtector)
@@ -948,6 +985,18 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		// 1. Escudo de energía rompible primero (DronPesado / DronNodriza)
 		if (EscudoHp > 0.0f)
 		{
+			if (EscudoInvulnerablePorGeneradores)
+			{
+				_timerFlashEscudo = 0.22f;
+				_gestor?.Audio?.ReproducirChispaElectrica(GlobalPosition);
+				_gestor?.CrearPuffVfx(puntoImpacto, Vector3.Up * 1.1f, 0.24f, 0.90f, 0.24f, new Color(1.00f, 0.86f, 0.22f, 0.94f), true);
+				if (_cooldownAvisoGeneradores <= 0.0f)
+				{
+					_cooldownAvisoGeneradores = 2.6f;
+					_combate?.MostrarAlerta("⚡ ¡ESCUDO PROTEGIDO! DESTRUYE LOS GENERADORES ORBITALES CIAN PRIMERO", 2.0f);
+				}
+				return false;
+			}
 			float absDano = esExplosion ? dano * 1.25f : dano;
 			EscudoHp = Mathf.Max(0.0f, EscudoHp - absDano);
 			_timerFlashEscudo = 0.16f;
@@ -990,7 +1039,7 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		if (Hp <= 0.0f)
 		{
 			bool kamAereo = Tipo == TipoEnemigoAr.DronKamikaze && _jugador != null && GlobalPosition.DistanceTo(_jugador.GlobalPosition) > 2.2f;
-			if (!EsVolador || Tipo == TipoEnemigoAr.DronKamikaze || esExplosion)
+			if (!EsJefeMision && (!EsVolador || Tipo == TipoEnemigoAr.DronKamikaze || esExplosion))
 			{
 				ExplotarYMorir(porIntercepcionAerea: kamAereo);
 			}
@@ -998,12 +1047,12 @@ public partial class EnemigoArProcedural : CharacterBody3D
 			{
 				// Caída dramática girando en llamas hasta estrellarse y explotar!
 				EnCaidaFatal = true;
-				_timerCaida = 1.35f;
-				_velCaida = (impulso * 0.42f) + new Vector3((float)GD.RandRange(-2.6, 2.6), 1.8f, (float)GD.RandRange(-2.6, 2.6));
-				_giroCaida = new Vector3((float)GD.RandRange(-8, 8), (float)GD.RandRange(-11, 11), (float)GD.RandRange(-8, 8));
+				_timerCaida = EsJefeMision ? 1.55f : 1.35f;
+				_velCaida = (impulso * (EsJefeMision ? 0.22f : 0.42f)) + new Vector3((float)GD.RandRange(-2.2, 2.2), EsJefeMision ? 2.4f : 1.8f, (float)GD.RandRange(-2.2, 2.2));
+				_giroCaida = new Vector3((float)GD.RandRange(-7, 7), (float)GD.RandRange(-11, 11), (float)GD.RandRange(-7, 7));
 				if (_laser != null) _laser.Visible = false;
-				if (_etiqueta != null) _etiqueta.Text = "⚠ ¡DERIBADO!";
-				_gestor?.Audio?.ReproducirBaja(false);
+				if (_etiqueta != null) _etiqueta.Text = EsJefeMision ? "🔥 ¡NODRIZA CAYENDO!" : "⚠ ¡DERRIBADO!";
+				_gestor?.Audio?.ReproducirBaja(EsJefeMision);
 			}
 			return true;
 		}
@@ -1079,6 +1128,7 @@ public partial class EnemigoArProcedural : CharacterBody3D
 			? $"🎯 ¡KAMIKAZE INTERCEPTADO EN EL AIRE! (+{pts} pts)"
 			: $"💥 {_nombreBase} DESTRUIDO (+{pts} pts)";
 		_combate?.MostrarAlerta(msg, 1.65f);
+		AlMorir?.Invoke(this, porIntercepcionAerea);
 		QueueFree();
 	}
 
@@ -1088,6 +1138,7 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		float dt = Mathf.Clamp((float)delta, 0.001f, 0.06f);
 		_tiempoVida += dt;
 		if (_cooldownEsquivaOrbe > 0.0f) _cooldownEsquivaOrbe -= dt;
+		if (_cooldownAvisoGeneradores > 0.0f) _cooldownAvisoGeneradores -= dt;
 
 		ActualizarCohetesHeli(dt);
 
@@ -1165,6 +1216,10 @@ public partial class EnemigoArProcedural : CharacterBody3D
 
 		Vector3 posJug = _jugador.GlobalPosition;
 		Vector3 blancoJug = posJug + Vector3.Up * 1.28f;
+		Vector3 blancoObj = ObtenerObjetivoPersonalizado != null ? ObtenerObjetivoPersonalizado() : blancoJug;
+		Vector3 posRefSuelo = (OrbitarObjetivoPersonalizado && ObtenerObjetivoPersonalizado != null)
+			? new Vector3(blancoObj.X, posJug.Y, blancoObj.Z)
+			: posJug;
 
 		if (_knockback.LengthSquared() > 0.01f)
 		{
@@ -1175,26 +1230,26 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		switch (Tipo)
 		{
 			case TipoEnemigoAr.DronKamikaze:
-				ProcesarKamikaze(dt, blancoJug);
+				ProcesarKamikaze(dt, blancoObj);
 				return;
 			case TipoEnemigoAr.TorretaTripode:
-				ProcesarTorreta(dt, posJug, blancoJug);
+				ProcesarTorreta(dt, posJug, blancoObj);
 				return;
 			case TipoEnemigoAr.AranaMecanica:
-				ProcesarArana(dt, posJug, blancoJug);
+				ProcesarArana(dt, posRefSuelo, blancoObj);
 				return;
 		}
 
 		// Órbita aérea 360° (DronTactico, DronPesado, OrbeCentinela, MiniHeliArtillado, DronNodriza)
 		_anguloOrbita += _velOrbita * dt;
 		float bob = Mathf.Sin(_tiempoVida * 2.1f + _faseBob) * 0.34f;
-		Vector3 posObj = posJug + new Vector3(
+		Vector3 posObj = posRefSuelo + new Vector3(
 			Mathf.Cos(_anguloOrbita) * _radioOrbita,
 			_alturaRelObj + bob,
 			Mathf.Sin(_anguloOrbita) * _radioOrbita);
 		GlobalPosition = GlobalPosition.Lerp(posObj, Mathf.Clamp(dt * 2.6f, 0.0f, 1.0f));
 
-		Vector3 dirMirar = blancoJug - GlobalPosition;
+		Vector3 dirMirar = blancoObj - GlobalPosition;
 		if (dirMirar.LengthSquared() > 0.01f)
 		{
 			float yaw = Mathf.Atan2(-dirMirar.X, -dirMirar.Z);
@@ -1203,7 +1258,7 @@ public partial class EnemigoArProcedural : CharacterBody3D
 			Rotation = new Vector3(pitchX, Mathf.LerpAngle(Rotation.Y, yaw, dt * 6.0f), Mathf.Lerp(Rotation.Z, bankZ, dt * 4.0f));
 		}
 
-		ProcesarDisparoLaser(dt, GlobalPosition, blancoJug);
+		ProcesarDisparoLaser(dt, GlobalPosition, blancoObj);
 
 		// Mini-Heli: lanza micro-cohete visible cada pocos segundos
 		if (Tipo == TipoEnemigoAr.MiniHeliArtillado)
@@ -1212,7 +1267,7 @@ public partial class EnemigoArProcedural : CharacterBody3D
 			if (_cooldownCoheteHeli <= 0.0f)
 			{
 				_cooldownCoheteHeli = (float)GD.RandRange(4.2, 6.2);
-				LanzarMicroCoheteHeli(blancoJug);
+				LanzarMicroCoheteHeli(blancoObj);
 			}
 		}
 
@@ -1236,7 +1291,10 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		float dist = dir.Length();
 		if (dist < 1.45f)
 		{
-			_jugador?.RecibirDano(12.0f, GlobalPosition);
+			if (AlDanarObjetivoPersonalizado != null)
+				AlDanarObjetivoPersonalizado(16.0f, GlobalPosition);
+			else
+				_jugador?.RecibirDano(12.0f, GlobalPosition);
 			ExplotarYMorir(porIntercepcionAerea: false);
 			return;
 		}
@@ -1457,6 +1515,10 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		Vector3 fin = origen + dir * Mathf.Min(24.0f, origen.DistanceTo(blancoJug) + 4.0f);
 		_combate?.CrearTrazadora(origen, fin, esEnemiga: true);
 		_gestor?.Audio?.ReproducirDisparoEnemigo(0.45f);
-		_jugador?.RecibirDano((Tipo == TipoEnemigoAr.DronPesado || Tipo == TipoEnemigoAr.DronNodriza) ? 5.0f : 3.0f, origen);
+		float dmg = (Tipo == TipoEnemigoAr.DronPesado || Tipo == TipoEnemigoAr.DronNodriza) ? 5.0f : 3.0f;
+		if (AlDanarObjetivoPersonalizado != null)
+			AlDanarObjetivoPersonalizado(dmg, origen);
+		else
+			_jugador?.RecibirDano(dmg, origen);
 	}
 }

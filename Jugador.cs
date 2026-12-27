@@ -4496,7 +4496,7 @@ public partial class Jugador : CharacterBody3D
 			ProcesarModoCaminar(inputDir, corriendo, dt);
 		}
 
-		if (!_modoDron && !EnTolvaPickup && GlobalPosition.Y < -20.0f) SpawnAleatorioTotal();
+		if (!_modoDron && !EnTolvaPickup && GlobalPosition.Y < -36.0f) SpawnAleatorioTotal();
 
 		ActualizarAnimacionArmaYCamara(dt, inputDir);
 		ActualizarObjetoCargado(dt, inputDir);
@@ -4945,6 +4945,7 @@ public partial class Jugador : CharacterBody3D
 			SoltarObjetoSuave();
 			return;
 		}
+		if (!EnVehiculo && _mundo.DirectorApocalipsis != null && _mundo.DirectorApocalipsis.IntentarInteractuarCercano(GlobalPosition)) return;
 		if (!EnVehiculo && _mundo.Tactico != null && _mundo.Tactico.IntentarInteractuarPoiCercano(GlobalPosition)) return;
 		if (!EnVehiculo && IntentarInteractuarConEntorno()) return;
 		AlternarVehiculoMovil();
@@ -5405,6 +5406,12 @@ public partial class Jugador : CharacterBody3D
 	{
 		if (_cohetesRpg < minCohetes) _cohetesRpg = minCohetes;
 		if (equiparAhora) SeleccionarArma(ArmaTipo.Rpg, salirDeCasual: true);
+	}
+
+	public void EquiparArmaPesadaAr(bool usarTwinDshk)
+	{
+		if (_cohetesRpg < 8) _cohetesRpg = 8;
+		SeleccionarArma(usarTwinDshk ? ArmaTipo.TwinDshk : ArmaTipo.Rpg, salirDeCasual: true);
 	}
 
 	public void MontarEnTolvaPickup(Node3D anclaTolva, bool equiparM16 = true)
@@ -6338,6 +6345,7 @@ public partial class Jugador : CharacterBody3D
 	{
 		if (EstaMuerto || _mundo?.Tactico == null) return;
 		_mundo.Tactico.ActivarPulsoSonar(GlobalPosition, esSuperRadar: false);
+		_mundo.DirectorApocalipsis?.NotificarPulsoSonar();
 		_tactil?.QueueRedraw();
 	}
 
@@ -6510,6 +6518,7 @@ public partial class Jugador : CharacterBody3D
 			if (_balasCargador == 0) IniciarRecarga();
 		}
 
+		if (EnModoAr) _mundo?.ModoAr?.OperacionAr?.RegistrarDisparoJugador();
 		ObtenerRayoMira(out Vector3 origen, out Vector3 dir);
 		Vector3? origenVisual = (_adsMecanicaPeso > 0.25f && _camara != null)
 			? (_camara.GlobalPosition + dir * 0.55f - _camara.GlobalTransform.Basis.Y * 0.04f)
@@ -8693,7 +8702,9 @@ public partial class Jugador : CharacterBody3D
 					: $"CARGANDO {_tanqueActual.CooldownCanon:F1}s";
 				string estTact = _tanqueActual.OrugasRotas ? " | ORUGAS K.O."
 							   : (_tanqueActual.OpticasCegadas ? " | ÓPTICAS K.O." : "");
-				string barTxt = _tanqueActual.TieneBarreminas && _tanqueActual.CargasBarreminas > 0 ? $" | BARREM:{_tanqueActual.CargasBarreminas}" : "";
+				string barTxt = _tanqueActual.TieneBarreminas && _tanqueActual.CargasBarreminas > 0
+					? $" | [U] BARREM:{_tanqueActual.CargasBarreminas}"
+					: " | [U] BARREM:OFF";
 				string luzTxt = (_mundo.Clima?.LucesAutomaticasActivas ?? false) ? " | FAROS: ON" : "";
 				_armaLabel.Text = _esMovil
 					? $"T-72 URAL | 125mm: {estadoCanon}{estTact}{barTxt}"
@@ -9215,13 +9226,18 @@ public partial class Jugador : CharacterBody3D
 
 		if (!EnVehiculo && string.IsNullOrEmpty(EtiquetaInteraccionCercana))
 		{
-			string etqPoi = _mundo?.Tactico?.ObtenerEtiquetaPoiCercano(GlobalPosition) ?? "";
-			if (!string.IsNullOrEmpty(etqPoi)) EtiquetaInteraccionCercana = etqPoi;
+			string etqApo = _mundo?.DirectorApocalipsis?.ObtenerEtiquetaInteraccionCercana(GlobalPosition) ?? "";
+			if (!string.IsNullOrEmpty(etqApo)) EtiquetaInteraccionCercana = etqApo;
 			else
 			{
-				var pProx = _mundo?.Interiores?.BuscarPuertaCercana(GlobalPosition + Vector3.Up * 1.1f, 2.25f);
-				if (pProx != null) EtiquetaInteraccionCercana = pProx.Abierta ? "CERRAR" : "ABRIR";
-				else if (_mundo?.Interiores?.BuscarAscensorConJugadorDentro(GlobalPosition) != null) EtiquetaInteraccionCercana = "AZOTEA";
+				string etqPoi = _mundo?.Tactico?.ObtenerEtiquetaPoiCercano(GlobalPosition) ?? "";
+				if (!string.IsNullOrEmpty(etqPoi)) EtiquetaInteraccionCercana = etqPoi;
+				else
+				{
+					var pProx = _mundo?.Interiores?.BuscarPuertaCercana(GlobalPosition + Vector3.Up * 1.1f, 2.25f);
+					if (pProx != null) EtiquetaInteraccionCercana = pProx.Abierta ? "CERRAR" : "ABRIR";
+					else if (_mundo?.Interiores?.BuscarAscensorConJugadorDentro(GlobalPosition) != null) EtiquetaInteraccionCercana = "AZOTEA";
+				}
 			}
 		}
 		if (prevInter != EtiquetaInteraccionCercana)
@@ -9268,15 +9284,24 @@ public partial class Jugador : CharacterBody3D
 			}
 			else if (EnTanque)
 			{
-				txtAtajos = "[WASD] Conducir [Q] Turbo [Esp] Freno [Izq] 125mm [Der] 12.7mm [X] Sonar [I] NVG [J] Gráficos [L] Etiq [E] Salir";
+				string barAtj = (_tanqueActual.TieneBarreminas && _tanqueActual.CargasBarreminas > 0) ? "[U] Barreminas:ON" : "[U] Barreminas";
+				string nvgT = _nvgActivo ? "[I] NVG:ON" : "[I] NVG";
+				txtAtajos = $"[WASD] Conducir [Q] Turbo [Esp] Freno [Izq] 125mm [Der] 12.7mm {barAtj} [O] Escotilla [V] Vista [X] Sonar {nvgT} [J] Gráf [L] Etiq [E] Salir";
 			}
 			else if (EnMiniTanque)
 			{
-				txtAtajos = "[WASD] Conducir [Q] Turbo [Esp] Freno | AUTOFIRE 30mm Activo ([Izq] Manual) [Rueda] Zoom [V] Vista [E] Salir";
+				string nvgM = _nvgActivo ? "[I] NVG:ON" : "[I] NVG";
+				txtAtajos = $"[WASD] Conducir [Q] Turbo [Esp] Freno | AUTOFIRE 30mm ([Izq] Manual) [Rueda] Zoom [V] Vista {nvgM} [E] Salir";
 			}
 			else if (EnMoto)
 			{
-				txtAtajos = "[WASD] Conducir [Q] Turbo [Esp] Freno [Izq] Subfusil [Der] Granada [V] Vista [E] Bajar";
+				string nvgMo = _nvgActivo ? "[I] NVG:ON" : "[I] NVG";
+				txtAtajos = $"[WASD] Conducir [Q] Turbo [Esp] Freno [Izq] Subfusil [Der] Granada [V] Vista {nvgMo} [E] Bajar";
+			}
+			else if (EnVehiculoUrbano)
+			{
+				string nvgV = _nvgActivo ? "[I] NVG:ON" : "[I] NVG";
+				txtAtajos = $"[WASD] Conducir [Esp] Freno [Z] Bocina [V] Vista {nvgV} [M] Mapa [N] Clima [E] Bajar";
 			}
 			else if (EnAsiento)
 			{
@@ -9284,16 +9309,19 @@ public partial class Jugador : CharacterBody3D
 			}
 			else if (_modoDron)
 			{
-				txtAtajos = "[G/F6] 19 Armas [Num8] Subir [Num2] Bajar [Q] Turbo [+/-] Zoom [Izq] Atacar [N] Clima [F] Salir";
+				string nvgD = _nvgActivo ? "[I] NVG:ON" : "[I] NVG";
+				txtAtajos = $"[G/F6] 19 Armas [Num8] Subir [Num2] Bajar [Q] Turbo [+/-] Zoom [Izq] Atacar [N] Clima {nvgD} [F] Salir";
 			}
 			else
 			{
 				string usarStr = NecesitaUsar ? " [E] Usar" : "";
 				string tanqueStr = (!EsPartidaVps && !SistemaMisiones.EnModoMision) ? " [T] Tanque" : "";
+				string nvgStr = _nvgActivo ? " [I] NVG:ON" : " [I] NVG";
+				string luzStr = _linternaModo == 1 ? " [Z] Luz:ON" : (_linternaModo == 2 ? " [Z] Luz:OFF" : " [Z] Luz");
 				string redStr = (RedMultijugador.Instancia != null && RedMultijugador.Instancia.EsMultijugadorActivo)
 					? $" | Sala:{RedMultijugador.Instancia.TotalJugadoresConectados}"
 					: "";
-				txtAtajos = $"[G/F6] 19 Armas{usarStr} [Tab] Mochila [M] Mapa [N] Clima{tanqueStr} [Y] Moto [V] 1ª/3ª [Shift] Voz [F] Dron{redStr}";
+				txtAtajos = $"[G/F6] 19 Armas{usarStr} [Tab] Mochila [M] Mapa [N] Clima{nvgStr}{luzStr}{tanqueStr} [Y] Moto [V] 1ª/3ª [Shift] Voz [F] Dron{redStr}";
 			}
 			_lblAtajosPc.Text = txtAtajos;
 			Font fAtj = ThemeDB.FallbackFont;

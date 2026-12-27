@@ -92,8 +92,14 @@ public partial class DesastresCatastroficosMaracay : Node3D
 	// ===== 3. METEORITO CATASTRÓFICO =====
 	public bool MeteoritoActivo { get; private set; } = false;
 	public bool MeteoritoEnCuentaRegresiva => MeteoritoActivo && !_metImpactado;
+	public bool MeteoritoImpactado => _metImpactado;
 	public float MeteoritoTiempoRestante => _metTiempoRestante;
 	public Vector3 MeteoritoPuntoImpacto => _metImpactoPos;
+	public Vector3 CraterCentro => _craterCentro;
+	public float CraterRadio => _craterRadio;
+	public bool CraterActivo => _craterActivo;
+	public PantallaAlertaDesastre3D PantallaAlerta => _pantallaAlerta;
+	public bool PausarRespawnMeteoritoPorMision { get; set; } = false;
 
 	private bool _metImpactado = false;
 	private float _metTiempoRestante = 0.0f;
@@ -302,6 +308,24 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			float y = _mundo.ObtenerAlturaSuelo(p2.X, p2.Y);
 			AgregarFocoIncendio(new Vector3(p2.X, y, p2.Y), 4.2f, 65.0f, "fuga de gas por terremoto");
 		}
+	}
+
+	/// <summary>
+	/// Abre o realinea la falla sísmica de 22m exactamente sobre un segmento dado para campañas (Misión 03 Apocalipsis).
+	/// </summary>
+	public void AbrirFallaEnSegmentoMision(Vector2 segA, Vector2 segB, float anchoObj = 8.4f)
+	{
+		LimpiarFallaSolo();
+		if (_mundo == null) return;
+		_grietaA = segA;
+		_grietaB = segB;
+		Vector2 mid = segA.Lerp(segB, 0.5f);
+		_grietaSueloY = _mundo.ObtenerAlturaSuelo(mid.X, mid.Y);
+		_grietaAnchoActual = anchoObj;
+		_grietaAnchoObj = anchoObj;
+		_grietaActiva = true;
+		ConstruirGeometriaFallaAbismal();
+		SincronizarShadersTerreno();
 	}
 
 	private void ConstruirGeometriaFallaAbismal()
@@ -1102,21 +1126,26 @@ public partial class DesastresCatastroficosMaracay : Node3D
 
 	private void IniciarMeteorito()
 	{
+		LanzarMeteoritoMision(18.0f, null);
+	}
+
+	public void LanzarMeteoritoMision(float duracionSeg, Vector3? objetivoForzado = null)
+	{
 		MeteoritoActivo = true;
 		_metImpactado = false;
 		_metNumeroOleada++;
-		_metDuracionTotal = 18.0f;
+		_metDuracionTotal = Mathf.Clamp(duracionSeg, 10.0f, 60.0f);
 		_metTiempoRestante = _metDuracionTotal;
 		_metTimerPostImpacto = 0.0f;
 		_metVoz10sEmitida = false;
 		_metAudioCaidaEmitido = false;
 		_timerBeepCuenta = 0.5f;
 
-		// Elegir zona de impacto visible delante del jugador (~68-96m) sobre una zona urbana/edificios
+		// Elegir zona de impacto visible delante del jugador (~68-96m) o forzada por misión
 		Vector3 posJ = ObtenerPosJugador();
 		Vector3 fwd = ObtenerForwardCamaraXZ();
 		Vector3 right = new Vector3(-fwd.Z, 0.0f, fwd.X);
-		Vector3 target = posJ + fwd * (float)GD.RandRange(68.0, 96.0) + right * (float)GD.RandRange(-18.0, 18.0);
+		Vector3 target = objetivoForzado ?? (posJ + fwd * (float)GD.RandRange(68.0, 96.0) + right * (float)GD.RandRange(-18.0, 18.0));
 		target.Y = _mundo != null ? _mundo.ObtenerAlturaSuelo(target.X, target.Z) : posJ.Y;
 		_metImpactoPos = target;
 
@@ -1256,7 +1285,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			_craterCalor = Mathf.Max(0.18f, _craterCalor - dt * 0.015f);
 			ActualizarDatosPantallaMeteorito();
 
-			if (_metTimerPostImpacto >= 26.0f)
+			if (!PausarRespawnMeteoritoPorMision && _metTimerPostImpacto >= 26.0f)
 			{
 				IniciarMeteorito();
 			}
@@ -1867,6 +1896,23 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		{
 			_fallaRaiz.QueueFree();
 			_fallaRaiz = null;
+		}
+		// Ocultar limpiamente los vehículos ya tragados por la grieta para que jamás queden asomados/enterrados en la acera plana
+		for (int i = 0; i < _vehiculosTragados.Count; i++)
+		{
+			var vt = _vehiculosTragados[i];
+			if (vt.Nodo == null || !IsInstanceValid(vt.Nodo)) continue;
+			vt.Nodo.Visible = false;
+			vt.Nodo.GlobalPosition = new Vector3(vt.PosBase.X, -85.0f, vt.PosBase.Z);
+			if (vt.Nodo is RigidBody3D rb)
+			{
+				rb.LinearVelocity = Vector3.Zero;
+				rb.AngularVelocity = Vector3.Zero;
+				rb.FreezeMode = RigidBody3D.FreezeModeEnum.Static;
+				rb.Freeze = true;
+				rb.CollisionLayer = 0;
+				rb.CollisionMask = 0;
+			}
 		}
 		_edificiosTragados.Clear();
 		_vehiculosTragados.Clear();

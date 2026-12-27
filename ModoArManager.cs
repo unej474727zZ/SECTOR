@@ -103,6 +103,8 @@ public partial class ModoArManager : Node3D
 	private Button _btnBiciHd;
 	private Button _btnSalirAr;
 	public bool ModoBiciHdActivo { get; private set; } = false;
+	public OperacionPerimetroAr OperacionAr { get; private set; }
+	private Button _btnPerimetroAr;
 	private StyleBoxFlat _sbTopAr;
 	private readonly Dictionary<Button, StyleBoxFlat> _sbBtnAr = new();
 	private readonly Dictionary<Button, StyleBoxFlat> _sbBtnArPress = new();
@@ -162,6 +164,10 @@ public partial class ModoArManager : Node3D
 	public bool PuntoEnUi(Vector2 pos)
 	{
 		if (!ArActivo || _capaHudAr == null || !_capaHudAr.Visible) return false;
+		if (OperacionAr != null && OperacionAr.PuntoEnUi(pos))
+			return true;
+		if (_btnPerimetroAr != null && _btnPerimetroAr.Visible && _btnPerimetroAr.GetGlobalRect().Grow(10.0f).HasPoint(pos))
+			return true;
 		if (_panelControlesAr != null && _panelControlesAr.Visible && _panelControlesAr.GetGlobalRect().Grow(12.0f).HasPoint(pos))
 			return true;
 		if (_panelTopAr != null && _panelTopAr.Visible && _panelTopAr.GetGlobalRect().Grow(8.0f).HasPoint(pos))
@@ -213,6 +219,10 @@ public partial class ModoArManager : Node3D
 		ConstruirSueloTactilAr();
 		ConstruirHudAr();
 		ConstruirOverlayVrStereo();
+
+		OperacionAr = new OperacionPerimetroAr();
+		AddChild(OperacionAr);
+		OperacionAr.Inicializar(_mundo, _jugador, this);
 	}
 
 	private void ConstruirMaterialFondoCamara()
@@ -441,6 +451,11 @@ public partial class ModoArManager : Node3D
 		_btnBiciHd.Pressed += AlternarModoBiciHd;
 		_panelControlesAr.AddChild(_btnBiciHd);
 
+		// Banner destacado de Side Quest AR justo debajo de la rejilla 3x3
+		_btnPerimetroAr = CrearBtnAr("🎖️ SIDE QUEST: OPERACIÓN PERÍMETRO REAL", new Color(1.0f, 0.84f, 0.26f));
+		_btnPerimetroAr.Pressed += AlternarOperacionPerimetroAr;
+		_capaHudAr.AddChild(_btnPerimetroAr);
+
 		CallDeferred(MethodName.ActualizarLayoutHudAr);
 	}
 
@@ -492,8 +507,18 @@ public partial class ModoArManager : Node3D
 
 		// Rejilla 3x3 arriba-izquierda (libre arriba del joystick y dejando toda la mitad derecha despejada para vehículos y combate!)
 		float gridY = topY + topH + Mathf.Round(10.0f * esc);
+		float gridH = btnH * 3 + sep * 2;
 		_panelControlesAr.Position = new Vector2(mX, gridY);
-		_panelControlesAr.Size = new Vector2(gridW, btnH * 3 + sep * 2);
+		_panelControlesAr.Size = new Vector2(gridW, gridH);
+
+		if (_btnPerimetroAr != null)
+		{
+			float qH = btnH + Mathf.Round(4.0f * esc);
+			_btnPerimetroAr.Position = new Vector2(mX, gridY + gridH + sep);
+			_btnPerimetroAr.Size = new Vector2(gridW, qH);
+			_btnPerimetroAr.CustomMinimumSize = new Vector2(gridW, qH);
+			_btnPerimetroAr.AddThemeFontSizeOverride("font_size", fsBtn);
+		}
 	}
 
 	private void ConstruirOverlayVrStereo()
@@ -650,9 +675,44 @@ public partial class ModoArManager : Node3D
 		TelemetriaLive.Info("AR", $"MODO_AR_ACTIVADO | android={_esAndroid} bridge={_bridgeAndroid != null} status={stIni} gps={ModoGpsReal}");
 	}
 
+	public void ActivarModoArConSideQuest()
+	{
+		if (!ArActivo) ActivarModoAr(false);
+		_hostilesArActivos = false;
+		LimpiarHostilesAr();
+		OperacionAr?.IniciarMision();
+		ActualizarTextosBotones();
+	}
+
+	private void AlternarOperacionPerimetroAr()
+	{
+		if (!ArActivo || OperacionAr == null) return;
+		if (OperacionAr.Activa)
+		{
+			OperacionAr.DetenerMision(silencioso: false);
+		}
+		else
+		{
+			if (_hostilesArActivos)
+			{
+				_hostilesArActivos = false;
+				LimpiarHostilesAr();
+			}
+			OperacionAr.IniciarMision();
+		}
+		ActualizarTextosBotones();
+	}
+
+	public void NotificarCambioOperacionPerimetro()
+	{
+		ActualizarTextosBotones();
+		_overlayAmenazasAr?.QueueRedraw();
+	}
+
 	public void DesactivarModoAr()
 	{
 		if (!ArActivo) return;
+		OperacionAr?.DetenerMision(silencioso: true);
 		ArActivo = false;
 		_esperandoPermisos = false;
 		_hostilesArActivos = false;
@@ -822,8 +882,9 @@ void fragment() {
 		if (sz.X < 64.0f || sz.Y < 64.0f) return;
 		Vector2 centro = sz * 0.5f;
 
-		// Radar direccional 360° limpio para enemigos fuera del campo visual (sin líneas de velocidad periféricas que mareen)
-		if (!_hostilesArActivos || _jugador == null) return;
+		// Radar direccional 360° limpio para enemigos fuera del campo visual (AR Libre + Side Quest Operación Perímetro Real)
+		bool opActiva = OperacionAr != null && OperacionAr.Activa;
+		if ((!_hostilesArActivos && !opActiva) || _jugador == null) return;
 		Camera3D cam = ObtenerCamaraActivaAr();
 		if (cam == null || !IsInstanceValid(cam)) return;
 
@@ -878,6 +939,34 @@ void fragment() {
 			if (e == null || !IsInstanceValid(e) || e.Muerto) continue;
 			DibujarFlechaAmenaza(e.GlobalPosition + Vector3.Up * 1.2f, new Color(1.0f, 0.32f, 0.24f), false);
 		}
+		if (opActiva)
+		{
+			var enesOp = OperacionAr.EnemigosActivos;
+			for (int i = 0; i < enesOp.Count; i++)
+			{
+				var p = enesOp[i];
+				if (p == null || !IsInstanceValid(p) || p.Muerto || p.EnCaidaFatal) continue;
+				DibujarFlechaAmenaza(p.GlobalPosition, p.ColorIndicador360, p.EsAmenazaUrgente);
+			}
+			var gensOp = OperacionAr.GeneradoresActivos;
+			for (int i = 0; i < gensOp.Count; i++)
+			{
+				var g = gensOp[i];
+				if (g == null || !IsInstanceValid(g) || g.Destruido) continue;
+				DibujarFlechaAmenaza(g.GlobalPosition, new Color(0.28f, 0.96f, 1.0f), true);
+			}
+			var cajasOp = OperacionAr.CajasActivas;
+			for (int i = 0; i < cajasOp.Count; i++)
+			{
+				var c = cajasOp[i];
+				if (c == null || !IsInstanceValid(c) || c.Recogida) continue;
+				DibujarFlechaAmenaza(c.GlobalPosition + Vector3.Up * 0.4f, new Color(0.36f, 1.0f, 0.56f), false);
+			}
+			if (OperacionAr.PosicionBaliza.HasValue)
+			{
+				DibujarFlechaAmenaza(OperacionAr.PosicionBaliza.Value, new Color(0.30f, 0.82f, 1.0f), false);
+			}
+		}
 	}
 
 	private void AlternarVistaPersonaAr()
@@ -890,6 +979,10 @@ void fragment() {
 	private void AlternarHostilesAr()
 	{
 		if (!ArActivo) return;
+		if (OperacionAr != null && OperacionAr.Activa)
+		{
+			OperacionAr.DetenerMision(silencioso: true);
+		}
 		_hostilesArActivos = !_hostilesArActivos;
 		_timerRespawnHostilesAr = 0.0f;
 		if (_hostilesArActivos)
@@ -930,6 +1023,8 @@ void fragment() {
 		SetTxt(_btnSueloAr, SueloArActivo ? "🧭 MALLA: FINA" : "🧭 MALLA: OCULTA");
 		int fotosBici = _cola?.FotosBiciSesion ?? 0;
 		SetTxt(_btnBiciHd, ModoBiciHdActivo ? $"🔴 BICI HD ({fotosBici})" : "🚴 BICI HD: OFF");
+		bool opAct = OperacionAr != null && OperacionAr.Activa;
+		SetTxt(_btnPerimetroAr, opAct ? "🎖️ PERÍMETRO REAL: EN CURSO (ABORTAR)" : "🎖️ SIDE QUEST: OPERACIÓN PERÍMETRO REAL");
 		ActualizarContrasteDinamicoHudAr(forzar: false);
 	}
 
@@ -1019,6 +1114,8 @@ void fragment() {
 		AplicarEstiloDinamicoBoton(_btnSalirAr, true, new Color(0.72f, 0.06f, 0.12f), new Color(1.00f, 0.50f, 0.58f), forzar);
 		AplicarEstiloDinamicoBoton(_btnSueloAr, SueloArActivo, new Color(0.02f, 0.46f, 0.42f), new Color(0.32f, 1.00f, 0.90f), forzar);
 		AplicarEstiloDinamicoBoton(_btnBiciHd, ModoBiciHdActivo, new Color(0.78f, 0.08f, 0.04f), new Color(1.00f, 0.42f, 0.24f), forzar);
+		bool opOn = OperacionAr != null && OperacionAr.Activa;
+		AplicarEstiloDinamicoBoton(_btnPerimetroAr, opOn, new Color(0.72f, 0.40f, 0.02f), new Color(1.00f, 0.86f, 0.28f), forzar);
 
 		// Redibujar HUD táctil SOLO si cambió la zona claro/oscuro de alguna celda de luminancia
 		int hash = 0;
@@ -1095,7 +1192,9 @@ void fragment() {
 
 	public void AplicarExplosionAEnemigosAr(Vector3 centro, float radio, float danoMax, float fuerzaImpulso)
 	{
-		if (!ArActivo || _enemigosProcAr.Count == 0) return;
+		if (!ArActivo) return;
+		OperacionAr?.AplicarExplosion(centro, radio, danoMax, fuerzaImpulso);
+		if (_enemigosProcAr.Count == 0) return;
 		float rEff = radio + 1.8f;
 		float rSq = rEff * rEff;
 		for (int i = _enemigosProcAr.Count - 1; i >= 0; i--)
@@ -1435,7 +1534,7 @@ void fragment() {
 		// Mantener oleada de hostiles AR visible en sala si el toggle está en ON + malla ultra-fina opcional + radar 360° (~18 Hz)
 		MantenerHostilesArEnSala(dt);
 		ActualizarSueloYTreadmillAr(dt);
-		if (_overlayAmenazasAr != null && _hostilesArActivos && !ModoVrBox)
+		if (_overlayAmenazasAr != null && (_hostilesArActivos || (OperacionAr != null && OperacionAr.Activa)) && !ModoVrBox)
 		{
 			_acumOverlayAmenazas += dt;
 			if (_acumOverlayAmenazas >= 0.055f)

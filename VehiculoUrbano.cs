@@ -406,6 +406,7 @@ void fragment() {
 	private float _mechaIncendio = 0.0f;
 	private float _tiempoFuegoPostExplosion = 0.0f;
 	private float _edadDestruido = 0.0f;
+	private int _rebotesSueloDestruido = 0;
 	private float _cooldownBocina = 0.0f;
 	private float _acumHumo = 0.0f;
 	private float _tiempoVolcado = 0.0f;
@@ -1650,6 +1651,7 @@ void fragment() {
 			Sleeping = false;
 		}
 		_tiempoDormirInactivo = 0.0f;
+		_rebotesSueloDestruido = 0;
 	}
 
 	public void EstablecerConductorNpcActivo(bool tieneNpc)
@@ -2206,6 +2208,7 @@ void fragment() {
 	{
 		if (Destruido) return;
 		Destruido = true;
+		_rebotesSueloDestruido = 0;
 		Ardiendo = false;
 		_tiempoFuegoPostExplosion = 24.0f;
 		TieneConductorNpc = false;
@@ -2439,15 +2442,32 @@ void fragment() {
 			_conductorVisual.Rotation = new Vector3(0.0f, Mathf.Sin(_faseIdleNpc * 0.6f) * 0.08f + _anguloDireccion * 0.14f, Mathf.Sin(_faseIdleNpc) * 0.03f);
 		}
 
-		// Mantener siempre sobre el asfalto (jamás permitir que caiga bajo el terreno; tolerancia amplia 1.35m para no frenar vehículos en pendientes/avenidas)
+		// Mantener siempre sobre el asfalto usando la extensión vertical REAL según la orientación 3D
+		// (evita que un carro volcado/de punta se hunda en la acera y quede rebotando arriba y abajo en bucle infinito!)
 		if (!Freeze && _mundo != null)
 		{
 			float sy = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
-			float minY = sy - (Destruido ? 0.85f : 1.35f);
-			if (GlobalPosition.Y < minY)
+			Basis b = GlobalTransform.Basis;
+			float hx = Spec.Dim.X * 0.5f;
+			float hy = Spec.Dim.Y * 0.5f;
+			float hz = Spec.Dim.Z * 0.5f;
+			float offsetMinY = b.Y.Y * hy - (Mathf.Abs(b.X.Y) * hx + Mathf.Abs(b.Y.Y) * hy + Mathf.Abs(b.Z.Y) * hz);
+			float lowestY = GlobalPosition.Y + offsetMinY;
+			float tolerancia = Destruido ? 0.14f : 1.35f;
+			if (lowestY < sy - tolerancia)
 			{
-				GlobalPosition = new Vector3(GlobalPosition.X, sy + 0.08f, GlobalPosition.Z);
-				LinearVelocity = new Vector3(LinearVelocity.X * 0.65f, Mathf.Max(0.0f, LinearVelocity.Y), LinearVelocity.Z * 0.65f);
+				float margenY = Destruido ? 0.04f : 0.08f;
+				GlobalPosition = new Vector3(GlobalPosition.X, (sy + margenY) - offsetMinY, GlobalPosition.Z);
+				if (Destruido)
+				{
+					LinearVelocity = new Vector3(LinearVelocity.X * 0.30f, Mathf.Max(0.0f, LinearVelocity.Y * 0.10f), LinearVelocity.Z * 0.30f);
+					AngularVelocity *= 0.40f;
+					_rebotesSueloDestruido++;
+				}
+				else
+				{
+					LinearVelocity = new Vector3(LinearVelocity.X * 0.65f, Mathf.Max(0.0f, LinearVelocity.Y), LinearVelocity.Z * 0.65f);
+				}
 			}
 		}
 
@@ -2552,8 +2572,41 @@ void fragment() {
 		// Guardar velocidad actual como referencia pre-colisión para el próximo tick de Jolt
 		_velPreFisica = LinearVelocity;
 
-		// Volver a dormir carros libres estacionados tras quedar quietos e intactos
-		if (!OcupadoPorJugador && !EsDeTraficoNpc && !EsAutobus && !Ardiendo)
+		// Volver a dormir carros destruidos (cualquier orientación, tras asentarse o >=3 rebotes de suelo) y carros libres estacionados
+		if (Destruido)
+		{
+			bool casiQuieto = LinearVelocity.LengthSquared() < 0.45f && AngularVelocity.LengthSquared() < 0.45f;
+			bool rebotandoEnSuelo = _rebotesSueloDestruido >= 3 && LinearVelocity.Y <= 2.8f;
+			bool timeoutChatarra = _edadDestruido >= 5.5f && LinearVelocity.LengthSquared() < 28.0f;
+			if (_edadDestruido >= 1.5f && (casiQuieto || rebotandoEnSuelo || timeoutChatarra))
+			{
+				_tiempoDormirInactivo += (rebotandoEnSuelo || timeoutChatarra) ? dt * 3.0f : dt;
+				if (_tiempoDormirInactivo >= 0.85f)
+				{
+					if (_mundo != null)
+					{
+						float sySettle = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
+						Basis bSet = GlobalTransform.Basis;
+						float hyS = Spec.Dim.Y * 0.5f;
+						float offMinS = bSet.Y.Y * hyS - (Mathf.Abs(bSet.X.Y) * (Spec.Dim.X * 0.5f) + Mathf.Abs(bSet.Y.Y) * hyS + Mathf.Abs(bSet.Z.Y) * (Spec.Dim.Z * 0.5f));
+						if (GlobalPosition.Y + offMinS < sySettle + 0.02f)
+						{
+							GlobalPosition = new Vector3(GlobalPosition.X, (sySettle + 0.02f) - offMinS, GlobalPosition.Z);
+						}
+					}
+					LinearVelocity = Vector3.Zero;
+					AngularVelocity = Vector3.Zero;
+					_velPreFisica = Vector3.Zero;
+					FreezeMode = FreezeModeEnum.Static;
+					Freeze = true;
+				}
+			}
+			else
+			{
+				_tiempoDormirInactivo = 0.0f;
+			}
+		}
+		else if (!OcupadoPorJugador && !EsDeTraficoNpc && !EsAutobus && !Ardiendo)
 		{
 			if (LinearVelocity.LengthSquared() < 0.08f && AngularVelocity.LengthSquared() < 0.06f && GlobalTransform.Basis.Y.Y > 0.85f)
 			{

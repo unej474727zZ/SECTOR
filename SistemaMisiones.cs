@@ -23,6 +23,8 @@ public static class SistemaMisiones
 	}
 
 	public const string IdMision01 = "mision_01_persecucion_coromoto";
+	public const string IdSideQuestArPerimetro = "side_quest_ar_perimetro_real";
+	public const string IdMision03Apocalipsis = "mision_03_apocalipsis_maracay";
 
 	public static readonly DefinicionMision[] Catalogo =
 	{
@@ -36,11 +38,19 @@ public static class SistemaMisiones
 		},
 		new DefinicionMision
 		{
-			Id = "mision_02_proximamente",
+			Id = IdSideQuestArPerimetro,
 			Numero = 2,
-			Titulo = "MISIÓN 02 · PRÓXIMAMENTE",
-			Resumen = "Nueva operación táctica en preparación para futuras actualizaciones.",
-			Disponible = false,
+			Titulo = "SIDE QUEST AR · OPERACIÓN PERÍMETRO REAL",
+			Resumen = "Operación táctica 4 fases en Realidad Aumentada (sentado o de pie): defiende la Baliza ante Brecha de Drones, Enjambre Kamikaze 360° + Torretas, Asalto Aéreo con Apoyo Pesado y Jefe Dron Nodriza con 3 Generadores de Escudo + Rango S/A/B/C.",
+			Disponible = true,
+		},
+		new DefinicionMision
+		{
+			Id = IdMision03Apocalipsis,
+			Numero = 3,
+			Titulo = "MISIÓN 03 · APOCALIPSIS EN MARACAY (5 ETAPAS)",
+			Resumen = "Campaña encadenada de 5 etapas + Supervivencia infinita: Prólogo Eclipse → Etapa 1 Rescate en el Abismo 22m (4 sobrevivientes + Sonar) → Etapa 2 3 Válvulas de Gas y Bóveda 35° (Contenedor Térmico) → Etapa 3 Escape del Abismo con Meteorito 40s → Etapa 4 Corazón del Cráter (6 Comandos + Núcleo) → Etapa 5 Evacuación Final en Apocalipsis Total.",
+			Disponible = true,
 		},
 	};
 
