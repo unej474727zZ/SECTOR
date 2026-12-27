@@ -896,17 +896,17 @@ public partial class ClimaExtremoMaracay : Node3D
 				_mundo.Gestor.Audio?.ReproducirTransformadorArco(distReal);
 			}
 
-			int maxDestClima = _esMovil ? 4 : 10;
-			if (impactoEnEdificio && _mundo.EdificiosDestructiblesActivosCount < maxDestClima)
+			if (impactoEnEdificio)
 			{
 				_mundo.Gestor.DetonarExplosion(
 					puntoImpacto,
-					radio: 6.8f,
-					danoMax: 230.0f,
-					fuerzaImpulso: 18.0f,
-					origen: GestorDestruccion.OrigenExplosion.Estandar,
+					radio: 7.2f,
+					danoMax: 245.0f,
+					fuerzaImpulso: 19.0f,
+					origen: GestorDestruccion.OrigenExplosion.Terremoto,
 					c4InicialEnCadena: 0,
-					silenciarAudio: true
+					silenciarAudio: true,
+					danoEstructuralMax: 340.0f
 				);
 			}
 			else
@@ -1424,23 +1424,107 @@ public partial class ClimaExtremoMaracay : Node3D
 			);
 		}
 
+		// 4B. DESTRUCCIÓN ESTRUCTURAL REAL AL PASO DEL TORNADO EF-4 (JAMÁS pasa intacto por una casa!)
+		// Evalúa cada 0.42s (~2.2m de avance) SIN depender del conteo histórico total _edificiosDestructibles.Count!
 		_acumDanoEdifTornado += dt;
-		float intervaloEdif = _esMovil ? 4.8f : 2.8f;
+		float intervaloEdif = _esMovil ? 0.65f : 0.42f;
 		if (_acumDanoEdifTornado >= intervaloEdif)
 		{
 			_acumDanoEdifTornado = 0.0f;
-			int maxDestTornado = _esMovil ? 2 : 6;
-			if (_mundo.EdificiosDestructiblesActivosCount < maxDestTornado)
+			float radioNucleoCasa = _esMovil ? 7.2f : 8.8f;
+			int casasGolpeadas = 0;
+			int maxCasasTick = _esMovil ? 1 : 2;
+			bool detonoEnPaso = false;
+
+			// 1) Detectar TODA casa/edificio intacto tocado por el embudo del tornado y convertirlo + destruirlo al instante
+			foreach (var ed in _mundo.ObtenerEdificiosCercanosEnChunks(c, 18.0f))
 			{
-				_mundo.Gestor?.DetonarExplosion(
-					c + Vector3.Up * 2.5f,
-					radio: _esMovil ? 6.2f : 8.5f,
-					danoMax: 110.0f,
-					fuerzaImpulso: 12.0f,
-					origen: GestorDestruccion.OrigenExplosion.Estandar,
-					c4InicialEnCadena: 0,
-					silenciarAudio: true
+				if (casasGolpeadas >= maxCasasTick) break;
+				if (ed == null || ed.Destruido) continue;
+
+				float qx = Mathf.Clamp(c.X, ed.MinX, ed.MaxX);
+				float qz = Mathf.Clamp(c.Z, ed.MinZ, ed.MaxZ);
+				float dxE = c.X - qx;
+				float dzE = c.Z - qz;
+				float distAabb = Mathf.Sqrt(dxE * dxE + dzE * dzE);
+				if (distAabb > radioNucleoCasa) continue;
+
+				var edDest = _mundo.ConvertirADestructiblePorId(ed.Id);
+				if (edDest == null || !IsInstanceValid(edDest)) continue;
+
+				casasGolpeadas++;
+				detonoEnPaso = true;
+				Vector3 puntoImpacto = new Vector3(
+					Mathf.Lerp(qx, ed.CentroXZ.X, 0.35f),
+					Mathf.Lerp(ed.BaseY + 1.5f, ed.TopY, 0.45f),
+					Mathf.Lerp(qz, ed.CentroXZ.Y, 0.35f)
 				);
+
+				_mundo.Gestor?.DetonarExplosion(
+					puntoImpacto,
+					radio: _esMovil ? 10.5f : 13.8f,
+					danoMax: 360.0f,
+					fuerzaImpulso: 34.0f,
+					origen: GestorDestruccion.OrigenExplosion.Terremoto,
+					c4InicialEnCadena: 0,
+					silenciarAudio: true,
+					danoEstructuralMax: 760.0f
+				);
+
+				// Si el vórtice pasa directamente por encima/dentro de la vivienda -> derrumbe total garantizado!
+				if (distAabb <= 4.4f && IsInstanceValid(edDest) && !edDest.Colapsado)
+				{
+					edDest.ForzarDerrumbePorTerremoto(_mundo.Gestor);
+				}
+
+				_mundo.Gestor?.CrearPuffVfx(
+					puntoImpacto + Vector3.Up * 2.0f,
+					Vector3.Up * 11.5f,
+					3.2f, 13.5f, 1.8f,
+					new Color(0.42f, 0.36f, 0.30f, 0.72f),
+					esFuego: false
+				);
+				TelemetriaLive.Info("TORNADO_EF4", $"Tornado EF-4 destruye Ed#{ed.Id} (distBorde={distAabb:F1}m, colapsado={edDest.Colapsado}) en ({c.X:F1},{c.Z:F1})");
+			}
+
+			// 2) Rematar edificios ya parcialmente dañados que sigan bajo el embudo sin colapsar
+			if (casasGolpeadas < maxCasasTick)
+			{
+				foreach (var edDest in _mundo.ObtenerEdificiosDestructibles())
+				{
+					if (casasGolpeadas >= maxCasasTick) break;
+					if (edDest == null || !IsInstanceValid(edDest) || edDest.Colapsado || edDest.Registro == null) continue;
+					var r = edDest.Registro;
+					float qx = Mathf.Clamp(c.X, r.MinX, r.MaxX);
+					float qz = Mathf.Clamp(c.Z, r.MinZ, r.MaxZ);
+					float distAabb = Mathf.Sqrt((c.X - qx) * (c.X - qx) + (c.Z - qz) * (c.Z - qz));
+					if (distAabb > radioNucleoCasa) continue;
+
+					casasGolpeadas++;
+					detonoEnPaso = true;
+					Vector3 pGolpe = new Vector3(qx, r.BaseY + Mathf.Min(3.5f, r.Alto * 0.5f), qz);
+					_mundo.Gestor?.DetonarExplosion(
+						pGolpe,
+						radio: _esMovil ? 10.5f : 13.5f,
+						danoMax: 340.0f,
+						fuerzaImpulso: 32.0f,
+						origen: GestorDestruccion.OrigenExplosion.Terremoto,
+						c4InicialEnCadena: 0,
+						silenciarAudio: true,
+						danoEstructuralMax: 720.0f
+					);
+					if (distAabb <= 4.8f && IsInstanceValid(edDest) && !edDest.Colapsado)
+					{
+						edDest.ForzarDerrumbePorTerremoto(_mundo.Gestor);
+					}
+				}
+			}
+
+			if (detonoEnPaso)
+			{
+				_mundo.Ambientacion?.AplicarExplosionACarros(c, 13.5f, 240.0f, _mundo.Gestor);
+				_mundo.ParqueSantos?.AplicarExplosionAReja(c, 14.0f, 320.0f, 22.0f, _mundo.Gestor);
+				_mundo.ParqueSantos?.AplicarExplosionAMobiliario(c, 14.0f, 320.0f, 22.0f, _mundo.Gestor);
 			}
 		}
 

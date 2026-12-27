@@ -1207,7 +1207,8 @@ public partial class EdificioDestructible : Node3D
 
 	/// <summary>
 	/// Prepara el edificio completo para ser tragado (parcial o totalmente) por la grieta abierta del terremoto:
-	/// retira cimientos estáticos y desactiva colisiones rígidas de sus piezas para que se incline y hunda dentro del abismo.
+	/// retira cimientos estáticos y puertas sueltas, PERO CONSERVA colisión sólida (Layer=1) en todas sus piezas
+	/// para que el jugador y vehículos puedan pararse/trepar sobre techos y muros hundidos sin atravesarlos jamás.
 	/// </summary>
 	public void PrepararParaTragarPorTerremoto()
 	{
@@ -1220,8 +1221,8 @@ public partial class EdificioDestructible : Node3D
 		foreach (var pz in _piezas)
 		{
 			if (pz == null || !IsInstanceValid(pz)) continue;
-			pz.CollisionLayer = 0;
-			pz.CollisionMask = 0;
+			pz.CollisionLayer = 1;
+			pz.CollisionMask = 1;
 		}
 		for (int i = _puertasPropias.Count - 1; i >= 0; i--)
 		{
@@ -1232,6 +1233,22 @@ public partial class EdificioDestructible : Node3D
 			}
 		}
 		_puertasPropias.Clear();
+	}
+
+	/// <summary>
+	/// Sincroniza en Jolt Physics la transformación real de todas las piezas tras hundir/inclinar el edificio.
+	/// </summary>
+	public void SincronizarColisionPiezasJolt()
+	{
+		foreach (var pz in _piezas)
+		{
+			if (pz == null || !IsInstanceValid(pz) || pz.Destruida) continue;
+			Rid rid = pz.GetRid();
+			if (rid.IsValid)
+			{
+				PhysicsServer3D.BodySetState(rid, PhysicsServer3D.BodyState.Transform, pz.GlobalTransform);
+			}
+		}
 	}
 
 	private void EncolarColapso(PiezaEstructural pz, float retardo, Vector3 empuje)

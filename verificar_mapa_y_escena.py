@@ -234,7 +234,7 @@ def check_interiores_exclusions():
 
 
 def check_assets_and_exports():
-    print("\n[5/5] Verificando modelos .glb, texturas reales y export_presets.cfg...")
+    print("\n[5/6] Verificando modelos .glb, texturas reales y export_presets.cfg...")
     cs = read_text(HITOS_CS)
 
     glbs = sorted(set(re.findall(r'"(res://modelos/[^"]+\.glb)"', cs)))
@@ -272,6 +272,67 @@ def check_assets_and_exports():
         ok("export_presets.cfg incluye texturas_hitos/* correctamente.")
 
 
+def check_disasters_hud_and_radio():
+    print("\n[6/6] Verificando Tornado EF-4 destructivo, colisiones de escombros, HUD sin marco, Pantalla 3D fija y Radio continua...")
+    clima_cs = read_text(os.path.join(PROJECT_DIR, "ClimaExtremoMaracay.cs"))
+    ed_dest_cs = read_text(os.path.join(PROJECT_DIR, "EdificioDestructible.cs"))
+    des_cs = read_text(os.path.join(PROJECT_DIR, "DesastresCatastroficosMaracay.cs"))
+    pant_cs = read_text(os.path.join(PROJECT_DIR, "PantallaAlertaDesastre3D.cs"))
+    jug_cs = read_text(os.path.join(PROJECT_DIR, "Jugador.cs"))
+
+    # 1. Tornado EF-4 nunca bloqueado por límite histórico EdificiosDestructiblesActivosCount
+    if "EdificiosDestructiblesActivosCount < maxDestTornado" in clima_cs:
+        err("Tornado EF-4 bloqueado por límite histórico EdificiosDestructiblesActivosCount!")
+    elif "ForzarDerrumbePorTerremoto" not in clima_cs or "ConvertirADestructiblePorId" not in clima_cs:
+        err("Tornado EF-4 no destruye/derrumba casas al pasar por ellas!")
+    else:
+        ok("Tornado EF-4 convierte y derrumba viviendas reales al paso del embudo (sin tope histórico).")
+
+    # 2. Escombros y edificios hundidos del terremoto siempre con colisión sólida
+    m_prep = re.search(r"public void PrepararParaTragarPorTerremoto\(\)(.*?)public void ", ed_dest_cs, re.S)
+    if m_prep and "CollisionLayer = 0" in m_prep.group(1):
+        err("PrepararParaTragarPorTerremoto() desactiva CollisionLayer=0 dejando edificios atravesables!")
+    elif "SincronizarColisionPiezasJolt" not in des_cs or "CreateTrimeshCollision()" not in des_cs:
+        err("Falta colisión sólida en grieta/cráter/escombros o sincronización Jolt de edificios tragados!")
+    else:
+        ok("Escombros, grieta sísmica, edificios tragados y cráter de meteorito 100% sólidos en Jolt.")
+
+    # 3. Anuncios superiores sin fondo ni marco (StyleBoxEmpty)
+    if '_panelAlerta.AddThemeStyleboxOverride("panel", new StyleBoxEmpty())' not in jug_cs:
+        err("_panelAlerta todavía tiene fondo/marco en lugar de StyleBoxEmpty!")
+    else:
+        ok("Anuncios superiores del HUD limpios sin fondo ni marco (alto contraste).")
+
+    # 4. Pantalla 3D anclada fija (NO sigue al avatar) + cierre al moverse o terminar relato
+    if "GlobalPosition.Lerp(targetPos" in pant_cs or "_posAnclaMundo" not in pant_cs or "relatoEnCurso" not in pant_cs:
+        err("PantallaAlertaDesastre3D sigue al avatar o no cierra al moverse / terminar el relato!")
+    else:
+        ok("PantallaAlertaDesastre3D anclada fija en el mundo (desaparece al moverse o al finalizar el relato).")
+
+    # 5. Radio de emergencia continua + 12 WAVs ElevenLabs
+    radio_wavs = [
+        "desastre_radio_meteorito_impacto.wav",
+        "desastre_radio_meteorito_oleada.wav",
+        "desastre_radio_bajas_1.wav",
+        "desastre_radio_bajas_2.wav",
+        "desastre_radio_rutas_1.wav",
+        "desastre_radio_rutas_2.wav",
+        "desastre_radio_situacion_1.wav",
+        "desastre_radio_situacion_2.wav",
+        "desastre_radio_tornado.wav",
+        "desastre_radio_terremoto_replicas.wav",
+        "desastre_radio_incendios_humo.wav",
+        "desastre_radio_huracan.wav",
+    ]
+    faltan_wav = [w for w in radio_wavs if not os.path.isfile(os.path.join(PROJECT_DIR, "assets", "audio", "desastres", w))]
+    if faltan_wav:
+        err(f"Faltan boletines WAV de Radio de Emergencia: {faltan_wav}")
+    elif "ActualizarRadioEmergenciaContinua(" not in des_cs:
+        err("Falta ActualizarRadioEmergenciaContinua() en DesastresCatastroficosMaracay.cs!")
+    else:
+        ok(f"Radio de emergencia continua verificada ({len(radio_wavs)} boletines ElevenLabs listos).")
+
+
 def main():
     print("=====================================================================")
     print("  VALIDADOR AUTOMÁTICO DE MAPA, FÍSICA, ESQUINAS Y ASSETS — SECTOR 5 ")
@@ -281,6 +342,7 @@ def main():
     check_hitos_physics_and_seams()
     check_interiores_exclusions()
     check_assets_and_exports()
+    check_disasters_hud_and_radio()
 
     print("\n---------------------------------------------------------------------")
     if errores:

@@ -131,6 +131,55 @@ VOICE_CLIPS = [
         "desastre_voz_eclipse.wav",
         "[dramatic, awestruck] ¡Atención Maracay! ¡Eclipse solar total en curso! La Luna está cubriendo completamente el disco solar; la temperatura desciende y la ciudad entra en oscuridad total.",
     ),
+    # === BOLETINES CONTINUOS DE RADIO DE EMERGENCIA (DEFENSA CIVIL MARACAY — MUERTOS, HERIDOS, SITUACIÓN Y RUTAS DE ESCAPE) ===
+    (
+        "desastre_radio_meteorito_impacto.wav",
+        "[urgent, dramatic] ¡Último minuto! ¡Se confirma impacto directo de meteorito en Maracay! Se reportan edificaciones colapsadas, incendios activos y un cráter en plena vía. ¡Revise en su visor la ubicación exacta y evacúe el perímetro de inmediato!",
+    ),
+    (
+        "desastre_radio_meteorito_oleada.wav",
+        "[urgent, shouting] ¡Alerta continua de Defensa Civil Aragua! ¡Los radares confirman nuevos meteoritos entrando a la atmósfera rumbo a La Coromoto! ¡No baje la guardia, observe el cielo y manténgase en rutas despejadas!",
+    ),
+    (
+        "desastre_radio_bajas_1.wav",
+        "[urgent, dramatic] ¡Reporte oficial de Protección Civil Maracay! Los equipos de rescate confirman decenas de heridos y múltiples fallecidos en el Sector 5 de La Coromoto tras los derrumbes. Las ambulancias trabajan al límite buscando sobrevivientes bajo los escombros.",
+    ),
+    (
+        "desastre_radio_bajas_2.wav",
+        "[urgent] ¡Atención ciudadanos! El Hospital Central de Maracay y la Policlínica reportan emergencia máxima por el ingreso masivo de heridos y víctimas fatales. Se solicita despejar todas las avenidas principales para el paso de bomberos y unidades médicas.",
+    ),
+    (
+        "desastre_radio_rutas_1.wav",
+        "[urgent] ¡Rutas de escape oficiales! Si se encuentra en Calle Aragua, Calle Colón o zonas internas de La Coromoto, evacúe de inmediato hacia el Norte por la Avenida Bolívar o diríjase a espacios abiertos lejos de muros agrietados y postes eléctricos.",
+    ),
+    (
+        "desastre_radio_rutas_2.wav",
+        "[urgent] ¡Aviso de evacuación! Múltiples calles permanecen bloqueadas por vehículos volcados y escombros. Utilice la Avenida Intercomunal o el área abierta del Parque Santos Michelena como punto de concentración seguro. ¡Ayude a niños y adultos mayores!",
+    ),
+    (
+        "desastre_radio_situacion_1.wav",
+        "[urgent, dramatic] ¡Balance general de emergencia en Maracay! Apagón masivo por explosión de transformadores, múltiples incendios urbanos activos y colapso parcial de manzanas en el sector oeste. Permanezca sintonizado a esta frecuencia de emergencia.",
+    ),
+    (
+        "desastre_radio_situacion_2.wav",
+        "[urgent] ¡Transmisión ininterrumpida de Protección Civil! Se reportan fugas de gas, cables de alta tensión caídos sobre el asfalto y pánico generalizado en las calles. Aléjese de cables con chispas, vehículos en llamas y estructuras inestables.",
+    ),
+    (
+        "desastre_radio_tornado.wav",
+        "[urgent, shouting] ¡Alerta roja por Tornado EF-4 tocando tierra en La Coromoto! Vientos extremos están arrancando techos, derrumbando viviendas y lanzando vehículos por los aires. ¡No permanezca en la calle ni dentro de automóviles, busque refugio firme!",
+    ),
+    (
+        "desastre_radio_terremoto_replicas.wav",
+        "[urgent, dramatic] ¡Continúan las réplicas fuertes tras el terremoto magnitud ocho punto seis en Maracay! La falla abierta sigue tragando casas y avenidas; se reportan víctimas atrapadas y decenas de heridos. ¡Aléjese de los bordes de la grieta!",
+    ),
+    (
+        "desastre_radio_incendios_humo.wav",
+        "[urgent] ¡Cuerpo de Bomberos de Aragua en alerta máxima! El fuego se propaga entre viviendas y autos estacionados generando humo tóxico denso. Cubra nariz y boca con tela húmeda y evacúe en dirección contraria al viento.",
+    ),
+    (
+        "desastre_radio_huracan.wav",
+        "[urgent] ¡Emergencia climática en Maracay! Huracán con granizada severa e inundaciones rápidas en las avenidas. Alto riesgo de caídas, árboles derribados y descargas eléctricas. Evite cruzar calles inundadas y busque terreno elevado.",
+    ),
 ]
 
 

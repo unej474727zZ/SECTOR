@@ -3043,16 +3043,8 @@ public partial class Jugador : CharacterBody3D
 		_barraEstaminaContenedor.Visible = false;
 		_capaHud.AddChild(_barraEstaminaContenedor);
 
-		_panelEstadoFisico = CrearPanelHud(Vector2.Zero, new Color(0.03f, 0.06f, 0.11f, 0.82f));
-		var sbEstFis = _panelEstadoFisico.GetThemeStylebox("panel") as StyleBoxFlat;
-		if (sbEstFis != null)
-		{
-			sbEstFis.BorderColor = new Color(0.32f, 0.88f, 1.0f, 0.72f);
-			sbEstFis.ContentMarginLeft = 14;
-			sbEstFis.ContentMarginRight = 14;
-			sbEstFis.ContentMarginTop = 4;
-			sbEstFis.ContentMarginBottom = 4;
-		}
+		_panelEstadoFisico = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+		_panelEstadoFisico.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
 		_panelEstadoFisico.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
 		_panelEstadoFisico.GrowHorizontal = Control.GrowDirection.Both;
 		_panelEstadoFisico.OffsetTop = _barraEstaminaContenedor.OffsetBottom + 4.0f;
@@ -3064,9 +3056,12 @@ public partial class Jugador : CharacterBody3D
 			MouseFilter = Control.MouseFilterEnum.Ignore
 		};
 		_lblEstadoFisico.AddThemeFontSizeOverride("font_size", _esMovil ? 20 : 19);
-		_lblEstadoFisico.AddThemeColorOverride("font_color", new Color(0.84f, 0.97f, 1.0f, 0.98f));
-		_lblEstadoFisico.AddThemeConstantOverride("outline_size", 3);
-		_lblEstadoFisico.AddThemeColorOverride("font_outline_color", new Color(0.01f, 0.01f, 0.02f, 0.98f));
+		_lblEstadoFisico.AddThemeColorOverride("font_color", new Color(0.74f, 0.98f, 1.0f, 1.0f));
+		_lblEstadoFisico.AddThemeConstantOverride("outline_size", 5);
+		_lblEstadoFisico.AddThemeColorOverride("font_outline_color", new Color(0.0f, 0.0f, 0.0f, 1.0f));
+		_lblEstadoFisico.AddThemeColorOverride("font_shadow_color", new Color(0.0f, 0.0f, 0.0f, 0.92f));
+		_lblEstadoFisico.AddThemeConstantOverride("shadow_offset_x", 2);
+		_lblEstadoFisico.AddThemeConstantOverride("shadow_offset_y", 2);
 		_panelEstadoFisico.AddChild(_lblEstadoFisico);
 		_capaHud.AddChild(_panelEstadoFisico);
 
@@ -3095,17 +3090,9 @@ public partial class Jugador : CharacterBody3D
 		}
 		_hudArmasInicializado = true;
 
-		// Banner superior central de alertas de combate (texto grande sobre fondo oscuro legible)
-		_panelAlerta = CrearPanelHud(Vector2.Zero, new Color(0.03f, 0.05f, 0.10f, 0.88f));
-		var sbAlerta = _panelAlerta.GetThemeStylebox("panel") as StyleBoxFlat;
-		if (sbAlerta != null)
-		{
-			sbAlerta.BorderColor = new Color(1.0f, 0.84f, 0.28f, 0.86f);
-			sbAlerta.ContentMarginLeft = 20;
-			sbAlerta.ContentMarginRight = 20;
-			sbAlerta.ContentMarginTop = 8;
-			sbAlerta.ContentMarginBottom = 8;
-		}
+		// Anuncios superiores limpios: SIN fondo ni marco, solo texto de alto contraste con borde negro grueso
+		_panelAlerta = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+		_panelAlerta.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
 		_panelAlerta.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
 		_panelAlerta.GrowHorizontal = Control.GrowDirection.Both;
 		_panelAlerta.OffsetTop = _esMovil ? 82 : 76;
@@ -3116,18 +3103,20 @@ public partial class Jugador : CharacterBody3D
 			HorizontalAlignment = HorizontalAlignment.Center,
 			MouseFilter = Control.MouseFilterEnum.Ignore
 		};
-		_alertaLabel.AddThemeFontSizeOverride("font_size", _esMovil ? 28 : 26);
-		_alertaLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.92f, 0.36f));
-		_alertaLabel.AddThemeConstantOverride("outline_size", 3);
-		_alertaLabel.AddThemeColorOverride("font_outline_color", new Color(0.01f, 0.01f, 0.02f, 0.98f));
-		_alertaLabel.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.92f));
+		_alertaLabel.AddThemeFontSizeOverride("font_size", _esMovil ? 29 : 27);
+		_alertaLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.94f, 0.22f));
+		_alertaLabel.AddThemeConstantOverride("outline_size", 6);
+		_alertaLabel.AddThemeColorOverride("font_outline_color", new Color(0.0f, 0.0f, 0.0f, 1.0f));
+		_alertaLabel.AddThemeColorOverride("font_shadow_color", new Color(0.0f, 0.0f, 0.0f, 0.95f));
 		_alertaLabel.AddThemeConstantOverride("shadow_offset_x", 2);
 		_alertaLabel.AddThemeConstantOverride("shadow_offset_y", 2);
+		_alertaLabel.AddThemeConstantOverride("shadow_outline_size", 4);
 		_panelAlerta.AddChild(_alertaLabel);
 		_capaHud.AddChild(_panelAlerta);
 
-		// Banner de emergencia médica (Enfermería con cuenta regresiva en tiempo real)
-		_panelEnfermeria = CrearPanelHud(Vector2.Zero, new Color(0.45f, 0.04f, 0.04f, 0.84f));
+		// Banner de emergencia médica (texto limpio de alto contraste, sin fondo ni marco)
+		_panelEnfermeria = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+		_panelEnfermeria.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
 		_panelEnfermeria.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
 		_panelEnfermeria.GrowHorizontal = Control.GrowDirection.Both;
 		_panelEnfermeria.OffsetTop = _esMovil ? 58.0f : 74.0f;
@@ -3138,10 +3127,13 @@ public partial class Jugador : CharacterBody3D
 			HorizontalAlignment = HorizontalAlignment.Center,
 			MouseFilter = Control.MouseFilterEnum.Ignore
 		};
-		_lblEnfermeria.AddThemeFontSizeOverride("font_size", _esMovil ? 22 : 18);
-		_lblEnfermeria.AddThemeColorOverride("font_color", new Color(1.0f, 0.94f, 0.72f));
-		_lblEnfermeria.AddThemeConstantOverride("outline_size", 3);
-		_lblEnfermeria.AddThemeColorOverride("font_outline_color", new Color(0.05f, 0.0f, 0.0f, 0.96f));
+		_lblEnfermeria.AddThemeFontSizeOverride("font_size", _esMovil ? 22 : 19);
+		_lblEnfermeria.AddThemeColorOverride("font_color", new Color(1.0f, 0.34f, 0.28f));
+		_lblEnfermeria.AddThemeConstantOverride("outline_size", 5);
+		_lblEnfermeria.AddThemeColorOverride("font_outline_color", new Color(0.0f, 0.0f, 0.0f, 1.0f));
+		_lblEnfermeria.AddThemeColorOverride("font_shadow_color", new Color(0.0f, 0.0f, 0.0f, 0.92f));
+		_lblEnfermeria.AddThemeConstantOverride("shadow_offset_x", 2);
+		_lblEnfermeria.AddThemeConstantOverride("shadow_offset_y", 2);
 		_panelEnfermeria.AddChild(_lblEnfermeria);
 		_capaHud.AddChild(_panelEnfermeria);
 
@@ -8544,34 +8536,20 @@ public partial class Jugador : CharacterBody3D
 		{
 			float topRef = _barraEstaminaContenedor != null ? _barraEstaminaContenedor.OffsetBottom : Mathf.Round(74.0f * esc);
 			_panelEstadoFisico.OffsetTop = topRef + Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
-			_lblEstadoFisico.AddThemeFontSizeOverride("font_size", Mathf.Max(10, Mathf.RoundToInt(19.0f * esc)));
-			_lblEstadoFisico.AddThemeConstantOverride("outline_size", Mathf.Max(2, outSz - 1));
-			if (_panelEstadoFisico.GetThemeStylebox("panel") is StyleBoxFlat sbEf)
-			{
-				sbEf.ContentMarginLeft = Mathf.Round(14.0f * esc);
-				sbEf.ContentMarginRight = Mathf.Round(14.0f * esc);
-				sbEf.ContentMarginTop = Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
-				sbEf.ContentMarginBottom = Mathf.Max(2.0f, Mathf.Round(4.0f * esc));
-			}
+			_lblEstadoFisico.AddThemeFontSizeOverride("font_size", Mathf.Max(11, Mathf.RoundToInt(19.0f * esc)));
+			_lblEstadoFisico.AddThemeConstantOverride("outline_size", Mathf.Max(4, outSz));
 		}
 		if (_panelAlerta != null && _alertaLabel != null)
 		{
 			_panelAlerta.OffsetTop = Mathf.Round(76.0f * esc);
-			_alertaLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(13, Mathf.RoundToInt(26.0f * esc)));
-			_alertaLabel.AddThemeConstantOverride("outline_size", Mathf.Max(2, outSz - 1));
-			if (_panelAlerta.GetThemeStylebox("panel") is StyleBoxFlat sbAl)
-			{
-				sbAl.ContentMarginLeft = Mathf.Round(20.0f * esc);
-				sbAl.ContentMarginRight = Mathf.Round(20.0f * esc);
-				sbAl.ContentMarginTop = Mathf.Max(4.0f, Mathf.Round(8.0f * esc));
-				sbAl.ContentMarginBottom = Mathf.Max(4.0f, Mathf.Round(8.0f * esc));
-			}
+			_alertaLabel.AddThemeFontSizeOverride("font_size", Mathf.Max(15, Mathf.RoundToInt(27.0f * esc)));
+			_alertaLabel.AddThemeConstantOverride("outline_size", Mathf.Max(5, outSz + 1));
 		}
 		if (_panelEnfermeria != null && _lblEnfermeria != null)
 		{
 			_panelEnfermeria.OffsetTop = Mathf.Round(74.0f * esc);
-			_lblEnfermeria.AddThemeFontSizeOverride("font_size", Mathf.Max(9, Mathf.RoundToInt(18.0f * esc)));
-			_lblEnfermeria.AddThemeConstantOverride("outline_size", Mathf.Max(2, outSz - 1));
+			_lblEnfermeria.AddThemeFontSizeOverride("font_size", Mathf.Max(11, Mathf.RoundToInt(19.0f * esc)));
+			_lblEnfermeria.AddThemeConstantOverride("outline_size", Mathf.Max(4, outSz));
 		}
 		if (_panelMuerte != null && _lblMuerte != null)
 		{
@@ -8896,7 +8874,24 @@ public partial class Jugador : CharacterBody3D
 		if (_alertaLabel != null)
 		{
 			string alTxt = (_combate != null && _combate.TiempoMensajeAlerta > 0.0f) ? _combate.MensajeAlerta : "";
-			_alertaLabel.Text = alTxt;
+			if (_alertaLabel.Text != alTxt)
+			{
+				_alertaLabel.Text = alTxt;
+				if (!string.IsNullOrEmpty(alTxt))
+				{
+					string up = alTxt.ToUpperInvariant();
+					Color colTexto;
+					if (up.Contains("ALERTA ROJA") || up.Contains("METEORITO") || up.Contains("TERREMOTO") || up.Contains("TORNADO") || up.Contains("INCENDIO") || up.Contains("ATROPELL") || up.Contains("QUEMANDO") || up.Contains("DETONACIÓN"))
+						colTexto = new Color(1.0f, 0.34f, 0.24f); // Rojo-naranja alerta máxima
+					else if (up.Contains("RADIO") || up.Contains("DEFENSA CIVIL") || up.Contains("PROTECCIÓN CIVIL") || up.Contains("EVACU"))
+						colTexto = new Color(0.36f, 0.96f, 1.0f); // Cyan brillante de radio emergencia
+					else if (up.Contains("+") || up.Contains("SALUD") || up.Contains("BOTIQUÍN") || up.Contains("ESTABILIZADO") || up.Contains("GUARDADO"))
+						colTexto = new Color(0.34f, 1.0f, 0.56f); // Verde neón positivo
+					else
+						colTexto = new Color(1.0f, 0.94f, 0.22f); // Amarillo vivo alto contraste (resbalón, sniper, avisos)
+					_alertaLabel.AddThemeColorOverride("font_color", colTexto);
+				}
+			}
 			if (_panelAlerta != null) _panelAlerta.Visible = !string.IsNullOrEmpty(alTxt);
 		}
 

@@ -1,6 +1,6 @@
 {
-  "bin_version": 170,
-  "bin_version_name": "1.169",
-  "pck_version": 169,
-  "changelog": "Desastres Extremos + ElevenLabs: Terremoto M8.6 con grieta abismal que traga edificios/carros/parque, Incendios urbanos al azar, Meteorito catastrofico con sirenas/voz/pantalla holografica 3D flotante (GPS, procedencia, cuenta regresiva, avatar inmune), Eclipse Solar Total 360°, rayos intensos sobre tendido electrico y caos frenetico de multitud"
+  "bin_version": 171,
+  "bin_version_name": "1.170",
+  "pck_version": 170,
+  "changelog": "Fix critico Tornado EF-4 destruye y derrumba viviendas a su paso (sin tope historico), colision Jolt solida en escombros/edificios hundidos/grieta/crater (0 atravesar), anuncios HUD limpios sin fondo ni marco de alto contraste, PantallaAlertaDesastre3D fija en mundo que desaparece al moverse o al terminar el relato y se re-despliega al impactar cada meteorito con lugar exacto y como llegar, y Radio de Emergencia Continua ElevenLabs (12 boletines: muertos, heridos, situacion general y rutas de escape)"
 }

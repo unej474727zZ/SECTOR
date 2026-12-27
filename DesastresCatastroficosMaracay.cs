@@ -141,9 +141,15 @@ public partial class DesastresCatastroficosMaracay : Node3D
 	private StandardMaterial3D _matEclipseDiamante;
 	private bool _eclipseAnilloEmitido = false;
 
-	// ===== 5. CAOS FRENÉTICO DE MULTITUD =====
+	// ===== 5. CAOS FRENÉTICO DE MULTITUD + RADIO DE EMERGENCIA CONTINUA =====
 	private float _timerSpawnCaos = 0.0f;
 	private float _timerAudioCaos = 0.0f;
+	private int _metNumeroOleada = 0;
+	private float _timerRadioEmergencia = 0.0f;
+	private int _indiceBoletinRadio = 0;
+	private int _estimadoMuertos = 0;
+	private int _estimadoHeridos = 0;
+	private ClimaExtremoMaracay.TipoClimaExtremo _tipoClimaActual = ClimaExtremoMaracay.TipoClimaExtremo.Ninguno;
 
 	// ===== ESTADO DEL SHADER DE TERRENO / ASFALTO =====
 	private float _acumShaderTerreno = 0.0f;
@@ -167,10 +173,26 @@ public partial class DesastresCatastroficosMaracay : Node3D
 
 	public void AplicarModo(ClimaExtremoMaracay.TipoClimaExtremo tipo, bool esSorpresivo)
 	{
+		_tipoClimaActual = tipo;
 		bool qTerremoto = tipo == ClimaExtremoMaracay.TipoClimaExtremo.Terremoto || tipo == ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal;
 		bool qIncendios = tipo == ClimaExtremoMaracay.TipoClimaExtremo.IncendiosUrbanos || tipo == ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal;
 		bool qMeteorito = tipo == ClimaExtremoMaracay.TipoClimaExtremo.Meteorito || tipo == ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal;
 		bool qEclipse = tipo == ClimaExtremoMaracay.TipoClimaExtremo.EclipseTotal;
+
+		if (tipo == ClimaExtremoMaracay.TipoClimaExtremo.Ninguno)
+		{
+			_metNumeroOleada = 0;
+			_estimadoMuertos = 0;
+			_estimadoHeridos = 0;
+			_timerRadioEmergencia = 0.0f;
+			_mundo?.Gestor?.Audio?.DetenerVozDesastre();
+		}
+		else if (_estimadoHeridos == 0)
+		{
+			_estimadoMuertos = GD.RandRange(7, 19);
+			_estimadoHeridos = GD.RandRange(38, 84);
+			_timerRadioEmergencia = 2.4f;
+		}
 
 		// Terremoto
 		if (qTerremoto && !TerremotoActivo) IniciarTerremoto(tipo == ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal);
@@ -187,6 +209,26 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		// Eclipse
 		if (qEclipse && !EclipseActivo) IniciarEclipse();
 		else if (!qEclipse && EclipseActivo) DetenerEclipse();
+
+		// Boletín radial inmediato también para Tornado EF-4 / Huracán / Tormenta Eléctrica
+		if (tipo == ClimaExtremoMaracay.TipoClimaExtremo.TornadoEf4)
+		{
+			_mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.RadioTornado);
+			_mundo?.Combate?.MostrarAlerta("🌪 RADIO DEFENSA CIVIL: ¡TORNADO EF-4 DESTRUYENDO VIVIENDAS EN LA COROMOTO — BUSQUE REFUGIO!", 5.2f);
+			_timerRadioEmergencia = 2.6f;
+		}
+		else if (tipo == ClimaExtremoMaracay.TipoClimaExtremo.HuracanInundacion)
+		{
+			_mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.RadioHuracan);
+			_mundo?.Combate?.MostrarAlerta("🌀 RADIO DEFENSA CIVIL: ¡HURACÁN E INUNDACIONES EN MARACAY — EVITE CALLES INUNDADAS!", 5.0f);
+			_timerRadioEmergencia = 2.8f;
+		}
+		else if (tipo == ClimaExtremoMaracay.TipoClimaExtremo.TormentaElectrica)
+		{
+			_mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.RadioSituacion1);
+			_mundo?.Combate?.MostrarAlerta("⚡ RADIO DEFENSA CIVIL: ¡APAGÓN Y CAÍDA DE LÍNEAS ELÉCTRICAS EN MARACAY!", 4.8f);
+			_timerRadioEmergencia = 2.8f;
+		}
 
 		// Si se vuelve a modo normal / otro clima sin catástrofes, cerrar pantalla holográfica y limpiar grieta/cráter
 		if (!qTerremoto && !qIncendios && !qMeteorito && !qEclipse)
@@ -213,8 +255,8 @@ public partial class DesastresCatastroficosMaracay : Node3D
 
 		if (!enApocalipsis)
 		{
-			_mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.Terremoto);
-			_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Terremoto);
+			float durVoz = _mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.Terremoto) ?? 11.0f;
+			_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Terremoto, durVoz > 1.0f ? durVoz : 11.0f);
 			ActualizarDatosPantallaTerremoto();
 		}
 		_mundo?.Gestor?.Audio?.ReproducirGrietaTierra();
@@ -359,6 +401,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		};
 		_fallaRaiz.AddChild(_fallaParedesMesh);
+		_fallaParedesMesh.CreateTrimeshCollision();
 
 		var matFondo = new StandardMaterial3D
 		{
@@ -377,6 +420,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		};
 		_fallaRaiz.AddChild(_fallaFondoMesh);
+		_fallaFondoMesh.CreateTrimeshCollision();
 
 		// Poblar el interior de la grieta con bloques rotos de asfalto, postes partidos, árboles y restos atrapados visibles!
 		PoblarRestosVisiblesEnAbismo(dir, perp, lenAb);
@@ -410,29 +454,39 @@ public partial class DesastresCatastroficosMaracay : Node3D
 
 			if (i % 7 == 0)
 			{
-				// Árbol/poste de parque tragado inclinado dentro de la grieta
-				var arbol = new Node3D
+				// Árbol/poste de parque tragado inclinado dentro de la grieta CON COLISIÓN SÓLIDA REAL!
+				var arbol = new StaticBody3D
 				{
 					Position = new Vector3(p.X, ySup - profY, p.Y),
-					Rotation = new Vector3((float)rng.NextDouble() * 1.4f - 0.7f, (float)rng.NextDouble() * 6.28f, (float)rng.NextDouble() * 1.4f - 0.7f)
+					Rotation = new Vector3((float)rng.NextDouble() * 1.4f - 0.7f, (float)rng.NextDouble() * 6.28f, (float)rng.NextDouble() * 1.4f - 0.7f),
+					CollisionLayer = 1,
+					CollisionMask = 1
 				};
 				arbol.AddChild(new MeshInstance3D { Mesh = cyl, MaterialOverride = matTronc, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+				arbol.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 0.28f, Height = 5.5f } });
 				arbol.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.6f, Height = 2.4f, RadialSegments = 7, Rings = 5 }, MaterialOverride = matCopa, Position = new Vector3(0, 3.0f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 				_fallaEscombrosContenedor.AddChild(arbol);
 			}
 			else
 			{
-				// Losa de asfalto fracturada o pared de edificio caída al abismo
-				var m = new MeshInstance3D
+				// Losa de asfalto fracturada o pared de edificio caída al abismo CON COLISIÓN SÓLIDA REAL (0 atravesar escombros!)
+				Vector3 esc = new Vector3(2.2f + (float)rng.NextDouble() * 3.8f, 0.55f + (float)rng.NextDouble() * 2.1f, 1.8f + (float)rng.NextDouble() * 3.2f);
+				var bodyEsc = new StaticBody3D
+				{
+					Position = new Vector3(p.X, ySup - profY, p.Y),
+					Rotation = new Vector3((float)rng.NextDouble() * 1.6f - 0.8f, (float)rng.NextDouble() * 6.28f, (float)rng.NextDouble() * 1.6f - 0.8f),
+					CollisionLayer = 1,
+					CollisionMask = 1
+				};
+				bodyEsc.AddChild(new MeshInstance3D
 				{
 					Mesh = box,
 					MaterialOverride = (i % 3 == 0) ? matAsf : ((i % 3 == 1) ? matConc : matLad),
-					Position = new Vector3(p.X, ySup - profY, p.Y),
-					Rotation = new Vector3((float)rng.NextDouble() * 1.6f - 0.8f, (float)rng.NextDouble() * 6.28f, (float)rng.NextDouble() * 1.6f - 0.8f),
-					Scale = new Vector3(2.2f + (float)rng.NextDouble() * 3.8f, 0.55f + (float)rng.NextDouble() * 2.1f, 1.8f + (float)rng.NextDouble() * 3.2f),
+					Scale = esc,
 					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-				};
-				_fallaEscombrosContenedor.AddChild(m);
+				});
+				bodyEsc.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = esc } });
+				_fallaEscombrosContenedor.AddChild(bodyEsc);
 			}
 		}
 	}
@@ -507,7 +561,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			ActualizarDatosPantallaTerremoto();
 		}
 
-		// Animar edificios hundiéndose e inclinándose dentro de la grieta abierta!
+		// Animar edificios hundiéndose e inclinándose dentro de la grieta abierta MANTENIENDO colisión sólida sincronizada en Jolt!
 		for (int i = _edificiosTragados.Count - 1; i >= 0; i--)
 		{
 			var et = _edificiosTragados[i];
@@ -521,12 +575,11 @@ public partial class DesastresCatastroficosMaracay : Node3D
 				et.Progreso = Mathf.Min(1.0f, et.Progreso + et.Velocidad * dt);
 				float ease = et.Progreso * et.Progreso * (3.0f - 2.0f * et.Progreso);
 				Vector3 centroEd = new Vector3(et.Nodo.Registro.CentroXZ.X, et.Nodo.Registro.BaseY, et.Nodo.Registro.CentroXZ.Y);
-				// Pivotar alrededor de la base del edificio para que se incline y se hunda de verdad hacia el abismo!
 				Basis rot = new Basis(et.EjeInclinacion, et.AnguloObjRad * ease);
 				Vector3 offsetHundido = Vector3.Down * (et.ProfundidadObj * ease);
-				// Transformación respecto al centro del edificio
 				Vector3 nuevaPos = centroEd + offsetHundido - rot * centroEd;
 				et.Nodo.GlobalTransform = new Transform3D(rot, nuevaPos);
+				et.Nodo.SincronizarColisionPiezasJolt();
 			}
 		}
 
@@ -773,8 +826,8 @@ public partial class DesastresCatastroficosMaracay : Node3D
 
 		if (mostrarPantallaPropia)
 		{
-			_mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.Incendios);
-			_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Incendios);
+			float durVoz = _mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.Incendios) ?? 10.0f;
+			_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Incendios, durVoz > 1.0f ? durVoz : 10.0f);
 		}
 		_mundo?.Combate?.MostrarAlerta("🔥 ¡INCENDIOS URBANOS MÚLTIPLES EN MARACAY — EVACUAR!", 4.5f);
 		DesatarPanicoMasivoEnZona(ObtenerPosJugador(), 95.0f, cantidadNueva: _esMovil ? 8 : 14);
@@ -1051,6 +1104,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 	{
 		MeteoritoActivo = true;
 		_metImpactado = false;
+		_metNumeroOleada++;
 		_metDuracionTotal = 18.0f;
 		_metTiempoRestante = _metDuracionTotal;
 		_metTimerPostImpacto = 0.0f;
@@ -1058,19 +1112,17 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		_metAudioCaidaEmitido = false;
 		_timerBeepCuenta = 0.5f;
 
-		// Elegir zona de impacto visible delante del jugador (~68-92m) sobre una zona urbana/edificios
+		// Elegir zona de impacto visible delante del jugador (~68-96m) sobre una zona urbana/edificios
 		Vector3 posJ = ObtenerPosJugador();
 		Vector3 fwd = ObtenerForwardCamaraXZ();
 		Vector3 right = new Vector3(-fwd.Z, 0.0f, fwd.X);
-		Vector3 target = posJ + fwd * (float)GD.RandRange(68.0, 94.0) + right * (float)GD.RandRange(-18.0, 18.0);
+		Vector3 target = posJ + fwd * (float)GD.RandRange(68.0, 96.0) + right * (float)GD.RandRange(-18.0, 18.0);
 		target.Y = _mundo != null ? _mundo.ObtenerAlturaSuelo(target.X, target.Z) : posJ.Y;
 		_metImpactoPos = target;
 
-		// El meteorito entra en diagonal espectacular desde ~860m de altura al frente/lateral
 		Vector3 dirEntrada = (fwd * 0.72f + right * (GD.Randf() < 0.5f ? 0.55f : -0.55f)).Normalized();
 		_metOrigenPos = _metImpactoPos + dirEntrada * 720.0f + Vector3.Up * 840.0f;
 
-		// Azimut geográfico real (0°=Norte/-Z, 90°=Este/+X)
 		float azDeg = Mathf.RadToDeg(Mathf.Atan2(dirEntrada.X, -dirEntrada.Z));
 		if (azDeg < 0.0f) azDeg += 360.0f;
 		_metAzimutOrigenRad = Mathf.DegToRad(azDeg);
@@ -1091,12 +1143,16 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			_metObjetoRaiz.Visible = true;
 		}
 
-		// Activar Pantalla Holográfica 3D flotante delante del avatar + Sirena + Voz ElevenLabs!
-		_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Meteorito);
+		// Reproducir voz de alerta + desplegar Pantalla Holográfica 3D ANCLADA FIJA (desaparece al moverse o al terminar el relato!)
+		var tipoVoz = _metNumeroOleada <= 1
+			? AudioDestruccion.TipoVozDesastre.Meteorito
+			: AudioDestruccion.TipoVozDesastre.RadioMeteoritoOleada;
+		float durVoz = _mundo?.Gestor?.Audio?.ReproducirVozDesastre(tipoVoz) ?? 12.0f;
+		_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Meteorito, durVoz > 1.0f ? durVoz : 12.0f);
 		ActualizarDatosPantallaMeteorito();
 
-		_mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.Meteorito);
-		_mundo?.Combate?.MostrarAlerta($"☄ ¡ALERTA ROJA! METEORITO DESDE {_metNombreOrigen} — IMPACTO EN {_metNombreCalle} ({_metTiempoRestante:F0}s)", 6.0f);
+		string tagOl = _metNumeroOleada > 1 ? $" #{_metNumeroOleada}" : "";
+		_mundo?.Combate?.MostrarAlerta($"☄ ¡ALERTA ROJA! METEORITO{tagOl} DESDE {_metNombreOrigen} — IMPACTO EN {_metNombreCalle} ({_metTiempoRestante:F0}s)", 6.0f);
 		DesatarPanicoMasivoEnZona(posJ, 120.0f, cantidadNueva: _esMovil ? 12 : 20);
 	}
 
@@ -1200,7 +1256,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			_craterCalor = Mathf.Max(0.18f, _craterCalor - dt * 0.015f);
 			ActualizarDatosPantallaMeteorito();
 
-			if (_metTimerPostImpacto >= 32.0f)
+			if (_metTimerPostImpacto >= 26.0f)
 			{
 				IniciarMeteorito();
 			}
@@ -1275,7 +1331,17 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			AgregarFocoIncendio(pf, (float)GD.RandRange(4.0, 6.2), 75.0f, "incendio por impacto de meteorito");
 		}
 
-		_mundo?.Combate?.MostrarAlerta($"💥 ¡IMPACTO DE METEORITO EN {_metNombreCalle}! CRÁTER ABIERTO · INCENDIOS ACTIVOS", 5.5f);
+		_estimadoMuertos += GD.RandRange(14, 32);
+		_estimadoHeridos += GD.RandRange(45, 95);
+
+		// AL CAER EL METEORITO: re-desplegar la pantalla 3D FIJA enseñando lugar exacto del cráter + cómo llegar (se cierra al moverse!)
+		float durVozImp = _mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.RadioMeteoritoImpacto) ?? 13.0f;
+		_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Meteorito, durVozImp > 1.0f ? durVozImp : 13.0f);
+		ActualizarDatosPantallaMeteorito();
+		_timerRadioEmergencia = 2.2f;
+
+		string rutaCort = ConstruirRutaHaciaCrater(ObtenerPosJugador(), c);
+		_mundo?.Combate?.MostrarAlerta($"💥 ¡IMPACTO DE METEORITO EN {_metNombreCalle}! {rutaCort}", 6.2f);
 		DesatarPanicoMasivoEnZona(c, 150.0f, cantidadNueva: _esMovil ? 8 : 16);
 	}
 
@@ -1327,7 +1393,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			st.SetNormal(Vector3.Up); st.SetColor(colCentro); st.AddVertex(pBot);
 		}
 
-		_craterRaiz.AddChild(new MeshInstance3D
+		var cuencoMesh = new MeshInstance3D
 		{
 			Name = "Crater_Cuenco",
 			Mesh = st.Commit(),
@@ -1338,14 +1404,22 @@ public partial class DesastresCatastroficosMaracay : Node3D
 				CullMode = BaseMaterial3D.CullModeEnum.Disabled
 			},
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-		});
+		};
+		_craterRaiz.AddChild(cuencoMesh);
+		cuencoMesh.CreateTrimeshCollision();
 
-		// Núcleo del meteorito clavado al rojo vivo en el centro del cráter
+		// Núcleo del meteorito clavado al rojo vivo en el centro del cráter CON COLISIÓN SÓLIDA REAL!
+		var bodyRocaMet = new StaticBody3D
+		{
+			Name = "Col_MeteoritoNucleo",
+			Position = new Vector3(0.0f, -prof + 3.2f, 0.0f),
+			CollisionLayer = 1,
+			CollisionMask = 1
+		};
 		_craterRocaCentro = new MeshInstance3D
 		{
 			Name = "Meteorito_NucleoClavado",
 			Mesh = new SphereMesh { Radius = 4.6f, Height = 7.4f, RadialSegments = 9, Rings = 5 },
-			Position = new Vector3(0.0f, -prof + 3.2f, 0.0f),
 			Scale = new Vector3(1.15f, 0.88f, 1.05f),
 			MaterialOverride = new StandardMaterial3D
 			{
@@ -1357,8 +1431,26 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			},
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		};
-		_craterRaiz.AddChild(_craterRocaCentro);
+		bodyRocaMet.AddChild(_craterRocaCentro);
+		bodyRocaMet.AddChild(new CollisionShape3D { Shape = new SphereShape3D { Radius = 4.2f } });
+		_craterRaiz.AddChild(bodyRocaMet);
 		SincronizarShadersTerreno();
+	}
+
+	private string ConstruirRutaHaciaCrater(Vector3 desdePos, Vector3 haciaPos)
+	{
+		Vector3 delta = haciaPos - desdePos;
+		delta.Y = 0.0f;
+		float dist = delta.Length();
+		float azDeg = delta.LengthSquared() > 0.01f ? Mathf.RadToDeg(Mathf.Atan2(delta.X, -delta.Z)) : 0.0f;
+		if (azDeg < 0.0f) azDeg += 360.0f;
+		string card = NombreCardinal(azDeg);
+		string calleAqui = _mundo?.ObtenerCalleCercana(desdePos, 55.0f) ?? "tu ubicación";
+		if (string.Equals(calleAqui, _metNombreCalle, StringComparison.OrdinalIgnoreCase))
+		{
+			return $"Avanza {dist:F0} m al {card} ({azDeg:000}°) por {_metNombreCalle}";
+		}
+		return $"Ve {dist:F0} m al {card} ({azDeg:000}°) · {calleAqui} → {_metNombreCalle}";
 	}
 
 	private void ActualizarDatosPantallaMeteorito()
@@ -1373,10 +1465,13 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		float angImp = toImp.LengthSquared() > 0.01f ? Mathf.Atan2(toImp.X, -toImp.Z) : angCam;
 
 		var d = _pantallaAlerta.Datos;
-		d.Titulo = _metImpactado ? "💥 IMPACTO DE METEORITO CONFIRMADO" : "☄ ALERTA ROJA · METEORITO EN TRAYECTORIA";
-		d.Subtitulo = "DEFENSA CIVIL MARACAY · SISTEMA DE ALERTA TEMPRANA";
+		d.Titulo = _metImpactado ? "💥 ¡METEORITO IMPACTÓ! · LUGAR EXACTO Y RUTA" : $"☄ ALERTA ROJA · METEORITO #{Math.Max(1, _metNumeroOleada)} EN TRAYECTORIA";
+		d.Subtitulo = _metImpactado
+			? "DEFENSA CIVIL MARACAY · UBICACIÓN DEL CRÁTER Y CÓMO LLEGAR"
+			: "DEFENSA CIVIL MARACAY · SISTEMA DE ALERTA TEMPRANA";
 		d.Procedencia = _metNombreOrigen;
 		d.LugarExacto = _metNombreCalle;
+		d.RutaComoLlegar = ConstruirRutaHaciaCrater(posJ, _metImpactoPos);
 		d.DistanciaMetros = dist;
 		d.CoordenadasGps = _metGpsTexto;
 		d.TiempoRestanteSeg = _metTiempoRestante;
@@ -1385,8 +1480,8 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		d.RumboImpactoRelRad = angImp - angCam;
 		d.ImpactoOcurrido = _metImpactado;
 		d.LineaEstado = _metImpactado
-			? "CRÁTER ABIERTO · INCENDIOS ACTIVOS · 🛡 AVATAR A SALVO"
-			: "🔊 SIRENA DE DESASTRE · 🛡 ESCUDO PERSONAL: NO LETAL";
+			? $"BAJAS EST: ~{_estimadoMuertos} FALLECIDOS · ~{_estimadoHeridos} HERIDOS · CRÁTER ACTIVO"
+			: "🔊 RADIO EMERGENCIA ACTIVA · 🛡 ESCUDO PERSONAL: NO LETAL";
 	}
 
 	// =========================================================================
@@ -1484,8 +1579,8 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		DirSolEclipse = (fwd * 0.78f + Vector3.Up * 0.62f).Normalized();
 
 		if (_eclipseCieloRaiz != null) _eclipseCieloRaiz.Visible = true;
-		_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Eclipse);
-		_mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.Eclipse);
+		float durVozEc = _mundo?.Gestor?.Audio?.ReproducirVozDesastre(AudioDestruccion.TipoVozDesastre.Eclipse) ?? 11.0f;
+		_pantallaAlerta?.Mostrar(PantallaAlertaDesastre3D.ModoAlerta.Eclipse, durVozEc > 1.0f ? durVozEc : 11.0f);
 		_mundo?.Combate?.MostrarAlerta("🌑 ¡ECLIPSE SOLAR TOTAL SOBRE MARACAY! MIRA AL CIELO — OSCURECIMIENTO 360° Y CAÍDA TÉRMICA", 5.8f);
 		DesatarPanicoMasivoEnZona(ObtenerPosJugador(), 90.0f, cantidadNueva: _esMovil ? 6 : 12);
 	}
@@ -1666,9 +1761,11 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		}
 
 		ActualizarCaosMultitud(dt);
+		ActualizarRadioEmergenciaContinua(dt);
 
-		// Actualizar pose y animaciones de la pantalla holográfica 3D flotante delante del avatar
-		_pantallaAlerta?.ActualizarPoseYAnimacion(dt, _mundo?.JugadorActual, GetViewport()?.GetCamera3D());
+		// Actualizar pose FIJA y cierre automático (al moverse o al terminar el relato!) de la pantalla holográfica 3D
+		bool relatoEnCurso = _mundo?.Gestor?.Audio?.EstaHablandoVozDesastre ?? false;
+		_pantallaAlerta?.ActualizarPoseYAnimacion(dt, _mundo?.JugadorActual, GetViewport()?.GetCamera3D(), relatoEnCurso);
 
 		// Sincronizar shaders de terreno/asfalto (grieta + cráter) y audio loops de desastres
 		_acumShaderTerreno += dt;
@@ -1683,6 +1780,72 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			float eclipse01 = EclipseActivo ? Mathf.Clamp(0.25f + IntensidadEclipse * 0.75f, 0.0f, 1.0f) : 0.0f;
 			_mundo?.Gestor?.Audio?.ActualizarAudioDesastres(sirena01, sismo01, fuego01, eclipse01);
 		}
+	}
+
+	private void ActualizarRadioEmergenciaContinua(float dt)
+	{
+		if (_extremo == null || !_extremo.EstaActivo || _mundo?.Gestor?.Audio == null) return;
+		var audio = _mundo.Gestor.Audio;
+
+		// Si ya hay un boletín / voz hablando, esperar a que termine sin cortarlo!
+		if (audio.EstaHablandoVozDesastre) return;
+
+		// En la cuenta regresiva final de un meteorito (< 11s) dejar libre el canal para el aviso de impacto inminente
+		if (MeteoritoActivo && !_metImpactado && _metTiempoRestante < 11.5f) return;
+
+		_timerRadioEmergencia -= dt;
+		if (_timerRadioEmergencia > 0.0f) return;
+
+		// Actualizar cifras realistas de víctimas según destrucción viva de la ciudad
+		int edDan = _mundo.EdificiosDanados;
+		_estimadoMuertos = Math.Max(_estimadoMuertos + GD.RandRange(1, 5), 8 + edDan * 2);
+		_estimadoHeridos = Math.Max(_estimadoHeridos + GD.RandRange(4, 14), 35 + edDan * 6);
+
+		// Construir rotación inteligente de boletines (muertos, heridos, situación general, rutas de escape + fenómeno activo)
+		var listaBoletines = new List<(AudioDestruccion.TipoVozDesastre clip, string textoHud)>();
+
+		switch (_tipoClimaActual)
+		{
+			case ClimaExtremoMaracay.TipoClimaExtremo.Meteorito:
+				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioMeteoritoOleada, $"📻 RADIO DEFENSA CIVIL: ¡Nuevos fragmentos de meteorito detectados hacia La Coromoto! ({_estimadoMuertos} fallecidos · {_estimadoHeridos} heridos)"));
+				break;
+			case ClimaExtremoMaracay.TipoClimaExtremo.TornadoEf4:
+				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioTornado, $"📻 RADIO DEFENSA CIVIL: ¡Tornado EF-4 arrasando viviendas y autos en Sector 5! ({_estimadoMuertos} fallecidos · {_estimadoHeridos} heridos)"));
+				break;
+			case ClimaExtremoMaracay.TipoClimaExtremo.Terremoto:
+				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioTerremotoReplicas, $"📻 RADIO DEFENSA CIVIL: ¡Réplicas severas M 8.6 y falla abierta en Maracay! ({_estimadoMuertos} fallecidos · {_estimadoHeridos} heridos)"));
+				break;
+			case ClimaExtremoMaracay.TipoClimaExtremo.IncendiosUrbanos:
+				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioIncendiosHumo, $"📻 RADIO BOMBEROS ARAGUA: ¡Incendios propagándose en La Coromoto — evacúe contra el viento! ({_estimadoHeridos} heridos)"));
+				break;
+			case ClimaExtremoMaracay.TipoClimaExtremo.HuracanInundacion:
+				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioHuracan, $"📻 RADIO DEFENSA CIVIL: ¡Huracán e inundaciones rápidas en avenidas de Maracay — busque zona alta!"));
+				break;
+			case ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal:
+				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioMeteoritoOleada, $"📻 RADIO DEFENSA CIVIL: ¡APOCALIPSIS EN MARACAY — METEORITOS, TORNADO Y TERREMOTO! ({_estimadoMuertos} fallecidos · {_estimadoHeridos} heridos)"));
+				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioTornado, $"📻 RADIO DEFENSA CIVIL: ¡Tornado EF-4 y derrumbes masivos en La Coromoto — evacúe de inmediato!"));
+				break;
+		}
+
+		// Siempre rotar reportes reales de bajas (muertos/heridos), rutas de escape y situación general!
+		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioBajas1, $"📻 PROTECCIÓN CIVIL: Confirman ~{_estimadoMuertos} fallecidos y ~{_estimadoHeridos} heridos en Sector 5 · Rescate activo entre escombros"));
+		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioRutas1, "📻 RUTA DE ESCAPE: Evacúe desde Calle Aragua / Calle Colón hacia el Norte rumbo a Av. Bolívar y zonas abiertas"));
+		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioSituacion1, $"📻 SITUACIÓN GENERAL: Apagón masivo, {edDan} estructuras dañadas, transformadores explotados e incendios activos en Maracay"));
+		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioBajas2, $"📻 EMERGENCIA MÉDICA: Hospital Central y Policlínica colapsados (~{_estimadoHeridos} heridos) · Despeje avenidas para ambulancias"));
+		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioRutas2, "📻 EVACUACIÓN: Calles bloqueadas por escombros · Use Av. Intercomunal o el perímetro abierto del Parque Santos Michelena"));
+		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioSituacion2, "📻 PROTECCIÓN CIVIL: Fugas de gas, cables de alta tensión caídos y pánico en calles · Aléjese de estructuras agrietadas"));
+
+		var elegido = listaBoletines[_indiceBoletinRadio % listaBoletines.Count];
+		_indiceBoletinRadio++;
+
+		audio.ReproducirVozDesastre(elegido.clip);
+		// Mostrar titular limpio sin fondo en el HUD solo si no hay un aviso más urgente en pantalla
+		if (_mundo.Combate != null && _mundo.Combate.TiempoMensajeAlerta <= 0.4f)
+		{
+			_mundo.Combate.MostrarAlerta(elegido.textoHud, 5.2f);
+		}
+		// Pausa breve de radio (2.0..3.4s) antes del siguiente boletín -> la radio NO para de informar!
+		_timerRadioEmergencia = (float)GD.RandRange(2.0, 3.4);
 	}
 
 	private void SincronizarShadersTerreno()
