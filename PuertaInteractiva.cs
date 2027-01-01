@@ -24,6 +24,7 @@ public partial class PuertaInteractiva : Node3D
 	public TipoPuertaInteractiva Tipo { get; private set; }
 	public bool Abierta { get; private set; } = false;
 	public bool Arrancada { get; private set; } = false;
+	public bool CerradaConLlave { get; private set; } = false;
 	public float Hp { get; private set; } = 55.0f;
 	public float HpMax { get; private set; } = 55.0f;
 	public float AnchoVano { get; private set; } = 1.05f;
@@ -45,6 +46,15 @@ public partial class PuertaInteractiva : Node3D
 	public string ObtenerEtiquetaAccion()
 	{
 		if (Arrancada) return "";
+		if (CerradaConLlave && !Abierta)
+		{
+			return Tipo switch
+			{
+				TipoPuertaInteractiva.PortonGarajeDoble => "🔒 FORZAR PORTÓN CON PALANCA",
+				TipoPuertaInteractiva.PuertaAzoteaMetal => "🔒 FORZAR PUERTA AZOTEA CON PALANCA",
+				_ => "🔒 FORZAR PUERTA CON PALANCA"
+			};
+		}
 		string verbo = Abierta ? "CERRAR" : "ABRIR";
 		return Tipo switch
 		{
@@ -65,7 +75,8 @@ public partial class PuertaInteractiva : Node3D
 		float ancho,
 		float alto,
 		bool abiertaInicial,
-		InterioresManager manager)
+		InterioresManager manager,
+		bool cerradaConLlave = false)
 	{
 		BibliotecaInteriores.AsegurarInicializado();
 		EdificioId = edificioId;
@@ -74,6 +85,7 @@ public partial class PuertaInteractiva : Node3D
 		AnchoVano = ancho;
 		AltoVano = alto;
 		_manager = manager;
+		CerradaConLlave = cerradaConLlave && !abiertaInicial;
 
 		HpMax = tipo switch
 		{
@@ -298,9 +310,21 @@ public partial class PuertaInteractiva : Node3D
 		if (Abierta) AlAbrirse?.Invoke();
 	}
 
+	public void ForzarConPalanca(Vector3 posActor, AudioDestruccion audio = null)
+	{
+		if (Arrancada) return;
+		CerradaConLlave = false;
+		_manager?.RegistrarPuertaDesbloqueada(EdificioId, IndicePuerta);
+		if (!Abierta)
+		{
+			Alternar(posActor, audio);
+		}
+	}
+
 	public void AbrirSiCerrada(Vector3 posActor, AudioDestruccion audio = null)
 	{
 		if (Arrancada || Abierta) return;
+		CerradaConLlave = false;
 		Alternar(posActor, audio);
 	}
 
@@ -309,9 +333,11 @@ public partial class PuertaInteractiva : Node3D
 		if (Arrancada) return false;
 		Hp -= dano;
 
-		// Un disparo en la chapa o golpe fuerte la abre de par en par al instante
-		if (!Abierta && dano >= 14.0f)
+		// Un disparo en la chapa o golpe fuerte la abre de par en par al instante (si tenía seguro, requiere golpe/tiro fuerte >= 18)
+		if (!Abierta && dano >= (CerradaConLlave ? 18.0f : 14.0f))
 		{
+			CerradaConLlave = false;
+			_manager?.RegistrarPuertaDesbloqueada(EdificioId, IndicePuerta);
 			AbrirSiCerrada(puntoImpacto, gestor?.Audio);
 		}
 

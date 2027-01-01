@@ -1,4 +1,5 @@
 import argparse
+import ctypes
 import datetime
 import glob
 import hashlib
@@ -9,6 +10,37 @@ import shutil
 import subprocess
 import sys
 import zipfile
+
+# Ejecutar siempre a prioridad BAJA (IDLE + I/O background) y reservando CPU 0 y CPU 1 para Windows/ratón/DWM
+def _calc_low_impact_affinity_mask() -> int:
+    ncpu = os.cpu_count() or 1
+    if ncpu >= 4:
+        usable = max(1, min(4, ncpu // 2))
+        mask = 0
+        for i in range(2, min(ncpu, 2 + usable)):
+            mask |= (1 << i)
+        return mask
+    if ncpu == 3:
+        return 1 << 2
+    return 1 << (ncpu - 1)
+
+
+def _apply_low_impact_limits(handle=None):
+    if os.name != "nt":
+        return
+    try:
+        k32 = ctypes.windll.kernel32
+        h = handle if handle is not None else k32.GetCurrentProcess()
+        if handle is None:
+            k32.SetPriorityClass(h, 0x00100000)  # PROCESS_MODE_BACKGROUND_BEGIN (baja CPU + I/O disco + RAM)
+        else:
+            k32.SetPriorityClass(h, 0x00000040)  # IDLE_PRIORITY_CLASS
+        k32.SetProcessAffinityMask(h, ctypes.c_size_t(_calc_low_impact_affinity_mask()))
+    except Exception:
+        pass
+
+
+_apply_low_impact_limits()
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 META_FILE = os.path.join(PROJECT_DIR, "build_meta.json")
@@ -135,9 +167,17 @@ def init_live_log():
 def run_cmd(cmd, cwd=PROJECT_DIR):
     ts = datetime.datetime.now().strftime("%H:%M:%S")
     print(f"[{ts}] >> {' '.join(cmd)}", flush=True)
+    env = os.environ.copy()
+    env.setdefault("MSBUILDDISABLENODEREUSE", "1")
+    env.setdefault("DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER", "1")
+    env.setdefault("DOTNET_PROCESSOR_COUNT", "2")
+    env.setdefault("GRADLE_OPTS", "-Xmx1536m -Dorg.gradle.workers.max=1 -Dorg.gradle.daemon=false")
+    cflags = 0x00000040 if os.name == "nt" else 0  # IDLE_PRIORITY_CLASS -> cero lag en ratón/UI
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
+        env=env,
+        creationflags=cflags,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -145,6 +185,11 @@ def run_cmd(cmd, cwd=PROJECT_DIR):
         errors="replace",
         bufsize=1,
     )
+    if os.name == "nt":
+        try:
+            _apply_low_impact_limits(int(proc._handle))
+        except Exception:
+            pass
     assert proc.stdout is not None
     for line in proc.stdout:
         print(line, end="", flush=True)
@@ -531,8 +576,8 @@ def main():
         print("\n[0/4] Ejecutando auditoría automática de mapa, esquinas y física...")
         run_cmd([sys.executable, validador])
 
-    # 1. Validar compilación C# .NET
-    run_cmd(["dotnet", "build", os.path.join(PROJECT_DIR, "sector5.csproj")])
+    # 1. Validar compilación C# .NET (limitado a 1 nodo MSBuild para no saturar el ratón)
+    run_cmd(["dotnet", "build", "-m:1", os.path.join(PROJECT_DIR, "sector5.csproj")])
 
     # 2. Exportar Windows Desktop (x86_64)
     if not args.android_only:

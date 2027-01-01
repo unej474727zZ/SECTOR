@@ -6,13 +6,10 @@ using System.Collections.Generic;
 /// SIDE QUEST EN MODO AR: "OPERACIÓN PERÍMETRO REAL"
 /// Jugable tanto SENTADO (táctil híbrido + giroscopio) como DE PIE sobre la cámara real del Moto G15 o PC.
 ///
-/// 4 FASES COMPLETAS:
-///   1. BRECHA DE DRONES (45 s) — Portal holográfico giratorio + Baliza/Núcleo AR defendible + Drones Tácticos y Arañas + Caja de Suministros en paracaídas.
-///   2. ENJAMBRE KAMIKAZE Y TORRETAS — Drones Kamikaze 360° con pitido acelerado (radar direccional) + Torretas Trípode láser + Caja de Suministros.
-///   3. ASALTO AÉREO + APOYO PESADO AR — 2 Mini-Helis Cañoneros + 2 Drones Pesados con Escudo + Orbe Centinela + Botón de Apoyo Pesado / Ataque Táctico AR.
-///   4. JEFE FINAL: DRON NODRIZA + EXTRACCIÓN — 3 Generadores de Escudo orbitales físicamente destructibles conectados con rayos de energía + Slow-Motion explosivo final + Panel animado de Resultados (Puntaje, Combo Máx, Precisión %, Bajas, Baliza %, Tiempo y Rango S/A/B/C).
-///
-/// Optimizado para Mali-G52 (45–60 FPS): mallas procedurales compartidas sin sombras, cero trabajo cuando está inactiva y restauración garantizada de Engine.TimeScale = 1.0 al salir.
+/// DISEÑO VISUAL MODERNO SIN CUADROS NI LETREROS GROTESCOS:
+/// - Cero Label3D gigantes sobre los enemigos, baliza, portal, generadores o cajas.
+/// - HUD completamente suelto, sin fondos ni cuadros negros: telemetría flotante animada con puntos de fase pulsantes,
+///   barra segmentada luminosa de Baliza, contador de combo/puntaje con animación pop y marcadores rombo/flecha dinámicos 3D→2D.
 /// </summary>
 public partial class OperacionPerimetroAr : Node3D
 {
@@ -28,10 +25,6 @@ public partial class OperacionPerimetroAr : Node3D
 		Derrota = 7,
 	}
 
-	/// <summary>
-	/// Caja táctica de suministros que desciende lentamente en paracaídas dentro del espacio real del jugador.
-	/// Puede abrirse disparándole, golpeándola o acercándose a menos de 2.1m.
-	/// </summary>
 	public partial class CajaSuministroAr : StaticBody3D
 	{
 		public bool Recogida { get; private set; } = false;
@@ -61,60 +54,22 @@ public partial class OperacionPerimetroAr : Node3D
 			_cajaVisual = new Node3D();
 			AddChild(_cajaVisual);
 
-			var matCaja = new StandardMaterial3D
-			{
-				AlbedoColor = new Color(0.14f, 0.56f, 0.28f),
-				Metallic = 0.35f,
-				Roughness = 0.42f,
-			};
-			var matFranja = new StandardMaterial3D
-			{
-				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-				AlbedoColor = new Color(1.0f, 0.88f, 0.24f),
-			};
+			var matCaja = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.62f, 0.34f), Metallic = 0.35f, Roughness = 0.40f };
+			var matFranja = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1.0f, 0.88f, 0.24f) };
+			_cajaVisual.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.64f, 0.48f, 0.64f) }, Position = new Vector3(0.0f, 0.26f, 0.0f), MaterialOverride = matCaja, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			_cajaVisual.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.68f, 0.08f, 0.68f) }, Position = new Vector3(0.0f, 0.26f, 0.0f), MaterialOverride = matFranja, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 			_cajaVisual.AddChild(new MeshInstance3D
 			{
-				Mesh = new BoxMesh { Size = new Vector3(0.66f, 0.50f, 0.66f) },
-				Position = new Vector3(0.0f, 0.28f, 0.0f),
-				MaterialOverride = matCaja,
-				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			});
-			_cajaVisual.AddChild(new MeshInstance3D
-			{
-				Mesh = new BoxMesh { Size = new Vector3(0.70f, 0.09f, 0.70f) },
-				Position = new Vector3(0.0f, 0.28f, 0.0f),
-				MaterialOverride = matFranja,
-				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			});
-			_cajaVisual.AddChild(new MeshInstance3D
-			{
-				Mesh = new TorusMesh { InnerRadius = 0.52f, OuterRadius = 0.60f, Rings = 14, RingSegments = 6 },
+				Mesh = new TorusMesh { InnerRadius = 0.50f, OuterRadius = 0.57f, Rings = 14, RingSegments = 6 },
 				Position = new Vector3(0.0f, 0.06f, 0.0f),
-				MaterialOverride = new StandardMaterial3D
-				{
-					ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-					AlbedoColor = new Color(0.32f, 1.0f, 0.58f, 0.82f),
-					Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-				},
+				MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.32f, 1.0f, 0.58f, 0.82f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 			});
 
-			// Paracaídas procedural ligero (cúpula + 4 cuerdas)
 			_paracaidas = new Node3D { Position = new Vector3(0.0f, 1.45f, 0.0f) };
 			AddChild(_paracaidas);
-			var matTela = new StandardMaterial3D
-			{
-				AlbedoColor = new Color(0.95f, 0.92f, 0.82f, 0.90f),
-				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-				CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-			};
-			_paracaidas.AddChild(new MeshInstance3D
-			{
-				Mesh = new SphereMesh { Radius = 0.95f, Height = 0.82f, RadialSegments = 10, Rings = 5, IsHemisphere = true },
-				Position = new Vector3(0.0f, 0.25f, 0.0f),
-				MaterialOverride = matTela,
-				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			});
+			var matTela = new StandardMaterial3D { AlbedoColor = new Color(0.95f, 0.92f, 0.82f, 0.88f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+			_paracaidas.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.92f, Height = 0.80f, RadialSegments = 10, Rings = 5, IsHemisphere = true }, Position = new Vector3(0.0f, 0.25f, 0.0f), MaterialOverride = matTela, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 			var matCuerda = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.85f, 0.88f, 0.92f) };
 			Vector3[] esquinas = { new(-0.28f, 0, -0.28f), new(0.28f, 0, -0.28f), new(-0.28f, 0, 0.28f), new(0.28f, 0, 0.28f) };
 			foreach (var e in esquinas)
@@ -128,20 +83,6 @@ public partial class OperacionPerimetroAr : Node3D
 					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 				});
 			}
-
-			AddChild(new Label3D
-			{
-				Text = "📦 SUMINISTRO AR\n[DISPARA O ACÉRCATE]",
-				Position = new Vector3(0.0f, 1.05f, 0.0f),
-				Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-				NoDepthTest = true,
-				FixedSize = true,
-				PixelSize = 0.0024f,
-				FontSize = 24,
-				OutlineSize = 6,
-				Modulate = new Color(0.45f, 1.0f, 0.62f),
-				OutlineModulate = new Color(0.01f, 0.04f, 0.06f, 0.95f),
-			});
 		}
 
 		public bool Abrir(Vector3? posImpacto = null)
@@ -176,9 +117,6 @@ public partial class OperacionPerimetroAr : Node3D
 		}
 	}
 
-	/// <summary>
-	/// Generador de Escudo orbital del Jefe Final Dron Nodriza (3 unidades destructibles con rayo de energía visible).
-	/// </summary>
 	public partial class GeneradorEscudoAr : StaticBody3D
 	{
 		public bool Destruido { get; private set; } = false;
@@ -209,77 +147,35 @@ public partial class OperacionPerimetroAr : Node3D
 			CollisionLayer = 1;
 			CollisionMask = 0;
 
-			AddChild(new CollisionShape3D
-			{
-				Shape = new SphereShape3D { Radius = 0.72f },
-			});
+			AddChild(new CollisionShape3D { Shape = new SphereShape3D { Radius = 0.72f } });
 
-			_matNucleo = new StandardMaterial3D
-			{
-				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-				AlbedoColor = new Color(0.24f, 0.96f, 1.00f),
-			};
-			_nucleo = new MeshInstance3D
-			{
-				Mesh = new SphereMesh { Radius = 0.34f, Height = 0.68f, RadialSegments = 10, Rings = 6 },
-				MaterialOverride = _matNucleo,
-				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-			};
+			_matNucleo = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.24f, 0.96f, 1.00f) };
+			_nucleo = new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.34f, Height = 0.68f, RadialSegments = 10, Rings = 6 }, MaterialOverride = _matNucleo, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
 			AddChild(_nucleo);
 
 			_anillo = new Node3D();
 			AddChild(_anillo);
-			var matAro = new StandardMaterial3D
-			{
-				AlbedoColor = new Color(1.00f, 0.82f, 0.22f),
-				Metallic = 0.75f,
-				Roughness = 0.25f,
-			};
 			_anillo.AddChild(new MeshInstance3D
 			{
 				Mesh = new TorusMesh { InnerRadius = 0.42f, OuterRadius = 0.50f, Rings = 12, RingSegments = 6 },
-				MaterialOverride = matAro,
+				MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(1.00f, 0.82f, 0.22f), Metallic = 0.75f, Roughness = 0.25f },
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 			});
 
 			_barraHp = new MeshInstance3D
 			{
 				Mesh = new BoxMesh { Size = Vector3.One },
-				Position = new Vector3(0.0f, 0.72f, 0.0f),
-				Scale = new Vector3(0.74f, 0.07f, 0.04f),
-				MaterialOverride = new StandardMaterial3D
-				{
-					ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-					AlbedoColor = new Color(0.28f, 0.96f, 1.00f),
-					NoDepthTest = true,
-				},
+				Position = new Vector3(0.0f, 0.66f, 0.0f),
+				Scale = new Vector3(0.68f, 0.055f, 0.03f),
+				MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.28f, 0.96f, 1.00f), NoDepthTest = true },
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 			};
 			AddChild(_barraHp);
 
-			AddChild(new Label3D
-			{
-				Text = $"⚡ GENERADOR #{indice + 1}",
-				Position = new Vector3(0.0f, 0.95f, 0.0f),
-				Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-				NoDepthTest = true,
-				FixedSize = true,
-				PixelSize = 0.0022f,
-				FontSize = 22,
-				OutlineSize = 6,
-				Modulate = new Color(0.35f, 0.98f, 1.0f),
-				OutlineModulate = new Color(0.01f, 0.04f, 0.08f, 0.95f),
-			});
-
 			_rayoEnlace = new MeshInstance3D
 			{
 				Mesh = new BoxMesh { Size = Vector3.One },
-				MaterialOverride = new StandardMaterial3D
-				{
-					ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-					AlbedoColor = new Color(0.24f, 0.96f, 1.00f, 0.76f),
-					Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-				},
+				MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.24f, 0.96f, 1.00f, 0.76f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 			};
 			AddChild(_rayoEnlace);
@@ -296,7 +192,7 @@ public partial class OperacionPerimetroAr : Node3D
 			if (_barraHp != null)
 			{
 				float r = Mathf.Clamp(Hp / Mathf.Max(1.0f, HpMax), 0.0f, 1.0f);
-				_barraHp.Scale = new Vector3(Mathf.Max(0.02f, 0.74f * r), 0.07f, 0.04f);
+				_barraHp.Scale = new Vector3(Mathf.Max(0.02f, 0.68f * r), 0.055f, 0.03f);
 			}
 			if (Hp <= 0.0f)
 			{
@@ -379,18 +275,15 @@ public partial class OperacionPerimetroAr : Node3D
 	private ModoArManager _arManager;
 	private bool _esAndroid = false;
 
-	// Ancla de la arena en sala (relativa al jugador al iniciar, 100% cómoda sentado o de pie)
 	private Vector3 _origenArena;
 	private Vector3 _fwdArena = Vector3.Forward;
 	private Vector3 _rightArena = Vector3.Right;
 
-	// Baliza/Núcleo AR defendible + Portal holográfico Fase 1
 	private Node3D _balizaRaiz;
 	private Node3D _balizaCristal;
 	private Node3D _balizaAro;
 	private MeshInstance3D _balizaBarraHp;
 	private StandardMaterial3D _matBalizaBarra;
-	private Label3D _balizaLabel;
 	private float _balizaHp = 180.0f;
 	private float _balizaHpMax = 180.0f;
 	private float _balizaFlash = 0.0f;
@@ -400,16 +293,16 @@ public partial class OperacionPerimetroAr : Node3D
 	private Node3D _portalAroInt;
 	private float _portalVfxTimer = 0.0f;
 
-	// Entidades activas de la operación
 	private readonly List<EnemigoArProcedural> _enemigos = new();
 	private readonly List<GeneradorEscudoAr> _generadores = new();
 	private readonly List<CajaSuministroAr> _cajas = new();
 	private readonly Queue<TipoEnemigoAr> _colaFase = new();
 	private EnemigoArProcedural _jefeNodriza;
 
-	// Estado de fases y métricas
 	private float _tiempoFase = 0.0f;
 	private float _tiempoTotal = 0.0f;
+	private float _animTiempo = 0.0f;
+	private float _scorePop = 0.0f;
 	private float _timerSpawn = 0.0f;
 	private int _totalFaseObjetivo = 0;
 	private int _eliminadosFase = 0;
@@ -417,8 +310,8 @@ public partial class OperacionPerimetroAr : Node3D
 	private float _overchargeTimer = 0.0f;
 	private float _cooldownApoyoPesado = 0.0f;
 
-	// Puntaje, combo y precisión real
 	private int _puntuacion = 0;
+	private float _puntuacionVisual = 0.0f;
 	private int _comboActual = 0;
 	private int _comboMaximo = 0;
 	private float _timerCombo = 0.0f;
@@ -426,24 +319,18 @@ public partial class OperacionPerimetroAr : Node3D
 	private int _disparosJugador = 0;
 	private int _impactosJugador = 0;
 
-	// Secuencia slow-motion final (siempre restaurada usando delta sin escala)
 	private float _timerSlowMoReal = 0.0f;
 	private float _timerResultadoAnim = 0.0f;
 	private Vector3 _posExplosionJefe = Vector3.Zero;
 	private int _explosionesExtraPendientes = 0;
 	private float _timerExplosionExtra = 0.0f;
 
-	// Audio radio táctico dedicada (ElevenLabs WAV si existe)
 	private AudioStreamPlayer _canalRadioAr;
 	private readonly Dictionary<string, AudioStream> _vocesRadio = new();
 
-	// HUD compacto táctico + Panel animado de Resultados / Derrota
+	// HUD flotante SIN FONDO ni cuadros + botones micro-translúcidos + panel animado de Resultados
 	private CanvasLayer _capaMision;
-	private PanelContainer _panelHud;
-	private Label _lblFase;
-	private Label _lblObjetivo;
-	private ProgressBar _barBaliza;
-	private Label _lblStats;
+	private Control _overlayFlotante;
 	private Button _btnApoyoPesado;
 	private Button _btnAbortar;
 
@@ -464,11 +351,7 @@ public partial class OperacionPerimetroAr : Node3D
 		_esAndroid = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase);
 		Name = "OperacionPerimetroAr";
 
-		_canalRadioAr = new AudioStreamPlayer
-		{
-			Name = "CanalRadioPerimetroAr",
-			VolumeDb = 1.0f,
-		};
+		_canalRadioAr = new AudioStreamPlayer { Name = "CanalRadioPerimetroAr", VolumeDb = 1.0f };
 		AddChild(_canalRadioAr);
 		CargarVocesRadio();
 		ConstruirUiMision();
@@ -501,7 +384,9 @@ public partial class OperacionPerimetroAr : Node3D
 		if (!Activa || _capaMision == null || !_capaMision.Visible) return false;
 		if (_panelResultado != null && _panelResultado.Visible && _panelResultado.GetGlobalRect().Grow(10.0f).HasPoint(pos))
 			return true;
-		if (_panelHud != null && _panelHud.Visible && _panelHud.GetGlobalRect().Grow(8.0f).HasPoint(pos))
+		if (_btnApoyoPesado != null && _btnApoyoPesado.Visible && _btnApoyoPesado.GetGlobalRect().Grow(8.0f).HasPoint(pos))
+			return true;
+		if (_btnAbortar != null && _btnAbortar.Visible && _btnAbortar.GetGlobalRect().Grow(8.0f).HasPoint(pos))
 			return true;
 		return false;
 	}
@@ -509,17 +394,13 @@ public partial class OperacionPerimetroAr : Node3D
 	public void RegistrarDisparoJugador()
 	{
 		if (Estado >= EstadoMisionAr.Fase1Brecha && Estado <= EstadoMisionAr.Fase4JefeNodriza)
-		{
 			_disparosJugador++;
-		}
 	}
 
 	public void RegistrarImpactoJugador()
 	{
 		if (Estado >= EstadoMisionAr.Fase1Brecha && Estado <= EstadoMisionAr.Fase4JefeNodriza)
-		{
 			_impactosJugador++;
-		}
 	}
 
 	private void ConstruirUiMision()
@@ -527,74 +408,31 @@ public partial class OperacionPerimetroAr : Node3D
 		_capaMision = new CanvasLayer { Name = "HudOperacionPerimetroAr", Layer = 96, Visible = false };
 		AddChild(_capaMision);
 
-		// 1. Panel táctico compacto superior-derecho (nunca tapa joystick izquierdo ni botones de fuego inferiores!)
-		_panelHud = new PanelContainer { Name = "PanelHudPerimetroAr" };
-		_panelHud.AddThemeStyleboxOverride("panel", new StyleBoxFlat
-		{
-			BgColor = new Color(0.03f, 0.06f, 0.11f, 0.72f),
-			BorderColor = new Color(0.30f, 0.96f, 1.00f, 0.85f),
-			BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
-			CornerRadiusTopLeft = 10, CornerRadiusTopRight = 10, CornerRadiusBottomLeft = 10, CornerRadiusBottomRight = 10,
-			ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8,
-		});
-		_capaMision.AddChild(_panelHud);
+		// 1. Lienzo flotante animado 100% libre (CERO cuadros, CERO fondos oscuros, solo luz, color y flechas dinámicas!)
+		_overlayFlotante = new Control { Name = "OverlayFlotantePerimetroAr", MouseFilter = Control.MouseFilterEnum.Ignore };
+		_overlayFlotante.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+		_overlayFlotante.Draw += DibujarHudFlotanteAnimado;
+		_capaMision.AddChild(_overlayFlotante);
 
-		var vHud = new VBoxContainer();
-		vHud.AddThemeConstantOverride("separation", 4);
-		_panelHud.AddChild(vHud);
-
-		_lblFase = new Label { Text = "🎖️ OPERACIÓN PERÍMETRO REAL · FASE 1/4" };
-		_lblFase.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.30f));
-		_lblFase.AddThemeConstantOverride("outline_size", 2);
-		_lblFase.AddThemeColorOverride("font_outline_color", Colors.Black);
-		vHud.AddChild(_lblFase);
-
-		_lblObjetivo = new Label { Text = "Defiende la Baliza AR · 45s" };
-		_lblObjetivo.AddThemeColorOverride("font_color", Colors.White);
-		_lblObjetivo.AddThemeConstantOverride("outline_size", 2);
-		_lblObjetivo.AddThemeColorOverride("font_outline_color", Colors.Black);
-		vHud.AddChild(_lblObjetivo);
-
-		_barBaliza = new ProgressBar
-		{
-			MinValue = 0,
-			MaxValue = 100,
-			Value = 100,
-			ShowPercentage = true,
-			CustomMinimumSize = new Vector2(210, 18),
-		};
-		_barBaliza.AddThemeStyleboxOverride("background", new StyleBoxFlat { BgColor = new Color(0.08f, 0.12f, 0.18f, 0.90f), CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4 });
-		_barBaliza.AddThemeStyleboxOverride("fill", new StyleBoxFlat { BgColor = new Color(0.20f, 0.88f, 1.00f, 0.95f), CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4 });
-		vHud.AddChild(_barBaliza);
-
-		_lblStats = new Label { Text = "PTS: 0 · COMBO x1 · BAJAS: 0" };
-		_lblStats.AddThemeColorOverride("font_color", new Color(0.55f, 1.0f, 0.78f));
-		_lblStats.AddThemeConstantOverride("outline_size", 2);
-		_lblStats.AddThemeColorOverride("font_outline_color", Colors.Black);
-		vHud.AddChild(_lblStats);
-
-		var hBtns = new HBoxContainer();
-		hBtns.AddThemeConstantOverride("separation", 6);
-		vHud.AddChild(hBtns);
-
-		_btnApoyoPesado = CrearBotonTactico("🚀 APOYO PESADO AR", new Color(0.92f, 0.50f, 0.10f));
+		// Micro-botones sueltos sin caja pesada (solo texto vibrante + línea inferior luminosa!)
+		_btnApoyoPesado = CrearBotonFlotante("⚡ APOYO", new Color(1.0f, 0.72f, 0.22f));
 		_btnApoyoPesado.Visible = false;
 		_btnApoyoPesado.Pressed += ActivarApoyoPesadoAr;
-		hBtns.AddChild(_btnApoyoPesado);
+		_capaMision.AddChild(_btnApoyoPesado);
 
-		_btnAbortar = CrearBotonTactico("✖ ABORTAR", new Color(0.75f, 0.16f, 0.22f));
+		_btnAbortar = CrearBotonFlotante("✕ SALIR", new Color(1.0f, 0.36f, 0.46f));
 		_btnAbortar.Pressed += () => DetenerMision(silencioso: false);
-		hBtns.AddChild(_btnAbortar);
+		_capaMision.AddChild(_btnAbortar);
 
-		// 2. Panel centrado animado de Resultados / Derrota
+		// 2. Panel centrado translúcido elegante de Resultados / Derrota
 		_panelResultado = new PanelContainer { Name = "PanelResultadosPerimetroAr", Visible = false };
 		_panelResultado.AddThemeStyleboxOverride("panel", new StyleBoxFlat
 		{
-			BgColor = new Color(0.04f, 0.07f, 0.13f, 0.94f),
-			BorderColor = new Color(1.00f, 0.84f, 0.26f, 0.96f),
-			BorderWidthLeft = 3, BorderWidthRight = 3, BorderWidthTop = 3, BorderWidthBottom = 3,
-			CornerRadiusTopLeft = 14, CornerRadiusTopRight = 14, CornerRadiusBottomLeft = 14, CornerRadiusBottomRight = 14,
-			ContentMarginLeft = 22, ContentMarginRight = 22, ContentMarginTop = 18, ContentMarginBottom = 18,
+			BgColor = new Color(0.03f, 0.05f, 0.10f, 0.76f),
+			BorderColor = new Color(0.32f, 0.96f, 1.00f, 0.80f),
+			BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
+			CornerRadiusTopLeft = 18, CornerRadiusTopRight = 18, CornerRadiusBottomLeft = 18, CornerRadiusBottomRight = 18,
+			ContentMarginLeft = 26, ContentMarginRight = 26, ContentMarginTop = 20, ContentMarginBottom = 20,
 		});
 		_capaMision.AddChild(_panelResultado);
 
@@ -602,14 +440,14 @@ public partial class OperacionPerimetroAr : Node3D
 		vRes.AddThemeConstantOverride("separation", 10);
 		_panelResultado.AddChild(vRes);
 
-		_lblResTitulo = new Label { HorizontalAlignment = HorizontalAlignment.Center, Text = "🏆 OPERACIÓN PERÍMETRO REAL COMPLETADA" };
-		_lblResTitulo.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.28f));
+		_lblResTitulo = new Label { HorizontalAlignment = HorizontalAlignment.Center, Text = "PERÍMETRO REAL · COMPLETADA" };
+		_lblResTitulo.AddThemeColorOverride("font_color", new Color(0.38f, 0.96f, 1.0f));
 		_lblResTitulo.AddThemeConstantOverride("outline_size", 3);
 		_lblResTitulo.AddThemeColorOverride("font_outline_color", Colors.Black);
 		vRes.AddChild(_lblResTitulo);
 
-		_lblResRango = new Label { HorizontalAlignment = HorizontalAlignment.Center, Text = "RANGO: S" };
-		_lblResRango.AddThemeColorOverride("font_color", new Color(0.32f, 1.0f, 0.65f));
+		_lblResRango = new Label { HorizontalAlignment = HorizontalAlignment.Center, Text = "★ RANGO S ★" };
+		_lblResRango.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.24f));
 		_lblResRango.AddThemeConstantOverride("outline_size", 4);
 		_lblResRango.AddThemeColorOverride("font_outline_color", Colors.Black);
 		vRes.AddChild(_lblResRango);
@@ -619,18 +457,18 @@ public partial class OperacionPerimetroAr : Node3D
 		vRes.AddChild(_lblResDetalle);
 
 		var hResBtns = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-		hResBtns.AddThemeConstantOverride("separation", 12);
+		hResBtns.AddThemeConstantOverride("separation", 14);
 		vRes.AddChild(hResBtns);
 
-		_btnRejugar = CrearBotonTactico("🔄 REJUGAR", new Color(0.10f, 0.62f, 0.40f));
+		_btnRejugar = CrearBotonFlotante("↻ REJUGAR", new Color(0.28f, 1.0f, 0.62f));
 		_btnRejugar.Pressed += IniciarMision;
 		hResBtns.AddChild(_btnRejugar);
 
-		_btnVolverAr = CrearBotonTactico("📷 AR LIBRE", new Color(0.14f, 0.52f, 0.86f));
+		_btnVolverAr = CrearBotonFlotante("◎ AR LIBRE", new Color(0.32f, 0.90f, 1.0f));
 		_btnVolverAr.Pressed += () => DetenerMision(silencioso: true);
 		hResBtns.AddChild(_btnVolverAr);
 
-		_btnSalirMundo = CrearBotonTactico("🏙️ SALIR AL MUNDO", new Color(0.68f, 0.20f, 0.24f));
+		_btnSalirMundo = CrearBotonFlotante("✕ SALIR", new Color(1.0f, 0.42f, 0.48f));
 		_btnSalirMundo.Pressed += () =>
 		{
 			DetenerMision(silencioso: true);
@@ -639,58 +477,221 @@ public partial class OperacionPerimetroAr : Node3D
 		hResBtns.AddChild(_btnSalirMundo);
 	}
 
-	private static Button CrearBotonTactico(string texto, Color colorBase)
+	private static Button CrearBotonFlotante(string texto, Color colorAcento)
 	{
 		var b = new Button { Text = texto, FocusMode = Control.FocusModeEnum.None };
-		StyleBoxFlat Mk(float a) => new()
+		StyleBoxFlat Mk(float bgAlpha, float borderAlpha) => new()
 		{
-			BgColor = new Color(colorBase.R, colorBase.G, colorBase.B, a),
-			BorderColor = colorBase.Lightened(0.35f),
-			BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
-			CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8,
-			ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 5, ContentMarginBottom = 5,
+			BgColor = new Color(colorAcento.R, colorAcento.G, colorAcento.B, bgAlpha),
+			BorderColor = new Color(colorAcento.R, colorAcento.G, colorAcento.B, borderAlpha),
+			BorderWidthBottom = 2,
+			BorderWidthLeft = 0, BorderWidthRight = 0, BorderWidthTop = 0,
+			ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 4, ContentMarginBottom = 4,
 		};
-		b.AddThemeStyleboxOverride("normal", Mk(0.84f));
-		b.AddThemeStyleboxOverride("hover", Mk(0.96f));
-		b.AddThemeStyleboxOverride("pressed", Mk(1.0f));
-		b.AddThemeColorOverride("font_color", Colors.White);
+		b.AddThemeStyleboxOverride("normal", Mk(0.0f, 0.85f));
+		b.AddThemeStyleboxOverride("hover", Mk(0.16f, 1.0f));
+		b.AddThemeStyleboxOverride("pressed", Mk(0.28f, 1.0f));
+		b.AddThemeColorOverride("font_color", colorAcento.Lightened(0.18f));
+		b.AddThemeColorOverride("font_hover_color", Colors.White);
+		b.AddThemeColorOverride("font_pressed_color", Colors.White);
+		b.AddThemeConstantOverride("outline_size", 3);
+		b.AddThemeColorOverride("font_outline_color", new Color(0.0f, 0.0f, 0.0f, 0.88f));
 		return b;
+	}
+
+	private void DibujarHudFlotanteAnimado()
+	{
+		if (_overlayFlotante == null || !Activa || Estado == EstadoMisionAr.Resultados || Estado == EstadoMisionAr.Derrota) return;
+		Vector2 sz = _overlayFlotante.Size;
+		if (sz.X < 100.0f || sz.Y < 100.0f) return;
+		var font = ThemeDB.FallbackFont;
+		if (font == null) return;
+
+		float esc = _esAndroid
+			? Mathf.Clamp(sz.Y / 540.0f, 1.35f, 2.05f)
+			: Mathf.Clamp(sz.Y / 700.0f, 0.95f, 1.32f);
+
+		// 1. TELEMETRÍA FLOTANTE SIN CAJA ARRIBA-DERECHA (con respiración suave, acentos neón y 0 rectángulo oscuro!)
+		float rightEdge = sz.X - Mathf.Round(18.0f * esc);
+		float floatWave = Mathf.Sin(_animTiempo * 2.4f) * (2.2f * esc);
+		float yTop = Mathf.Round(16.0f * esc) + floatWave;
+
+		int faseIdx = Estado switch
+		{
+			EstadoMisionAr.Fase1Brecha => 1,
+			EstadoMisionAr.Fase2Enjambre => 2,
+			EstadoMisionAr.Fase3AsaltoAereo => 3,
+			EstadoMisionAr.Fase4JefeNodriza => 4,
+			_ => 4,
+		};
+
+		(string nombreFase, string subObj, Color colFase) = Estado switch
+		{
+			EstadoMisionAr.Fase1Brecha => ("BRECHA DE DRONES", $"{Mathf.CeilToInt(Mathf.Max(0.0f, _tiempoFase))}s · DEFIENDE LA BALIZA", new Color(0.32f, 0.96f, 1.00f)),
+			EstadoMisionAr.Fase2Enjambre => ("ENJAMBRE 360°", $"{Mathf.Max(0, _totalFaseObjetivo - _eliminadosFase)} HOSTILES RESTANTES", new Color(1.00f, 0.82f, 0.24f)),
+			EstadoMisionAr.Fase3AsaltoAereo => ("ASALTO AÉREO", $"{Mathf.Max(0, _totalFaseObjetivo - _eliminadosFase)} UNIDADES PESADAS", new Color(1.00f, 0.48f, 0.24f)),
+			EstadoMisionAr.Fase4JefeNodriza => ("JEFE NODRIZA", _generadores.Count > 0 ? $"DESTRUYE {_generadores.Count} GENERADORES" : "ESCUDO CAÍDO · ¡FUEGO!", new Color(1.00f, 0.30f, 0.56f)),
+			_ => ("EXTRACCIÓN", "PERÍMETRO ASEGURADO", new Color(0.30f, 1.00f, 0.62f)),
+		};
+
+		void TxtDer(string txt, float y, int fs, Color col)
+		{
+			float w = font.GetStringSize(txt, HorizontalAlignment.Left, -1, fs).X;
+			Vector2 p = new Vector2(rightEdge - w, y);
+			_overlayFlotante.DrawStringOutline(font, p, txt, HorizontalAlignment.Left, -1, fs, Math.Max(3, Mathf.RoundToInt(2.6f * esc)), new Color(0.01f, 0.02f, 0.05f, 0.88f));
+			_overlayFlotante.DrawString(font, p, txt, HorizontalAlignment.Left, -1, fs, col);
+		}
+
+		// Puntos animados de fase (● ● ○ ○) flotando alineados a la derecha
+		float dotR = 4.2f * esc;
+		float dotGap = 15.0f * esc;
+		float dotY = yTop + 6.0f * esc;
+		for (int i = 0; i < 4; i++)
+		{
+			int n = 4 - i;
+			float cx = rightEdge - dotR - i * dotGap;
+			bool activa = n == faseIdx;
+			bool pasada = n < faseIdx;
+			float pulso = activa ? (1.0f + 0.32f * Mathf.Abs(Mathf.Sin(_animTiempo * 6.0f))) : 1.0f;
+			Color cd = activa ? colFase : (pasada ? new Color(0.32f, 1.0f, 0.64f, 0.92f) : new Color(0.85f, 0.92f, 1.0f, 0.32f));
+			if (activa)
+				_overlayFlotante.DrawCircle(new Vector2(cx, dotY), dotR * pulso * 1.9f, new Color(colFase.R, colFase.G, colFase.B, 0.28f));
+			_overlayFlotante.DrawCircle(new Vector2(cx, dotY), dotR * pulso, cd);
+		}
+
+		int fsTit = Mathf.Max(14, Mathf.RoundToInt(14.5f * esc));
+		int fsObj = Mathf.Max(12, Mathf.RoundToInt(12.2f * esc));
+		int fsPts = Mathf.Max(15, Mathf.RoundToInt((15.5f + _scorePop * 5.0f) * esc));
+
+		float yTit = dotY + 22.0f * esc;
+		TxtDer($"0{faseIdx} · {nombreFase}", yTit, fsTit, colFase);
+
+		// Línea de energía fina animada bajo el título
+		float lineW = 148.0f * esc;
+		float shimmer = 0.65f + 0.35f * Mathf.Sin(_animTiempo * 4.5f);
+		_overlayFlotante.DrawLine(new Vector2(rightEdge - lineW, yTit + 5.0f * esc), new Vector2(rightEdge, yTit + 5.0f * esc), new Color(colFase.R, colFase.G, colFase.B, 0.72f * shimmer), 2.0f * esc);
+
+		float yObj = yTit + 22.0f * esc;
+		TxtDer(subObj, yObj, fsObj, new Color(0.96f, 0.99f, 1.00f));
+
+		// Medidor segmentado luminoso flotante de la Baliza (10 micro-segmentos, 0 caja!)
+		float balRatio = Mathf.Clamp(_balizaHp / Mathf.Max(1.0f, _balizaHpMax), 0.0f, 1.0f);
+		float segW = 12.5f * esc;
+		float segH = 4.6f * esc;
+		float segGap = 3.2f * esc;
+		float totalSegW = 10 * segW + 9 * segGap;
+		float segY = yObj + 9.0f * esc;
+		Color colBal = balRatio > 0.55f ? new Color(0.24f, 0.96f, 1.00f) : (balRatio > 0.25f ? new Color(1.00f, 0.82f, 0.20f) : new Color(1.00f, 0.24f, 0.24f));
+		for (int s = 0; s < 10; s++)
+		{
+			float sx = (rightEdge - totalSegW) + s * (segW + segGap);
+			bool lleno = (s + 0.5f) / 10.0f <= balRatio;
+			Color cs = lleno ? colBal : new Color(1.0f, 1.0f, 1.0f, 0.16f);
+			_overlayFlotante.DrawRect(new Rect2(sx, segY, segW, segH), cs, true);
+		}
+		int fsMicro = Mathf.Max(10, Mathf.RoundToInt(10.0f * esc));
+		string balTxt = $"BALIZA {Mathf.RoundToInt(balRatio * 100.0f)}%";
+		float wBal = font.GetStringSize(balTxt, HorizontalAlignment.Left, -1, fsMicro).X;
+		Vector2 pBal = new Vector2(rightEdge - totalSegW - wBal - 8.0f * esc, segY + segH + 1.5f * esc);
+		_overlayFlotante.DrawStringOutline(font, pBal, balTxt, HorizontalAlignment.Left, -1, fsMicro, 2, new Color(0, 0, 0, 0.85f));
+		_overlayFlotante.DrawString(font, pBal, balTxt, HorizontalAlignment.Left, -1, fsMicro, colBal);
+
+		// Puntaje animado + Combo vibrante flotando debajo
+		float yPts = segY + segH + 22.0f * esc;
+		string overTag = _overchargeTimer > 0.0f ? $" ⚡{_overchargeTimer:F0}s" : "";
+		string comboTag = _comboActual >= 2 ? $"  ×{_comboActual}" : "";
+		TxtDer($"{Mathf.RoundToInt(_puntuacionVisual):N0} PTS{comboTag}{overTag}", yPts, fsPts, _comboActual >= 3 ? new Color(1.0f, 0.86f, 0.22f) : new Color(0.42f, 1.0f, 0.74f));
+
+		// 2. MARCADORES DINÁMICOS 3D→2D (rombos + flechas animadas sobre Baliza, Generadores y Cajas — 0 letras gigantes!)
+		Camera3D cam = GetViewport()?.GetCamera3D();
+		if (cam == null || !IsInstanceValid(cam)) return;
+
+		void DibujarRomboAnimado(Vector3 posMundo, Color col, string microTag, bool pulsoUrgente)
+		{
+			Vector3 rel = cam.GlobalTransform.AffineInverse() * posMundo;
+			if (rel.Z >= -0.25f) return;
+			Vector2 p2 = cam.UnprojectPosition(posMundo);
+			if (p2.X < 24 || p2.X > sz.X - 24 || p2.Y < 24 || p2.Y > sz.Y - 24) return;
+
+			float r = (pulsoUrgente ? 10.5f : 7.5f) * esc * (1.0f + 0.16f * Mathf.Sin(_animTiempo * (pulsoUrgente ? 9.0f : 4.2f)));
+			float bob = Mathf.Sin(_animTiempo * 5.0f) * 4.0f * esc;
+			Vector2 c = p2 + new Vector2(0, -14.0f * esc + bob);
+			Vector2[] rombo = { c + new Vector2(0, -r), c + new Vector2(r, 0), c + new Vector2(0, r), c + new Vector2(-r, 0) };
+			_overlayFlotante.DrawPolyline(new[] { rombo[0], rombo[1], rombo[2], rombo[3], rombo[0] }, col, 2.2f * esc);
+			_overlayFlotante.DrawCircle(c, r * 0.30f, col);
+
+			// Pequeña flecha apuntando hacia abajo (▼)
+			float fy = c.Y + r + 5.0f * esc;
+			_overlayFlotante.DrawColoredPolygon(new[] { new Vector2(c.X, fy + 6.0f * esc), new Vector2(c.X - 5.0f * esc, fy), new Vector2(c.X + 5.0f * esc, fy) }, col);
+
+			if (!string.IsNullOrEmpty(microTag))
+			{
+				float dist = cam.GlobalPosition.DistanceTo(posMundo);
+				string mt = $"{microTag} {dist:F0}m";
+				float mw = font.GetStringSize(mt, HorizontalAlignment.Left, -1, fsMicro).X;
+				Vector2 mp = new Vector2(c.X - mw * 0.5f, c.Y - r - 6.0f * esc);
+				_overlayFlotante.DrawStringOutline(font, mp, mt, HorizontalAlignment.Left, -1, fsMicro, 2, new Color(0, 0, 0, 0.85f));
+				_overlayFlotante.DrawString(font, mp, mt, HorizontalAlignment.Left, -1, fsMicro, col);
+			}
+		}
+
+		if (PosicionBaliza.HasValue)
+		{
+			DibujarRomboAnimado(PosicionBaliza.Value + Vector3.Up * 0.7f, colBal, "", false);
+		}
+		for (int i = 0; i < _generadores.Count; i++)
+		{
+			var g = _generadores[i];
+			if (g != null && IsInstanceValid(g) && !g.Destruido)
+				DibujarRomboAnimado(g.GlobalPosition + Vector3.Up * 0.55f, new Color(0.26f, 0.96f, 1.0f), "⚡", true);
+		}
+		for (int i = 0; i < _cajas.Count; i++)
+		{
+			var cj = _cajas[i];
+			if (cj != null && IsInstanceValid(cj) && !cj.Recogida)
+				DibujarRomboAnimado(cj.GlobalPosition + Vector3.Up * 0.85f, new Color(0.36f, 1.0f, 0.58f), "📦", true);
+		}
 	}
 
 	private void ActualizarLayoutUi()
 	{
 		var vp = GetViewport();
-		if (vp == null || _panelHud == null || _panelResultado == null) return;
+		if (vp == null || _panelResultado == null) return;
 		Vector2 sz = vp.GetVisibleRect().Size;
 		if (sz.X < 100.0f || sz.Y < 100.0f) return;
 		_ultVpSize = sz;
 
 		float esc = _esAndroid
-			? Mathf.Clamp(sz.Y / 540.0f, 1.40f, 2.15f)
-			: Mathf.Clamp(sz.Y / 700.0f, 0.95f, 1.35f);
+			? Mathf.Clamp(sz.Y / 540.0f, 1.35f, 2.05f)
+			: Mathf.Clamp(sz.Y / 700.0f, 0.95f, 1.32f);
 
-		float hudW = Mathf.Clamp((_esAndroid ? 268.0f : 310.0f) * esc, 250.0f, sz.X * 0.44f);
-		float mX = Mathf.Round(16.0f * esc);
-		// Colocar arriba-derecha (debajo de los botones pequeños de AR superior-derecha o centrado-derecha, sin tapar joystick/fuego)
-		float topY = Mathf.Round((_esAndroid ? 14.0f : 14.0f) * esc);
-		_panelHud.Position = new Vector2(sz.X - hudW - mX, topY);
-		_panelHud.CustomMinimumSize = new Vector2(hudW, 0);
-		_panelHud.Size = new Vector2(hudW, _panelHud.Size.Y);
+		int fsSub = Mathf.Max(11, Mathf.RoundToInt(11.6f * esc));
+		float rightEdge = sz.X - Mathf.Round(18.0f * esc);
+		float yBtns = Mathf.Round(102.0f * esc);
+		float btnH = Mathf.Round(28.0f * esc);
 
-		int fsTit = Mathf.Max(13, Mathf.RoundToInt(13.0f * esc));
-		int fsSub = Mathf.Max(11, Mathf.RoundToInt(11.4f * esc));
-		_lblFase?.AddThemeFontSizeOverride("font_size", fsTit);
-		_lblObjetivo?.AddThemeFontSizeOverride("font_size", fsSub);
-		_lblStats?.AddThemeFontSizeOverride("font_size", fsSub);
-		_btnApoyoPesado?.AddThemeFontSizeOverride("font_size", fsSub);
-		_btnAbortar?.AddThemeFontSizeOverride("font_size", fsSub);
+		if (_btnAbortar != null)
+		{
+			float wAb = Mathf.Round(76.0f * esc);
+			_btnAbortar.Position = new Vector2(rightEdge - wAb, yBtns);
+			_btnAbortar.Size = new Vector2(wAb, btnH);
+			_btnAbortar.AddThemeFontSizeOverride("font_size", fsSub);
+		}
+		if (_btnApoyoPesado != null)
+		{
+			float wAp = Mathf.Round(104.0f * esc);
+			_btnApoyoPesado.Position = new Vector2(rightEdge - Mathf.Round(86.0f * esc) - wAp, yBtns);
+			_btnApoyoPesado.Size = new Vector2(wAp, btnH);
+			_btnApoyoPesado.AddThemeFontSizeOverride("font_size", fsSub);
+		}
 
 		float resW = Mathf.Clamp(440.0f * esc, 360.0f, sz.X * 0.86f);
-		float resH = Mathf.Clamp(320.0f * esc, 260.0f, sz.Y * 0.82f);
+		float resH = Mathf.Clamp(300.0f * esc, 250.0f, sz.Y * 0.80f);
 		_panelResultado.Position = new Vector2((sz.X - resW) * 0.5f, (sz.Y - resH) * 0.5f);
 		_panelResultado.Size = new Vector2(resW, resH);
+		int fsTit = Mathf.Max(14, Mathf.RoundToInt(14.5f * esc));
 		_lblResTitulo?.AddThemeFontSizeOverride("font_size", Mathf.Max(16, Mathf.RoundToInt(16.5f * esc)));
-		_lblResRango?.AddThemeFontSizeOverride("font_size", Mathf.Max(26, Mathf.RoundToInt(30.0f * esc)));
+		_lblResRango?.AddThemeFontSizeOverride("font_size", Mathf.Max(28, Mathf.RoundToInt(32.0f * esc)));
 		_lblResDetalle?.AddThemeFontSizeOverride("font_size", Mathf.Max(13, Mathf.RoundToInt(13.5f * esc)));
 		_btnRejugar?.AddThemeFontSizeOverride("font_size", fsTit);
 		_btnVolverAr?.AddThemeFontSizeOverride("font_size", fsTit);
@@ -705,17 +706,18 @@ public partial class OperacionPerimetroAr : Node3D
 		DetenerMision(silencioso: true);
 		Engine.TimeScale = 1.0;
 
-		// Fijar el centro de la arena frente a la orientación actual (cómodo sentado o de pie!)
 		Camera3D cam = GetViewport()?.GetCamera3D() ?? _jugador.CamaraPrincipal;
 		Vector3 fwd = cam != null ? -cam.GlobalTransform.Basis.Z : -_jugador.GlobalTransform.Basis.Z;
 		fwd.Y = 0.0f;
 		_fwdArena = fwd.LengthSquared() > 0.01f ? fwd.Normalized() : Vector3.Forward;
 		_rightArena = new Vector3(-_fwdArena.Z, 0.0f, _fwdArena.X);
-		_origenArena = _jugador.GlobalPosition;
+		_origenArena = new Vector3(_jugador.GlobalPosition.X, _arManager.AlturaSueloAr, _jugador.GlobalPosition.Z);
 
 		_balizaHpMax = 180.0f;
 		_balizaHp = _balizaHpMax;
 		_puntuacion = 0;
+		_puntuacionVisual = 0.0f;
+		_scorePop = 0.0f;
 		_comboActual = 0;
 		_comboMaximo = 1;
 		_timerCombo = 0.0f;
@@ -732,7 +734,7 @@ public partial class OperacionPerimetroAr : Node3D
 
 		ConstruirBalizaAr(_origenArena + _fwdArena * 3.4f);
 		if (_panelResultado != null) _panelResultado.Visible = false;
-		if (_panelHud != null) _panelHud.Visible = true;
+		if (_btnAbortar != null) _btnAbortar.Visible = true;
 		if (_capaMision != null) _capaMision.Visible = true;
 		ActualizarLayoutUi();
 
@@ -768,7 +770,7 @@ public partial class OperacionPerimetroAr : Node3D
 
 		if (estabaActiva && !silencioso)
 		{
-			_mundo?.Combate?.MostrarAlerta("🎖️ OPERACIÓN PERÍMETRO REAL ABORTADA · Volviendo a AR Libre", 2.0f);
+			_mundo?.Combate?.MostrarAlerta("Operación Perímetro Real cancelada", 1.8f);
 		}
 		_arManager?.NotificarCambioOperacionPerimetro();
 	}
@@ -786,77 +788,29 @@ public partial class OperacionPerimetroAr : Node3D
 
 		var matBase = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.22f, 0.30f), Metallic = 0.72f, Roughness = 0.32f };
 		var matCristal = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.24f, 0.94f, 1.00f) };
-		var matHaz = new StandardMaterial3D
-		{
-			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-			AlbedoColor = new Color(0.22f, 0.92f, 1.00f, 0.26f),
-			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-		};
+		var matHaz = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.22f, 0.92f, 1.00f, 0.22f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
 
-		_balizaRaiz.AddChild(new MeshInstance3D
-		{
-			Mesh = new CylinderMesh { TopRadius = 0.42f, BottomRadius = 0.56f, Height = 0.24f, RadialSegments = 10 },
-			Position = new Vector3(0.0f, 0.12f, 0.0f),
-			MaterialOverride = matBase,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-		});
-		_balizaCristal = new Node3D { Position = new Vector3(0.0f, 0.96f, 0.0f) };
+		_balizaRaiz.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.40f, BottomRadius = 0.52f, Height = 0.22f, RadialSegments = 10 }, Position = new Vector3(0.0f, 0.11f, 0.0f), MaterialOverride = matBase, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_balizaCristal = new Node3D { Position = new Vector3(0.0f, 0.92f, 0.0f) };
 		_balizaRaiz.AddChild(_balizaCristal);
-		_balizaCristal.AddChild(new MeshInstance3D
-		{
-			Mesh = new BoxMesh { Size = new Vector3(0.32f, 0.76f, 0.32f) },
-			RotationDegrees = new Vector3(16.0f, 45.0f, 16.0f),
-			MaterialOverride = matCristal,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-		});
+		_balizaCristal.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.28f, 0.68f, 0.28f) }, RotationDegrees = new Vector3(16.0f, 45.0f, 16.0f), MaterialOverride = matCristal, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
-		_balizaAro = new Node3D { Position = new Vector3(0.0f, 0.96f, 0.0f) };
+		_balizaAro = new Node3D { Position = new Vector3(0.0f, 0.92f, 0.0f) };
 		_balizaRaiz.AddChild(_balizaAro);
-		_balizaAro.AddChild(new MeshInstance3D
-		{
-			Mesh = new TorusMesh { InnerRadius = 0.58f, OuterRadius = 0.64f, Rings = 14, RingSegments = 6 },
-			MaterialOverride = matCristal,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-		});
+		_balizaAro.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.54f, OuterRadius = 0.60f, Rings = 14, RingSegments = 6 }, MaterialOverride = matCristal, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
-		_balizaRaiz.AddChild(new MeshInstance3D
-		{
-			Mesh = new CylinderMesh { TopRadius = 0.10f, BottomRadius = 0.22f, Height = 5.5f, RadialSegments = 8 },
-			Position = new Vector3(0.0f, 2.85f, 0.0f),
-			MaterialOverride = matHaz,
-			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-		});
+		_balizaRaiz.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.18f, Height = 5.0f, RadialSegments = 8 }, Position = new Vector3(0.0f, 2.60f, 0.0f), MaterialOverride = matHaz, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
-		_matBalizaBarra = new StandardMaterial3D
-		{
-			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-			AlbedoColor = new Color(0.24f, 0.96f, 1.00f),
-			NoDepthTest = true,
-		};
+		_matBalizaBarra = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.24f, 0.96f, 1.00f), NoDepthTest = true };
 		_balizaBarraHp = new MeshInstance3D
 		{
 			Mesh = new BoxMesh { Size = Vector3.One },
-			Position = new Vector3(0.0f, 1.72f, 0.0f),
-			Scale = new Vector3(1.10f, 0.09f, 0.04f),
+			Position = new Vector3(0.0f, 1.62f, 0.0f),
+			Scale = new Vector3(0.92f, 0.06f, 0.03f),
 			MaterialOverride = _matBalizaBarra,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 		};
 		_balizaRaiz.AddChild(_balizaBarraHp);
-
-		_balizaLabel = new Label3D
-		{
-			Text = "🔷 BALIZA PERÍMETRO · 100%",
-			Position = new Vector3(0.0f, 2.02f, 0.0f),
-			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-			NoDepthTest = true,
-			FixedSize = true,
-			PixelSize = 0.0024f,
-			FontSize = 24,
-			OutlineSize = 6,
-			Modulate = new Color(0.42f, 0.98f, 1.0f),
-			OutlineModulate = new Color(0.01f, 0.04f, 0.08f, 0.96f),
-		};
-		_balizaRaiz.AddChild(_balizaLabel);
 	}
 
 	private void ConstruirPortalBrecha(Vector3 posCentro)
@@ -875,12 +829,7 @@ public partial class OperacionPerimetroAr : Node3D
 		{
 			Mesh = new TorusMesh { InnerRadius = 1.42f, OuterRadius = 1.62f, Rings = 16, RingSegments = 6 },
 			RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
-			MaterialOverride = new StandardMaterial3D
-			{
-				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-				AlbedoColor = new Color(0.76f, 0.24f, 1.00f, 0.90f),
-				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-			},
+			MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.76f, 0.24f, 1.00f, 0.90f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 		});
 
@@ -890,12 +839,7 @@ public partial class OperacionPerimetroAr : Node3D
 		{
 			Mesh = new TorusMesh { InnerRadius = 0.88f, OuterRadius = 1.05f, Rings = 14, RingSegments = 6 },
 			RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
-			MaterialOverride = new StandardMaterial3D
-			{
-				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-				AlbedoColor = new Color(0.26f, 0.94f, 1.00f, 0.86f),
-				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-			},
+			MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.26f, 0.94f, 1.00f, 0.86f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 		});
 
@@ -903,28 +847,8 @@ public partial class OperacionPerimetroAr : Node3D
 		{
 			Mesh = new CylinderMesh { TopRadius = 1.38f, BottomRadius = 1.38f, Height = 0.05f, RadialSegments = 12 },
 			RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
-			MaterialOverride = new StandardMaterial3D
-			{
-				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-				AlbedoColor = new Color(0.45f, 0.14f, 0.85f, 0.42f),
-				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-				CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-			},
+			MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.45f, 0.14f, 0.85f, 0.42f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled },
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-		});
-
-		_portalRaiz.AddChild(new Label3D
-		{
-			Text = "🌀 BRECHA DIMENSIONAL ACTIVA",
-			Position = new Vector3(0.0f, 2.05f, 0.0f),
-			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-			NoDepthTest = true,
-			FixedSize = true,
-			PixelSize = 0.0024f,
-			FontSize = 24,
-			OutlineSize = 6,
-			Modulate = new Color(0.86f, 0.56f, 1.0f),
-			OutlineModulate = new Color(0.02f, 0.02f, 0.06f, 0.95f),
 		});
 	}
 
@@ -938,26 +862,16 @@ public partial class OperacionPerimetroAr : Node3D
 			_mundo?.Gestor?.CrearPuffVfx(_balizaRaiz.GlobalPosition + Vector3.Up * 0.95f, Vector3.Up * 1.4f, 0.20f, 0.80f, 0.25f, new Color(0.32f, 0.90f, 1.0f, 0.92f), true);
 		}
 		ActualizarVisualBaliza();
-		if (_balizaHp <= 0.0f)
-		{
-			ActivarDerrota("💥 LA BALIZA PERÍMETRO FUE DESTRUIDA");
-		}
+		if (_balizaHp <= 0.0f) ActivarDerrota("BALIZA DESTRUIDA");
 	}
 
 	private void ActualizarVisualBaliza()
 	{
 		float ratio = Mathf.Clamp(_balizaHp / Mathf.Max(1.0f, _balizaHpMax), 0.0f, 1.0f);
-		if (_barBaliza != null) _barBaliza.Value = ratio * 100.0f;
 		if (_balizaBarraHp != null && _matBalizaBarra != null)
 		{
-			_balizaBarraHp.Scale = new Vector3(Mathf.Max(0.02f, 1.10f * ratio), 0.09f, 0.04f);
-			_matBalizaBarra.AlbedoColor = ratio > 0.55f
-				? new Color(0.24f, 0.96f, 1.00f)
-				: (ratio > 0.25f ? new Color(1.0f, 0.84f, 0.20f) : new Color(1.0f, 0.20f, 0.16f));
-		}
-		if (_balizaLabel != null)
-		{
-			_balizaLabel.Text = $"🔷 BALIZA PERÍMETRO · {Mathf.RoundToInt(ratio * 100.0f)}%";
+			_balizaBarraHp.Scale = new Vector3(Mathf.Max(0.02f, 0.92f * ratio), 0.06f, 0.03f);
+			_matBalizaBarra.AlbedoColor = ratio > 0.55f ? new Color(0.24f, 0.96f, 1.00f) : (ratio > 0.25f ? new Color(1.0f, 0.84f, 0.20f) : new Color(1.0f, 0.20f, 0.16f));
 		}
 	}
 
@@ -965,7 +879,7 @@ public partial class OperacionPerimetroAr : Node3D
 	{
 		if (_jugador == null) return;
 		Vector3 posSuelo = _origenArena + _fwdArena * 4.4f + _rightArena * latOffset;
-		float ySuelo = _jugador.GlobalPosition.Y;
+		float ySuelo = _arManager != null ? _arManager.AlturaSueloAr : _jugador.GlobalPosition.Y;
 		var caja = new CajaSuministroAr();
 		AddChild(caja);
 		caja.Inicializar(new Vector3(posSuelo.X, ySuelo + 7.2f, posSuelo.Z), ySuelo);
@@ -977,26 +891,23 @@ public partial class OperacionPerimetroAr : Node3D
 			_balizaHp = Mathf.Min(_balizaHpMax, _balizaHp + _balizaHpMax * 0.35f);
 			_overchargeTimer = 10.0f;
 			_puntuacion += 200;
+			_scorePop = 1.0f;
 			ActualizarVisualBaliza();
 			_mundo?.Gestor?.CrearPuffVfx(posImp, Vector3.Up * 2.0f, 0.38f, 1.85f, 0.38f, new Color(0.36f, 1.0f, 0.62f, 0.95f), true);
 			_mundo?.Gestor?.CrearOndaChoqueHorizontal(posImp, 3.0f, 0.26f);
 			_mundo?.Gestor?.Audio?.ReproducirBaja(true);
-			_mundo?.Combate?.MostrarAlerta("📦 ¡SUMINISTRO AR RECOGIDO! +38 HP · +35% Baliza · +4 RPG/C4 · SOBRECARGA 10s", 2.8f);
+			_mundo?.Combate?.MostrarAlerta("📦 +38 HP · +35% Baliza · +4 RPG/C4 · ⚡SOBRECARGA", 2.4f);
 		};
 		_cajas.Add(caja);
-		_mundo?.Combate?.MostrarAlerta("🪂 ¡CAJA DE SUMINISTROS EN PARACAÍDAS! Dispárale o acércate para recogerla", 2.4f);
+		_mundo?.Combate?.MostrarAlerta("🪂 Suministro en paracaídas entrando en zona", 2.0f);
 	}
 
-	private EnemigoArProcedural SpawnearEnemigoMision(
-		TipoEnemigoAr tipo,
-		Vector3 pos,
-		float ang,
-		bool atacarBaliza = false,
-		bool esJefe = false)
+	private EnemigoArProcedural SpawnearEnemigoMision(TipoEnemigoAr tipo, Vector3 pos, float ang, bool atacarBaliza = false, bool esJefe = false)
 	{
 		var e = new EnemigoArProcedural();
 		AddChild(e);
 		e.Inicializar(tipo, pos, ang, _jugador, _mundo.Combate, _mundo.Gestor);
+		e.ObtenerYSueloAr = () => _arManager != null ? _arManager.AlturaSueloAr : (_jugador != null ? _jugador.GlobalPosition.Y : 0.0f);
 		e.EsJefeMision = esJefe;
 		if (atacarBaliza && _balizaRaiz != null && IsInstanceValid(_balizaRaiz))
 		{
@@ -1015,6 +926,7 @@ public partial class OperacionPerimetroAr : Node3D
 			_comboActual++;
 			if (_comboActual > _comboMaximo) _comboMaximo = _comboActual;
 			_timerCombo = 5.5f;
+			_scorePop = 1.0f;
 
 			int basePts = muerto.Tipo switch
 			{
@@ -1029,10 +941,7 @@ public partial class OperacionPerimetroAr : Node3D
 			float multOver = _overchargeTimer > 0.0f ? 1.40f : 1.0f;
 			_puntuacion += Mathf.RoundToInt(basePts * multCombo * multOver);
 
-			if (muerto == _jefeNodriza)
-			{
-				IniciarSecuenciaVictoria(muerto.GlobalPosition);
-			}
+			if (muerto == _jefeNodriza) IniciarSecuenciaVictoria(muerto.GlobalPosition);
 		};
 		_enemigos.Add(e);
 		return e;
@@ -1050,8 +959,7 @@ public partial class OperacionPerimetroAr : Node3D
 
 		ConstruirPortalBrecha(_origenArena + _fwdArena * 7.6f + Vector3.Up * 2.4f);
 		ReproducirRadio("fase1_brecha");
-		_mundo?.Combate?.MostrarAlerta("🎖️ FASE 1/4 · BRECHA DE DRONES: ¡Defiende la Baliza AR durante 45 segundos!", 3.2f);
-		ActualizarHudTexto();
+		_mundo?.Combate?.MostrarAlerta("01 · BRECHA DE DRONES — Defiende la Baliza 45s", 2.8f);
 	}
 
 	private void IniciarFase2Enjambre()
@@ -1074,21 +982,16 @@ public partial class OperacionPerimetroAr : Node3D
 		_colaFase.Clear();
 		TipoEnemigoAr[] oleada2 =
 		{
-			TipoEnemigoAr.DronKamikaze,
-			TipoEnemigoAr.TorretaTripode,
-			TipoEnemigoAr.DronKamikaze,
-			TipoEnemigoAr.TorretaTripode,
-			TipoEnemigoAr.DronKamikaze,
-			TipoEnemigoAr.DronKamikaze,
-			TipoEnemigoAr.TorretaTripode,
-			TipoEnemigoAr.DronKamikaze,
+			TipoEnemigoAr.DronKamikaze, TipoEnemigoAr.TorretaTripode,
+			TipoEnemigoAr.DronKamikaze, TipoEnemigoAr.TorretaTripode,
+			TipoEnemigoAr.DronKamikaze, TipoEnemigoAr.DronKamikaze,
+			TipoEnemigoAr.TorretaTripode, TipoEnemigoAr.DronKamikaze,
 		};
 		foreach (var t in oleada2) _colaFase.Enqueue(t);
 		_totalFaseObjetivo = oleada2.Length;
 
 		ReproducirRadio("fase2_kamikaze");
-		_mundo?.Combate?.MostrarAlerta("🎖️ FASE 2/4 · ENJAMBRE KAMIKAZE 360° Y TORRETAS — ¡Vigila el radar direccional!", 3.2f);
-		ActualizarHudTexto();
+		_mundo?.Combate?.MostrarAlerta("02 · ENJAMBRE KAMIKAZE 360° Y TORRETAS", 2.8f);
 	}
 
 	private void IniciarFase3AsaltoAereo()
@@ -1102,23 +1005,19 @@ public partial class OperacionPerimetroAr : Node3D
 		_colaFase.Clear();
 		TipoEnemigoAr[] oleada3 =
 		{
-			TipoEnemigoAr.MiniHeliArtillado,
-			TipoEnemigoAr.DronPesado,
-			TipoEnemigoAr.OrbeCentinela,
-			TipoEnemigoAr.MiniHeliArtillado,
+			TipoEnemigoAr.MiniHeliArtillado, TipoEnemigoAr.DronPesado,
+			TipoEnemigoAr.OrbeCentinela, TipoEnemigoAr.MiniHeliArtillado,
 			TipoEnemigoAr.DronPesado,
 		};
 		foreach (var t in oleada3) _colaFase.Enqueue(t);
 		_totalFaseObjetivo = oleada3.Length;
 
-		// Desbloquear Apoyo Pesado AR (recarga RPG/C4 + botón de Ataque Táctico Aéreo)
 		_jugador?.AgregarMunicionPesada(6, 4);
 		_cooldownApoyoPesado = 0.0f;
 		if (_btnApoyoPesado != null) _btnApoyoPesado.Visible = true;
 
 		ReproducirRadio("fase3_asalto");
-		_mundo?.Combate?.MostrarAlerta("🎖️ FASE 3/4 · ASALTO AÉREO — ¡Apoyo Pesado AR desbloqueado (RPG/DShK + Ataque Táctico)!", 3.4f);
-		ActualizarHudTexto();
+		_mundo?.Combate?.MostrarAlerta("03 · ASALTO AÉREO — ⚡ Apoyo Pesado disponible", 3.0f);
 	}
 
 	private void IniciarFase4JefeNodriza()
@@ -1134,7 +1033,7 @@ public partial class OperacionPerimetroAr : Node3D
 		float baseAng = Mathf.Atan2(_fwdArena.Z, _fwdArena.X);
 		Vector3 posJefe = _origenArena + _fwdArena * 8.2f + Vector3.Up * 3.45f;
 		_jefeNodriza = SpawnearEnemigoMision(TipoEnemigoAr.DronNodriza, posJefe, baseAng, atacarBaliza: false, esJefe: true);
-		_jefeNodriza.ConfigurarEscaladoMision(1.65f, 1.25f, "👑 JEFE NODRIZA · PERÍMETRO REAL", 1200);
+		_jefeNodriza.ConfigurarEscaladoMision(1.65f, 1.25f, "JEFE NODRIZA", 1200);
 		_jefeNodriza.EscudoInvulnerablePorGeneradores = true;
 		_jefeNodriza.AlDesplegarKamikaze += posDrop =>
 		{
@@ -1143,10 +1042,8 @@ public partial class OperacionPerimetroAr : Node3D
 			foreach (var en in _enemigos) if (en != null && !en.Muerto && en.Tipo == TipoEnemigoAr.DronKamikaze) kamsVivos++;
 			if (kamsVivos >= 2) return;
 			SpawnearEnemigoMision(TipoEnemigoAr.DronKamikaze, posDrop, (float)GD.RandRange(0.0, Mathf.Tau), atacarBaliza: false);
-			_mundo?.Combate?.MostrarAlerta("⚠ ¡EL JEFE NODRIZA DESPLEGÓ UN KAMIKAZE FPV!", 1.8f);
 		};
 
-		// Crear 3 Generadores de Escudo orbitales físicamente destructibles
 		for (int i = 0; i < 3; i++)
 		{
 			var gen = new GeneradorEscudoAr();
@@ -1156,54 +1053,46 @@ public partial class OperacionPerimetroAr : Node3D
 			{
 				_generadores.Remove(g);
 				_puntuacion += 250;
+				_scorePop = 1.0f;
 				_comboActual++;
 				if (_comboActual > _comboMaximo) _comboMaximo = _comboActual;
 				_timerCombo = 5.5f;
 
 				int rest = _generadores.Count;
 				if (rest > 0)
-				{
-					_mundo?.Combate?.MostrarAlerta($"⚡ ¡GENERADOR DESTRUIDO! Quedan {rest} generadores orbitales (+250 pts)", 2.2f);
-				}
+					_mundo?.Combate?.MostrarAlerta($"⚡ Generador destruido · Quedan {rest}", 2.0f);
 				else if (_jefeNodriza != null && IsInstanceValid(_jefeNodriza) && !_jefeNodriza.Muerto)
 				{
 					_jefeNodriza.RomperEscudoPorGeneradores();
-					_mundo?.Combate?.MostrarAlerta("💥 ¡TODOS LOS GENERADORES CAÍDOS! ¡ESCUDO DEL JEFE NODRIZA DESTRUIDO — FUEGO A DISCRECIÓN!", 3.2f);
+					_mundo?.Combate?.MostrarAlerta("💥 ¡ESCUDO DEL JEFE CAÍDO — FUEGO!", 2.8f);
 				}
 			};
 			_generadores.Add(gen);
 		}
 
 		ReproducirRadio("fase4_nodriza");
-		_mundo?.Combate?.MostrarAlerta("👑 FASE 4/4 · JEFE FINAL: DRON NODRIZA — ¡Destruye sus 3 Generadores de Escudo orbitales!", 3.6f);
-		ActualizarHudTexto();
+		_mundo?.Combate?.MostrarAlerta("04 · JEFE NODRIZA — Destruye los 3 generadores cian ⚡", 3.2f);
 	}
 
 	private void ActivarApoyoPesadoAr()
 	{
 		if (_cooldownApoyoPesado > 0.0f || _jugador == null || _mundo == null) return;
 		_cooldownApoyoPesado = 16.0f;
-
-		// Recarga pesada + ataque táctico orbital dirigido al mayor peligro AR activo
 		_jugador.AgregarMunicionPesada(3, 2);
 		_jugador.EquiparArmaPesadaAr(usarTwinDshk: Estado == EstadoMisionAr.Fase3AsaltoAereo);
 
 		Vector3 objetivo = _origenArena + _fwdArena * 7.2f + Vector3.Up * 2.5f;
 		if (_generadores.Count > 0 && _generadores[0] != null && IsInstanceValid(_generadores[0]))
-		{
 			objetivo = _generadores[0].GlobalPosition;
-		}
 		else if (_enemigos.Count > 0 && _enemigos[0] != null && IsInstanceValid(_enemigos[0]))
-		{
 			objetivo = _enemigos[0].GlobalPosition;
-		}
 
 		_mundo.Gestor?.CrearPuffVfx(objetivo, Vector3.Up * 3.0f, 0.75f, 4.6f, 0.55f, new Color(1.0f, 0.58f, 0.14f, 0.96f), true);
 		_mundo.Gestor?.CrearOndaChoqueHorizontal(objetivo, 8.5f, 0.45f);
 		_mundo.Gestor?.CrearFlashLuzTemporal(objetivo, 26.0f, 14.0f, 0.35f);
 		_mundo.Gestor?.Audio?.ReproducirExplosionAr(1.85f);
 		AplicarExplosion(objetivo, 7.5f, 95.0f, 12.0f);
-		_mundo.Combate?.MostrarAlerta("🚀 ¡APOYO PESADO AR IMPACTANDO! Armamento pesado equipado y munición recargada", 2.6f);
+		_mundo.Combate?.MostrarAlerta("⚡ ¡APOYO PESADO IMPACTANDO!", 2.2f);
 	}
 
 	private void IniciarSecuenciaVictoria(Vector3 posJefe)
@@ -1214,11 +1103,10 @@ public partial class OperacionPerimetroAr : Node3D
 		_explosionesExtraPendientes = 4;
 		_timerExplosionExtra = 0.14f;
 
-		// Limpiar minions restantes para celebrar la victoria
 		for (int i = _enemigos.Count - 1; i >= 0; i--)
 		{
 			var en = _enemigos[i];
-			if (en != null && IsInstanceValid(en) && !en.Muerto) en.RecibirDano(999.0f, en.GlobalPosition, Vector3.Up * 4.0f, true);
+			if (en != null && IsInstanceValid(en) && !en.Muerto) en.QueueFree();
 		}
 		_enemigos.Clear();
 
@@ -1226,7 +1114,7 @@ public partial class OperacionPerimetroAr : Node3D
 		_mundo?.Gestor?.CrearOndaChoqueHorizontal(posJefe, 11.0f, 0.65f);
 		_mundo?.Gestor?.CrearFlashLuzTemporal(posJefe, 32.0f, 18.0f, 0.48f);
 		_mundo?.Gestor?.Audio?.ReproducirExplosionAr(2.2f);
-		_mundo?.Combate?.MostrarAlerta("🏆 ¡JEFE NODRIZA DESTRUIDO! EXTRACCIÓN CONFIRMADA", 3.4f);
+		_mundo?.Combate?.MostrarAlerta("🏆 ¡PERÍMETRO ASEGURADO!", 3.0f);
 		ReproducirRadio("victoria_extraccion");
 	}
 
@@ -1238,10 +1126,7 @@ public partial class OperacionPerimetroAr : Node3D
 
 		float prec = _disparosJugador > 0 ? Mathf.Clamp((_impactosJugador * 100.0f) / _disparosJugador, 0.0f, 100.0f) : 100.0f;
 		float balizaPct = Mathf.Clamp((_balizaHp / Mathf.Max(1.0f, _balizaHpMax)) * 100.0f, 0.0f, 100.0f);
-		if (victoria)
-		{
-			_puntuacion += Mathf.RoundToInt(balizaPct * 12.0f + prec * 8.0f);
-		}
+		if (victoria) _puntuacion += Mathf.RoundToInt(balizaPct * 12.0f + prec * 8.0f);
 
 		string rango = "C";
 		Color colRango = new Color(0.86f, 0.56f, 0.34f);
@@ -1251,38 +1136,36 @@ public partial class OperacionPerimetroAr : Node3D
 			else if (_puntuacion >= 4000) { rango = "A"; colRango = new Color(0.32f, 1.0f, 0.62f); }
 			else if (_puntuacion >= 2600) { rango = "B"; colRango = new Color(0.38f, 0.86f, 1.0f); }
 		}
-		else
-		{
-			rango = "K.O.";
-			colRango = new Color(1.0f, 0.28f, 0.24f);
-		}
+		else { rango = "K.O."; colRango = new Color(1.0f, 0.28f, 0.24f); }
 
 		int mins = (int)(_tiempoTotal / 60.0f);
 		int segs = (int)(_tiempoTotal % 60.0f);
 
+		int premioAr = victoria ? (rango switch { "S" => 1400, "A" => 1050, "B" => 750, _ => 500 }) : 150;
+		Sector5SaveManager.GanarDolares(premioAr, guardar: true);
+
 		if (_lblResTitulo != null)
-			_lblResTitulo.Text = victoria ? "🏆 OPERACIÓN PERÍMETRO REAL · COMPLETADA" : $"✖ OPERACIÓN FALLIDA · {motivoDerrota}";
+			_lblResTitulo.Text = victoria ? "PERÍMETRO REAL · COMPLETADA" : $"OPERACIÓN FALLIDA · {motivoDerrota}";
 		if (_lblResRango != null)
 		{
-			_lblResRango.Text = victoria ? $"★ RANGO {rango} ★" : "⚠ PERÍMETRO PERDIDO";
+			_lblResRango.Text = victoria ? $"★ RANGO {rango} · +${premioAr:N0} ★" : $"⚠ PERÍMETRO PERDIDO (+${premioAr:N0})";
 			_lblResRango.AddThemeColorOverride("font_color", colRango);
 		}
 		if (_lblResDetalle != null)
 		{
 			_lblResDetalle.Text =
-				$"PUNTUACIÓN TOTAL: {_puntuacion:N0} PTS\n" +
-				$"COMBO MÁXIMO: x{Mathf.Max(1, _comboMaximo)}   ·   PRECISIÓN: {prec:F0}%\n" +
-				$"BAJAS CONFIRMADAS: {_bajasTotales}   ·   BALIZA: {balizaPct:F0}%\n" +
-				$"TIEMPO DE OPERACIÓN: {mins:D2}:{segs:D2}";
+				$"RECOMPENSA: +${premioAr:N0} (Saldo: ${Sector5SaveManager.Dolares:N0})  ·  {_puntuacion:N0} PTS\n" +
+				$"COMBO MÁX: ×{Mathf.Max(1, _comboMaximo)}   ·   PRECISIÓN: {prec:F0}%\n" +
+				$"BAJAS: {_bajasTotales}   ·   BALIZA: {balizaPct:F0}%   ·   {mins:D2}:{segs:D2}";
 		}
-		if (_panelHud != null) _panelHud.Visible = false;
+		if (_btnApoyoPesado != null) _btnApoyoPesado.Visible = false;
+		if (_btnAbortar != null) _btnAbortar.Visible = false;
 		if (_panelResultado != null)
 		{
 			_panelResultado.Visible = true;
 			_panelResultado.Modulate = new Color(1, 1, 1, 0);
 		}
 		ActualizarLayoutUi();
-		TelemetriaLive.Info("AR_QUEST", $"OPERACION_FIN | win={victoria} rango={rango} pts={_puntuacion} bajas={_bajasTotales} prec={prec:F0}% baliza={balizaPct:F0}%");
 	}
 
 	private void ActivarDerrota(string motivo)
@@ -1324,44 +1207,7 @@ public partial class OperacionPerimetroAr : Node3D
 		{
 			var c = _cajas[i];
 			if (c != null && IsInstanceValid(c) && !c.Recogida && c.GlobalPosition.DistanceSquaredTo(centro) <= rSq)
-			{
 				c.Abrir(centro);
-			}
-		}
-	}
-
-	private void ActualizarHudTexto()
-	{
-		if (_lblFase == null || _lblObjetivo == null || _lblStats == null) return;
-		switch (Estado)
-		{
-			case EstadoMisionAr.Fase1Brecha:
-				_lblFase.Text = "🎖️ FASE 1/4 · BRECHA DE DRONES";
-				_lblObjetivo.Text = $"Defiende la Baliza AR · {Mathf.CeilToInt(Mathf.Max(0.0f, _tiempoFase))}s restantes";
-				break;
-			case EstadoMisionAr.Fase2Enjambre:
-				_lblFase.Text = "🎖️ FASE 2/4 · ENJAMBRE KAMIKAZE 360°";
-				_lblObjetivo.Text = $"Elimina Kamikazes y Torretas · {Mathf.Max(0, _totalFaseObjetivo - _eliminadosFase)} restantes";
-				break;
-			case EstadoMisionAr.Fase3AsaltoAereo:
-				_lblFase.Text = "🎖️ FASE 3/4 · ASALTO AÉREO";
-				_lblObjetivo.Text = $"Derriba Mini-Helis y Escudos · {Mathf.Max(0, _totalFaseObjetivo - _eliminadosFase)} restantes";
-				break;
-			case EstadoMisionAr.Fase4JefeNodriza:
-				_lblFase.Text = "👑 FASE 4/4 · JEFE DRON NODRIZA";
-				_lblObjetivo.Text = _generadores.Count > 0
-					? $"Destruye los {_generadores.Count} Generadores de Escudo orbitales"
-					: "¡Escudo caído! Destruye al Jefe Dron Nodriza";
-				break;
-		}
-		string overTxt = _overchargeTimer > 0.0f ? $" · ⚡x1.4 ({_overchargeTimer:F0}s)" : "";
-		_lblStats.Text = $"PTS: {_puntuacion:N0} · COMBO x{Mathf.Max(1, _comboActual)} · BAJAS: {_bajasTotales}{overTxt}";
-		if (_btnApoyoPesado != null && _btnApoyoPesado.Visible)
-		{
-			_btnApoyoPesado.Disabled = _cooldownApoyoPesado > 0.0f;
-			_btnApoyoPesado.Text = _cooldownApoyoPesado > 0.0f
-				? $"🚀 APOYO ({Mathf.CeilToInt(_cooldownApoyoPesado)}s)"
-				: "🚀 APOYO PESADO AR";
 		}
 	}
 
@@ -1372,20 +1218,18 @@ public partial class OperacionPerimetroAr : Node3D
 		double scale = Math.Max(0.05, Engine.TimeScale);
 		float dtReal = Mathf.Clamp((float)(delta / scale), 0.001f, 0.08f);
 		float dt = Mathf.Clamp((float)delta, 0.001f, 0.06f);
+		_animTiempo += dtReal;
+		_scorePop = Mathf.MoveToward(_scorePop, 0.0f, dtReal * 3.4f);
+		_puntuacionVisual = Mathf.MoveToward(_puntuacionVisual, _puntuacion, Mathf.Max(180.0f, (_puntuacion - _puntuacionVisual) * 6.0f) * dtReal);
 
 		var vp = GetViewport();
 		if (vp != null && vp.GetVisibleRect().Size.DistanceSquaredTo(_ultVpSize) > 4.0f)
 			ActualizarLayoutUi();
 
-		// Animar Baliza AR
 		if (_balizaRaiz != null && IsInstanceValid(_balizaRaiz))
 		{
 			_balizaCristal?.RotateY(dt * 1.9f);
-			if (_balizaAro != null)
-			{
-				_balizaAro.RotateY(-dt * 2.5f);
-				_balizaAro.RotateX(dt * 1.2f);
-			}
+			if (_balizaAro != null) { _balizaAro.RotateY(-dt * 2.5f); _balizaAro.RotateX(dt * 1.2f); }
 			if (_balizaFlash > 0.0f) _balizaFlash -= dt;
 			Camera3D cam = vp?.GetCamera3D();
 			if (cam != null && _balizaBarraHp != null)
@@ -1399,7 +1243,6 @@ public partial class OperacionPerimetroAr : Node3D
 			}
 		}
 
-		// Animar Portal de Brecha Fase 1
 		if (_portalRaiz != null && IsInstanceValid(_portalRaiz))
 		{
 			_portalAroExt?.RotateZ(dt * 2.1f);
@@ -1413,7 +1256,6 @@ public partial class OperacionPerimetroAr : Node3D
 			}
 		}
 
-		// Recolección por proximidad de Cajas de Suministro en paracaídas
 		if (_jugador != null && _cajas.Count > 0)
 		{
 			for (int i = _cajas.Count - 1; i >= 0; i--)
@@ -1421,9 +1263,7 @@ public partial class OperacionPerimetroAr : Node3D
 				var c = _cajas[i];
 				if (c == null || !IsInstanceValid(c) || c.Recogida) { _cajas.RemoveAt(i); continue; }
 				if (c.GlobalPosition.DistanceSquaredTo(_jugador.GlobalPosition) <= 2.25f * 2.25f)
-				{
 					c.Abrir(c.GlobalPosition + Vector3.Up * 0.4f);
-				}
 			}
 		}
 
@@ -1439,37 +1279,25 @@ public partial class OperacionPerimetroAr : Node3D
 				_mundo?.Gestor?.CrearPuffVfx(pEx, Vector3.Up * 2.5f, 0.55f, 3.2f, 0.45f, new Color(1.0f, 0.68f, 0.16f, 0.96f), true);
 				_mundo?.Gestor?.Audio?.ReproducirExplosionAr(1.35f);
 			}
-			if (_timerSlowMoReal <= 0.0f)
-			{
-				MostrarPanelResultados(victoria: true);
-			}
+			_overlayFlotante?.QueueRedraw();
+			if (_timerSlowMoReal <= 0.0f) MostrarPanelResultados(victoria: true);
 			return;
 		}
 
 		if (Estado == EstadoMisionAr.Resultados || Estado == EstadoMisionAr.Derrota)
 		{
 			_timerResultadoAnim = Mathf.Min(1.0f, _timerResultadoAnim + dtReal * 2.4f);
-			if (_panelResultado != null)
-				_panelResultado.Modulate = new Color(1, 1, 1, _timerResultadoAnim);
+			if (_panelResultado != null) _panelResultado.Modulate = new Color(1, 1, 1, _timerResultadoAnim);
 			return;
 		}
 
-		if (_jugador != null && _jugador.EstaMuerto)
-		{
-			ActivarDerrota("💀 OPERADOR CAÍDO EN COMBATE");
-			return;
-		}
+		if (_jugador != null && _jugador.EstaMuerto) { ActivarDerrota("CAÍDO EN COMBATE"); return; }
 
 		_tiempoTotal += dt;
 		if (_overchargeTimer > 0.0f) _overchargeTimer = Mathf.Max(0.0f, _overchargeTimer - dt);
 		if (_cooldownApoyoPesado > 0.0f) _cooldownApoyoPesado = Mathf.Max(0.0f, _cooldownApoyoPesado - dt);
-		if (_timerCombo > 0.0f)
-		{
-			_timerCombo -= dt;
-			if (_timerCombo <= 0.0f) _comboActual = 0;
-		}
+		if (_timerCombo > 0.0f) { _timerCombo -= dt; if (_timerCombo <= 0.0f) _comboActual = 0; }
 
-		// Limpiar referencias inválidas
 		for (int i = _enemigos.Count - 1; i >= 0; i--)
 			if (_enemigos[i] == null || !IsInstanceValid(_enemigos[i]) || _enemigos[i].Muerto)
 				_enemigos.RemoveAt(i);
@@ -1480,11 +1308,7 @@ public partial class OperacionPerimetroAr : Node3D
 		{
 			case EstadoMisionAr.Fase1Brecha:
 				_tiempoFase -= dt;
-				if (!_cajaFaseLanzada && _tiempoFase <= 24.0f)
-				{
-					_cajaFaseLanzada = true;
-					LanzarCajaSuministro(-1.4f);
-				}
+				if (!_cajaFaseLanzada && _tiempoFase <= 24.0f) { _cajaFaseLanzada = true; LanzarCajaSuministro(-1.4f); }
 				_timerSpawn -= dt;
 				if (_timerSpawn <= 0.0f && _enemigos.Count < 4 && _tiempoFase > 4.0f)
 				{
@@ -1493,13 +1317,12 @@ public partial class OperacionPerimetroAr : Node3D
 					Vector3 posSp = _portalRaiz != null && IsInstanceValid(_portalRaiz)
 						? _portalRaiz.GlobalPosition + new Vector3((float)GD.RandRange(-1.2, 1.2), esArana ? -2.35f : (float)GD.RandRange(-0.4, 0.6), (float)GD.RandRange(-0.6, 0.6))
 						: _origenArena + _fwdArena * 7.2f + Vector3.Up * (esArana ? 0.05f : 2.3f);
-					if (esArana) posSp.Y = _jugador.GlobalPosition.Y + 0.04f;
-					bool atacarBaliza = GD.Randf() < 0.65f;
-					SpawnearEnemigoMision(esArana ? TipoEnemigoAr.AranaMecanica : TipoEnemigoAr.DronTactico, posSp, baseAng + (float)GD.RandRange(-0.8, 0.8), atacarBaliza: atacarBaliza);
+					float ySueloAr = _arManager != null ? _arManager.AlturaSueloAr : _jugador.GlobalPosition.Y;
+					if (esArana) posSp.Y = ySueloAr + 0.04f;
+					SpawnearEnemigoMision(esArana ? TipoEnemigoAr.AranaMecanica : TipoEnemigoAr.DronTactico, posSp, baseAng + (float)GD.RandRange(-0.8, 0.8), atacarBaliza: GD.Randf() < 0.65f);
 				}
 				if (_tiempoFase <= 0.0f)
 				{
-					// Brecha sellada: desintegrar rezagados de Fase 1 con pulso de cierre sin inflar bajas/combo y avanzar a Fase 2!
 					for (int i = _enemigos.Count - 1; i >= 0; i--)
 					{
 						var rez = _enemigos[i];
@@ -1511,17 +1334,14 @@ public partial class OperacionPerimetroAr : Node3D
 					}
 					_enemigos.Clear();
 					_puntuacion += 400;
+					_scorePop = 1.0f;
 					IniciarFase2Enjambre();
 				}
 				break;
 
 			case EstadoMisionAr.Fase2Enjambre:
 				_tiempoFase += dt;
-				if (!_cajaFaseLanzada && _eliminadosFase >= 3)
-				{
-					_cajaFaseLanzada = true;
-					LanzarCajaSuministro(1.5f);
-				}
+				if (!_cajaFaseLanzada && _eliminadosFase >= 3) { _cajaFaseLanzada = true; LanzarCajaSuministro(1.5f); }
 				_timerSpawn -= dt;
 				if (_timerSpawn <= 0.0f && _colaFase.Count > 0 && _enemigos.Count < 4)
 				{
@@ -1530,23 +1350,16 @@ public partial class OperacionPerimetroAr : Node3D
 					float ang = baseAng + (float)GD.RandRange(-Mathf.Pi, Mathf.Pi);
 					float rad = tipo == TipoEnemigoAr.DronKamikaze ? 8.6f : 5.6f;
 					float alt = tipo == TipoEnemigoAr.TorretaTripode ? 0.04f : (float)GD.RandRange(1.5, 2.5);
-					Vector3 pos = _jugador.GlobalPosition + new Vector3(Mathf.Cos(ang) * rad, alt, Mathf.Sin(ang) * rad);
+					float ySueloAr2 = _arManager != null ? _arManager.AlturaSueloAr : _jugador.GlobalPosition.Y;
+					Vector3 pos = new Vector3(_jugador.GlobalPosition.X + Mathf.Cos(ang) * rad, ySueloAr2 + alt, _jugador.GlobalPosition.Z + Mathf.Sin(ang) * rad);
 					SpawnearEnemigoMision(tipo, pos, ang, atacarBaliza: false);
 				}
-				if (_colaFase.Count == 0 && _enemigos.Count == 0)
-				{
-					_puntuacion += 500;
-					IniciarFase3AsaltoAereo();
-				}
+				if (_colaFase.Count == 0 && _enemigos.Count == 0) { _puntuacion += 500; _scorePop = 1.0f; IniciarFase3AsaltoAereo(); }
 				break;
 
 			case EstadoMisionAr.Fase3AsaltoAereo:
 				_tiempoFase += dt;
-				if (!_cajaFaseLanzada && _eliminadosFase >= 2)
-				{
-					_cajaFaseLanzada = true;
-					LanzarCajaSuministro(0.0f);
-				}
+				if (!_cajaFaseLanzada && _eliminadosFase >= 2) { _cajaFaseLanzada = true; LanzarCajaSuministro(0.0f); }
 				_timerSpawn -= dt;
 				if (_timerSpawn <= 0.0f && _colaFase.Count > 0 && _enemigos.Count < 3)
 				{
@@ -1555,14 +1368,11 @@ public partial class OperacionPerimetroAr : Node3D
 					float ang = baseAng + (float)GD.RandRange(-1.4, 1.4);
 					float rad = tipo == TipoEnemigoAr.MiniHeliArtillado ? 8.0f : 6.4f;
 					float alt = tipo == TipoEnemigoAr.MiniHeliArtillado ? 3.25f : 2.45f;
-					Vector3 pos = _jugador.GlobalPosition + new Vector3(Mathf.Cos(ang) * rad, alt, Mathf.Sin(ang) * rad);
+					float ySueloAr3 = _arManager != null ? _arManager.AlturaSueloAr : _jugador.GlobalPosition.Y;
+					Vector3 pos = new Vector3(_jugador.GlobalPosition.X + Mathf.Cos(ang) * rad, ySueloAr3 + alt, _jugador.GlobalPosition.Z + Mathf.Sin(ang) * rad);
 					SpawnearEnemigoMision(tipo, pos, ang, atacarBaliza: false);
 				}
-				if (_colaFase.Count == 0 && _enemigos.Count == 0)
-				{
-					_puntuacion += 650;
-					IniciarFase4JefeNodriza();
-				}
+				if (_colaFase.Count == 0 && _enemigos.Count == 0) { _puntuacion += 650; _scorePop = 1.0f; IniciarFase4JefeNodriza(); }
 				break;
 
 			case EstadoMisionAr.Fase4JefeNodriza:
@@ -1573,12 +1383,15 @@ public partial class OperacionPerimetroAr : Node3D
 					LanzarCajaSuministro(-1.2f);
 				}
 				if (_jefeNodriza == null || !IsInstanceValid(_jefeNodriza) || _jefeNodriza.Muerto)
-				{
 					IniciarSecuenciaVictoria(_origenArena + _fwdArena * 7.5f + Vector3.Up * 3.0f);
-				}
 				break;
 		}
 
-		ActualizarHudTexto();
+		if (_btnApoyoPesado != null && _btnApoyoPesado.Visible)
+		{
+			_btnApoyoPesado.Disabled = _cooldownApoyoPesado > 0.0f;
+			_btnApoyoPesado.Text = _cooldownApoyoPesado > 0.0f ? $"⚡ {Mathf.CeilToInt(_cooldownApoyoPesado)}s" : "⚡ APOYO";
+		}
+		_overlayFlotante?.QueueRedraw();
 	}
 }

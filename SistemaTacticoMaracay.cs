@@ -20,7 +20,9 @@ public partial class SistemaTacticoMaracay : Node3D
 		Medico,
 		Suministro,
 		AntenaSuperRadar,
-		TallerMecanico
+		TallerMecanico,
+		CompraAutos,
+		ConcursoCorte
 	}
 
 	public sealed class PoiEstado
@@ -76,6 +78,16 @@ public partial class SistemaTacticoMaracay : Node3D
 	private readonly List<CajaParacaidas> _cajasAereas = new();
 	private float _acumAnim = 0.0f;
 	private float _cooldownAlertaCaptura = 0.0f;
+
+	// Concurso en Mundo Abierto: MAESTRO DEL CORTE AÉREO ($)
+	public bool ConcursoCorteActivo { get; private set; } = false;
+	public float TiempoConcursoRestante { get; private set; } = 0.0f;
+	public int CortesConcurso { get; private set; } = 0;
+	public int RachaConcurso { get; private set; } = 0;
+	public int RachaMaxConcurso { get; private set; } = 0;
+	private Vector3 _posArenaConcurso = Vector3.Zero;
+	private float _timerNuevaPilaConcurso = 0.0f;
+	private int _pilasGeneradasConcurso = 0;
 
 	public IReadOnlyList<PoiEstado> ObtenerPois() => _pois;
 
@@ -302,7 +314,252 @@ public partial class SistemaTacticoMaracay : Node3D
 		AgregarEnfermeriaBarrio("Enfermería FETRARAGUA · C. Aragua", "Enfermería FETRARAGUA", BuscarPosLandmarkO("fetraragua", new Vector3(-22.0f, 0.0f, -18.0f)), matMed, meshAnillo, meshCaja);
 		AgregarEnfermeriaBarrio("Enfermería Sur · UPTA Av. 102", "Enfermería Sur UPTA", BuscarPosLandmarkO("upta", new Vector3(45.0f, 0.0f, 145.0f)), matMed, meshAnillo, meshCaja);
 
+		// Taller Clandestino / Compra de Autos Robados ($): 1 POR CADA SECTOR URBANO (Residencias Coromoto, La Coromoto, El Tiuna, Estadios/Mercado Libre)
+		AgregarTallerCompraAutos("Taller Clandestino · Residencias Coromoto ($)", "Taller Res. Coromoto ($)", BuscarPosLandmarkO("ali fung", new Vector3(-48.0f, 0.0f, 64.0f)), meshAnilloGrande, meshCaja);
+		AgregarTallerCompraAutos("Taller Clandestino · La Coromoto ($)", "Taller La Coromoto ($)", new Vector3(-410.0f, 0.0f, 62.0f), meshAnilloGrande, meshCaja);
+		AgregarTallerCompraAutos("Taller Clandestino · Sector El Tiuna ($)", "Taller El Tiuna ($)", BuscarPosLandmarkO("tiuna", new Vector3(395.0f, 0.0f, 352.0f)), meshAnilloGrande, meshCaja);
+		AgregarTallerCompraAutos("Taller Clandestino · Estadios / Mercado Libre ($)", "Taller Estadios ($)", BuscarPosLandmarkO("campo el", new Vector3(880.0f, 0.0f, 18.0f)), meshAnilloGrande, meshCaja);
+
+		// Arena permanente en Residencias Coromoto: CONCURSO MAESTRO DEL CORTE AÉREO ($)
+		AgregarArenaConcursoCorte("Arena · Concurso Corte Aéreo ($)", "✂ Concurso Corte ($)", BuscarPosLandmarkO("iglesia", new Vector3(-68.0f, 0.0f, 32.0f)), meshAnilloGrande, meshCaja);
+
 		TelemetriaLive.Info("POIS", $"POIs tácticos interactivos de barrio activos: {_pois.Count}");
+	}
+
+	private void AgregarArenaConcursoCorte(string nombre, string corto, Vector3 posRef, TorusMesh meshAnilloGrande, BoxMesh meshCaja)
+	{
+		if (_mundo == null) return;
+		Vector3 posLibre = _mundo.BuscarPuntoCalleDespejado(posRef + new Vector3(18.0f, 0.0f, 22.0f), 4.0f, 44.0f, 2.2f)
+			?? new Vector3(posRef.X, _mundo.ObtenerAlturaSuelo(posRef.X, posRef.Z) + 0.15f, posRef.Z);
+		float ySuelo = _mundo.ObtenerAlturaSuelo(posLibre.X, posLibre.Z);
+		posLibre = new Vector3(posLibre.X, ySuelo + 0.16f, posLibre.Z);
+		_posArenaConcurso = posLibre;
+
+		var matCian = CrearMatPoi(new Color(0.20f, 0.96f, 1.0f, 0.92f));
+		var matOro = CrearMatPoi(new Color(1.0f, 0.86f, 0.18f, 0.94f));
+		bool esMovilPoi = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		float visPoi = esMovilPoi ? 175.0f : 0.0f;
+
+		var anillo = new MeshInstance3D
+		{
+			Name = $"POI_Anillo_ConcursoCorte_{_pois.Count}",
+			Mesh = meshAnilloGrande,
+			Position = posLibre + Vector3.Up * 0.12f,
+			MaterialOverride = matCian,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			VisibilityRangeEnd = visPoi
+		};
+		AddChild(anillo);
+
+		// Dos espadas cruzadas luminosas 3D sobre la arena
+		var baliza = new Node3D { Name = $"POI_Baliza_ConcursoCorte_{_pois.Count}", Position = posLibre + Vector3.Up * 1.55f };
+		baliza.AddChild(new MeshInstance3D { Mesh = meshCaja, Scale = new Vector3(0.12f, 1.35f, 0.10f), RotationDegrees = new Vector3(0, 0, 38.0f), MaterialOverride = matCian, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPoi });
+		baliza.AddChild(new MeshInstance3D { Mesh = meshCaja, Scale = new Vector3(0.12f, 1.35f, 0.10f), RotationDegrees = new Vector3(0, 0, -38.0f), MaterialOverride = matOro, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPoi });
+		AddChild(baliza);
+
+		_pois.Add(new PoiEstado
+		{
+			Nombre = nombre,
+			NombreCorto = corto,
+			Tipo = TipoPoi.ConcursoCorte,
+			Posicion = posLibre,
+			Radio = 6.2f,
+			Cooldown = 0.0f,
+			CooldownMax = 3.0f,
+			AnilloMesh = anillo,
+			BalizaVisual = baliza
+		});
+	}
+
+	public Vector3 PosicionArenaConcurso => _posArenaConcurso;
+
+	public void IniciarConcursoCorteAereo(Vector3? centroOverride = null)
+	{
+		if (_jugador == null || _gestor == null) return;
+		Vector3 centro = centroOverride ?? _posArenaConcurso;
+		if (centro.LengthSquared() < 0.01f) centro = _jugador.GlobalPosition + (-_jugador.GlobalTransform.Basis.Z * 3.0f);
+		float yS = _mundo != null ? _mundo.ObtenerAlturaSuelo(centro.X, centro.Z) : centro.Y;
+		_posArenaConcurso = new Vector3(centro.X, yS, centro.Z);
+
+		ConcursoCorteActivo = true;
+		TiempoConcursoRestante = 45.0f;
+		CortesConcurso = 0;
+		RachaConcurso = 0;
+		RachaMaxConcurso = 0;
+		_pilasGeneradasConcurso = 1;
+		_timerNuevaPilaConcurso = 5.0f;
+
+		// Spawnear pila inicial de troncos/tablas apiladas listas para lanzar al aire con Patada Baja [H] o primer golpe!
+		Vector3 dirFront = -_jugador.GlobalTransform.Basis.Z;
+		dirFront.Y = 0.0f;
+		dirFront = dirFront.LengthSquared() > 0.01f ? dirFront.Normalized() : Vector3.Forward;
+		Vector3 posPila = _jugador.GlobalPosition + dirFront * 2.5f;
+		if (_mundo != null) posPila.Y = _mundo.ObtenerAlturaSuelo(posPila.X, posPila.Z);
+		_gestor.SpawnPilaMaderaConcurso(posPila, 6);
+		_gestor.Audio?.ReproducirOleada();
+		_combate?.MostrarAlerta("✂ ¡CONCURSO CORTE AÉREO (45s)! Patada Baja [H] lanza la madera al aire · Corta con Katana [,] · [U] Combo Slow-Mo al 100%", 4.6f);
+	}
+
+	public void NotificarCorteAereoEnConcurso(bool fueParticion)
+	{
+		if (!ConcursoCorteActivo) return;
+		CortesConcurso++;
+		RachaConcurso++;
+		if (RachaConcurso > RachaMaxConcurso) RachaMaxConcurso = RachaConcurso;
+		// Acelerar la siguiente pila cuando ya diste varios cortes
+		if (CortesConcurso % 5 == 0 && _timerNuevaPilaConcurso > 1.4f)
+		{
+			_timerNuevaPilaConcurso = 1.4f;
+		}
+	}
+
+	private void ActualizarConcursoCorte(float dt)
+	{
+		if (!ConcursoCorteActivo) return;
+		if (_jugador == null || _jugador.EstaMuerto || SistemaMisiones.EnModoMision)
+		{
+			ConcursoCorteActivo = false;
+			return;
+		}
+
+		TiempoConcursoRestante -= dt;
+		_timerNuevaPilaConcurso -= dt;
+
+		if (_timerNuevaPilaConcurso <= 0.0f && TiempoConcursoRestante > 2.0f)
+		{
+			_timerNuevaPilaConcurso = 5.2f;
+			_pilasGeneradasConcurso++;
+			float ang = (float)GD.RandRange(-0.55, 0.55);
+			Vector3 fwd = -_jugador.GlobalTransform.Basis.Z;
+			fwd.Y = 0.0f;
+			fwd = fwd.LengthSquared() > 0.01f ? fwd.Normalized().Rotated(Vector3.Up, ang) : Vector3.Forward;
+			Vector3 posPila = _jugador.GlobalPosition + fwd * 2.75f;
+			if (posPila.DistanceTo(_posArenaConcurso) > 16.0f)
+			{
+				posPila = _posArenaConcurso + new Vector3((float)GD.RandRange(-2.5, 2.5), 0.0f, (float)GD.RandRange(-2.5, 2.5));
+			}
+			if (_mundo != null) posPila.Y = _mundo.ObtenerAlturaSuelo(posPila.X, posPila.Z);
+			_gestor?.SpawnPilaMaderaConcurso(posPila, 6);
+			_combate?.MostrarAlerta($"🪵 PILA #{_pilasGeneradasConcurso} LISTA · ¡Patada Baja [H] para lanzar al aire y cortar! ({TiempoConcursoRestante:F0}s)", 2.0f);
+		}
+
+		if (TiempoConcursoRestante <= 0.0f)
+		{
+			ConcursoCorteActivo = false;
+			string rango = CortesConcurso >= 18 ? "S" : (CortesConcurso >= 12 ? "A" : (CortesConcurso >= 6 ? "B" : "C"));
+			int premioUsd = rango switch { "S" => 1100, "A" => 750, "B" => 450, _ => 200 } + CortesConcurso * 10;
+			Sector5SaveManager.GanarDolares(premioUsd, guardar: true);
+			_gestor?.Audio?.ReproducirPickup();
+			_combate?.MostrarAlerta($"🏆 FIN CONCURSO CORTE AÉREO · RANGO {rango} · {CortesConcurso} cortes (Racha ×{RachaMaxConcurso}) · PREMIO +${premioUsd:N0}!", 5.2f);
+		}
+	}
+
+	private void AgregarTallerCompraAutos(string nombre, string corto, Vector3 posRef, TorusMesh meshAnilloGrande, BoxMesh meshCaja)
+	{
+		if (_mundo == null) return;
+		Vector3 posLibre = _mundo.BuscarPuntoCalleDespejado(posRef, 3.0f, 38.0f, 1.8f)
+			?? new Vector3(posRef.X, _mundo.ObtenerAlturaSuelo(posRef.X, posRef.Z) + 0.15f, posRef.Z);
+		float ySuelo = _mundo.ObtenerAlturaSuelo(posLibre.X, posLibre.Z);
+		posLibre = new Vector3(posLibre.X, ySuelo + 0.16f, posLibre.Z);
+
+		var matOroVerde = CrearMatPoi(new Color(0.24f, 1.0f, 0.42f, 0.90f));
+		var matOro = CrearMatPoi(new Color(1.0f, 0.86f, 0.16f, 0.94f));
+		bool esMovilPoi = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
+		float visPoi = esMovilPoi ? 175.0f : 0.0f;
+
+		var anillo = new MeshInstance3D
+		{
+			Name = $"POI_Anillo_ChopShop_{_pois.Count}",
+			Mesh = meshAnilloGrande,
+			Position = posLibre + Vector3.Up * 0.12f,
+			MaterialOverride = matOroVerde,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			VisibilityRangeEnd = visPoi
+		};
+		AddChild(anillo);
+
+		var baliza = new Node3D { Name = $"POI_Baliza_ChopShop_{_pois.Count}", Position = posLibre + Vector3.Up * 1.45f };
+		baliza.AddChild(new MeshInstance3D { Mesh = meshCaja, Scale = new Vector3(0.18f, 1.28f, 0.18f), MaterialOverride = matOro, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPoi });
+		baliza.AddChild(new MeshInstance3D { Mesh = meshCaja, Scale = new Vector3(0.86f, 0.20f, 0.18f), Position = new Vector3(0, 0.36f, 0), MaterialOverride = matOroVerde, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPoi });
+		baliza.AddChild(new MeshInstance3D { Mesh = meshCaja, Scale = new Vector3(0.86f, 0.20f, 0.18f), Position = new Vector3(0, 0.0f, 0), MaterialOverride = matOroVerde, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPoi });
+		baliza.AddChild(new MeshInstance3D { Mesh = meshCaja, Scale = new Vector3(0.86f, 0.20f, 0.18f), Position = new Vector3(0, -0.36f, 0), MaterialOverride = matOroVerde, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = visPoi });
+		AddChild(baliza);
+
+		_pois.Add(new PoiEstado
+		{
+			Nombre = nombre,
+			NombreCorto = corto,
+			Tipo = TipoPoi.CompraAutos,
+			Posicion = posLibre,
+			Radio = 6.8f,
+			Cooldown = 0.0f,
+			CooldownMax = 4.0f,
+			AnilloMesh = anillo,
+			BalizaVisual = baliza
+		});
+	}
+
+	private static int CalcularPagoAutoRobado(VehiculoUrbano veh)
+	{
+		if (veh == null) return 0;
+		int baseUsd = veh.Tipo switch
+		{
+			VehiculoUrbano.TipoVehiculoUrbano.Compact => 520,
+			VehiculoUrbano.TipoVehiculoUrbano.Hatchback => 580,
+			VehiculoUrbano.TipoVehiculoUrbano.Minivan => 720,
+			VehiculoUrbano.TipoVehiculoUrbano.Pickup => 880,
+			VehiculoUrbano.TipoVehiculoUrbano.SUV => 980,
+			VehiculoUrbano.TipoVehiculoUrbano.Offroad => 1150,
+			VehiculoUrbano.TipoVehiculoUrbano.Sport => 1450,
+			VehiculoUrbano.TipoVehiculoUrbano.SuperFerrariSF90 => 2400,
+			VehiculoUrbano.TipoVehiculoUrbano.SuperMcLaren650S => 2300,
+			_ => 650,
+		};
+		float factorHp = Mathf.Clamp(0.45f + 0.55f * veh.SaludPorcentaje, 0.45f, 1.0f);
+		return Mathf.RoundToInt(baseUsd * factorHp);
+	}
+
+	private bool IntentarVenderVehiculoRobado(PoiEstado p)
+	{
+		if (_jugador == null || !_jugador.EnMundoAbiertoEconomia) return false;
+		if (_jugador.EnVehiculoUrbano && _jugador.VehiculoActual != null)
+		{
+			var veh = _jugador.VehiculoActual;
+			if (veh.EsAutobus)
+			{
+				p.Cooldown = 3.0f;
+				_combate?.MostrarAlerta("💵 TALLER CLANDESTINO: ¡El Autobús Sector Zero llama demasiado la atención! Trae un carro particular", 3.4f);
+				return true;
+			}
+			int pago = CalcularPagoAutoRobado(veh);
+			string nomVeh = veh.NombreDisplay;
+			_jugador.SalirDeVehiculoUrbano();
+			if (IsInstanceValid(veh)) veh.QueueFree();
+			Sector5SaveManager.Datos.AutosVendidos++;
+			Sector5SaveManager.GanarDolares(pago, guardar: true);
+			_gestor?.Audio?.ReproducirPickup();
+			_combate?.MostrarAlerta($"💵 AUTO ROBADO VENDIDO ({nomVeh}): +${pago:N0} · Saldo: ${Sector5SaveManager.Dolares:N0}", 4.2f);
+			return true;
+		}
+		if (_jugador.EnMoto && _jugador.MotoActual != null)
+		{
+			if (_jugador.MotoActual.HasMeta("moto_propia_jugador"))
+			{
+				p.Cooldown = 3.0f;
+				_combate?.MostrarAlerta("💵 TALLER CLANDESTINO: No compramos tu moto personal — roba un carro de la calle para venderlo ($)", 3.2f);
+				return true;
+			}
+			var moto = _jugador.MotoActual;
+			int pagoMoto = Mathf.RoundToInt(680.0f * Mathf.Clamp(0.45f + 0.55f * moto.SaludPorcentaje, 0.45f, 1.0f));
+			_jugador.SalirDeMoto();
+			if (IsInstanceValid(moto)) moto.QueueFree();
+			Sector5SaveManager.Datos.AutosVendidos++;
+			Sector5SaveManager.GanarDolares(pagoMoto, guardar: true);
+			_gestor?.Audio?.ReproducirPickup();
+			_combate?.MostrarAlerta($"💵 MOTO ROBADA VENDIDA: +${pagoMoto:N0} · Saldo: ${Sector5SaveManager.Dolares:N0}", 3.8f);
+			return true;
+		}
+		return false;
 	}
 
 	private Vector3 BuscarPosLandmarkO(string clave, Vector3 fallback)
@@ -447,8 +704,10 @@ public partial class SistemaTacticoMaracay : Node3D
 			{
 				return p.Tipo switch
 				{
-					TipoPoi.Medico => urgenciaMed ? "ENFERM!" : "CURAR",
-					TipoPoi.TallerMecanico => "TALLER",
+					TipoPoi.Medico => urgenciaMed ? "ENFERM!" : "HOSPITAL",
+					TipoPoi.TallerMecanico => (_jugador != null && _jugador.EnVehiculoUrbano) ? "VENDER $" : "TALLER",
+					TipoPoi.CompraAutos => "VENDER $",
+					TipoPoi.ConcursoCorte => ConcursoCorteActivo ? "PILA +" : "TORNEO ✂",
 					TipoPoi.AntenaSuperRadar => "RADAR",
 					_ => "LOOT"
 				};
@@ -489,23 +748,59 @@ public partial class SistemaTacticoMaracay : Node3D
 		if (p.Tipo == TipoPoi.Medico)
 		{
 			bool eraUrgencia = _jugador != null && _jugador.RequiereEnfermeria;
-			if (eraUrgencia)
+			if (_jugador != null && _jugador.EnMundoAbiertoEconomia)
 			{
-				_jugador.TratarEnEnfermeria(p.NombreCorto);
+				int costoMed = eraUrgencia ? 220 : 120;
+				Sector5SaveManager.CobrarConsultaHospital(costoMed, out int pagadoMed, out int deudaMed);
+				if (eraUrgencia) _jugador.TratarEnEnfermeria(p.NombreCorto);
+				else _jugador.Curar(_jugador.SaludMax);
+				_gestor?.Audio?.ReproducirPickup();
+				string cobroTxt = deudaMed > 0
+					? $"Pagaste ${pagadoMed:N0} · +${deudaMed:N0} a tu factura 24h"
+					: $"-${pagadoMed:N0} (Saldo: ${Sector5SaveManager.Dolares:N0})";
+				_combate?.MostrarAlerta($"✚ HOSPITAL ({p.NombreCorto}): Salud 100% · {cobroTxt}", 3.6f);
 			}
 			else
 			{
-				_jugador?.Curar(100.0f);
+				if (eraUrgencia) _jugador.TratarEnEnfermeria(p.NombreCorto);
+				else _jugador?.Curar(100.0f);
+				_gestor?.Audio?.ReproducirPickup();
+				if (!eraUrgencia)
+				{
+					_combate?.MostrarAlerta($"✚ ENFERMERÍA ({p.Nombre}): Salud 100% restaurada", 3.0f);
+				}
 			}
-			_combate?.AgregarPuntos(100);
-			_gestor?.Audio?.ReproducirPickup();
-			if (!eraUrgencia)
+		}
+		else if (p.Tipo == TipoPoi.CompraAutos)
+		{
+			if (!IntentarVenderVehiculoRobado(p))
 			{
-				_combate?.MostrarAlerta($"✚ ENFERMERÍA ({p.Nombre}): Salud 100% restaurada (+100 pts)", 3.0f);
+				p.Cooldown = 2.8f;
+				_combate?.MostrarAlerta($"💵 {p.Nombre} — Roba un carro de la calle y tráelo aquí para venderlo ($520–$2,600)", 3.6f);
+			}
+		}
+		else if (p.Tipo == TipoPoi.ConcursoCorte)
+		{
+			if (!ConcursoCorteActivo)
+			{
+				IniciarConcursoCorteAereo(p.Posicion);
+			}
+			else
+			{
+				// Si ya está activo y pulsa [E], lanza una pila fresca inmediatamente!
+				Vector3 posP = p.Posicion + new Vector3((float)GD.RandRange(-1.5, 1.5), 0.0f, (float)GD.RandRange(-1.5, 1.5));
+				if (_mundo != null) posP.Y = _mundo.ObtenerAlturaSuelo(posP.X, posP.Z);
+				_gestor?.SpawnPilaMaderaConcurso(posP, 6);
+				_combate?.MostrarAlerta("🪵 ¡NUEVA PILA DE MADERA LISTA!", 1.5f);
 			}
 		}
 		else if (p.Tipo == TipoPoi.TallerMecanico)
 		{
+			if (_jugador != null && _jugador.EnVehiculoUrbano && _jugador.EnMundoAbiertoEconomia)
+			{
+				IntentarVenderVehiculoRobado(p);
+				return;
+			}
 			MotoUrbana motoObj = _jugador != null && _jugador.EnMoto
 				? _jugador.MotoActual
 				: _mundo?.ObtenerMotoCercana(p.Posicion, 14.0f);
@@ -525,7 +820,7 @@ public partial class SistemaTacticoMaracay : Node3D
 			else
 			{
 				p.Cooldown = 2.5f;
-				_combate?.MostrarAlerta("🔧 CLÍNICA DEL RIN (Rines, Cauchos y Mecánica) — Trae tu moto aquí para repararla", 3.2f);
+				_combate?.MostrarAlerta("🔧 CLÍNICA DEL RIN — Trae tu moto para reparar o un carro robado para venderlo ($)", 3.2f);
 			}
 		}
 		else if (p.Tipo == TipoPoi.Suministro)
@@ -535,13 +830,13 @@ public partial class SistemaTacticoMaracay : Node3D
 			ResetearCooldownSonar();
 			_combate?.AgregarPuntos(150);
 			_gestor?.Audio?.ReproducirPickup();
-			_combate?.MostrarAlerta($"✦ SUMINISTROS RECOGIDOS ({p.Nombre}): +RPG/C4 +35 HP + Sonar Listo (+150 pts)", 3.2f);
+			_combate?.MostrarAlerta($"✦ SUMINISTROS RECOGIDOS ({p.Nombre}): +$150 · +35 HP · +RPG/C4 · Sonar Listo", 3.2f);
 		}
 		else if (p.Tipo == TipoPoi.AntenaSuperRadar)
 		{
 			_combate?.AgregarPuntos(400);
 			ActivarPulsoSonar(p.Posicion, esSuperRadar: true);
-			_combate?.MostrarAlerta($"★ SÚPER RADAR ACTIVADO ({p.Nombre}) — Todo La Coromoto escaneado 30 s (+400 pts)", 4.2f);
+			_combate?.MostrarAlerta($"★ SÚPER RADAR ACTIVADO ({p.Nombre}) — Todo La Coromoto escaneado 30 s (+$400)", 4.2f);
 		}
 	}
 
@@ -556,6 +851,7 @@ public partial class SistemaTacticoMaracay : Node3D
 		ActualizarOndaSonar(dt);
 		ActualizarPois(dt);
 		ActualizarCajasAereas(dt);
+		ActualizarConcursoCorte(dt);
 	}
 
 	private void ActualizarOndaSonar(float dt)
@@ -672,7 +968,7 @@ public partial class SistemaTacticoMaracay : Node3D
 			}
 
 			float dXZ = new Vector2(posJ.X - p.Posicion.X, posJ.Z - p.Posicion.Z).Length();
-			float radioUso = ((p.Tipo == TipoPoi.Medico || p.Tipo == TipoPoi.TallerMecanico) && _jugador.EnVehiculo) ? (p.Radio + 1.8f) : p.Radio;
+			float radioUso = ((p.Tipo == TipoPoi.Medico || p.Tipo == TipoPoi.TallerMecanico || p.Tipo == TipoPoi.CompraAutos) && _jugador.EnVehiculo) ? (p.Radio + 2.2f) : p.Radio;
 			if (dXZ <= radioUso && Mathf.Abs(posJ.Y - p.Posicion.Y) <= 4.5f)
 			{
 				if (p.Tipo == TipoPoi.AntenaSuperRadar)
@@ -689,12 +985,35 @@ public partial class SistemaTacticoMaracay : Node3D
 				{
 					if (_jugador.Salud < _jugador.SaludMax - 0.5f || _jugador.RequiereEnfermeria) ActivarPoi(p);
 				}
-				else if (p.Tipo == TipoPoi.TallerMecanico)
+				else if (p.Tipo == TipoPoi.CompraAutos)
 				{
-					var motoC = _jugador.EnMoto ? _jugador.MotoActual : _mundo?.ObtenerMotoCercana(p.Posicion, 12.0f);
-					if (motoC != null && !motoC.Destruida && (motoC.Salud < MotoUrbana.SaludMaxima - 1.0f || motoC.EnFuego || motoC.EstaSobrecalentada))
+					if (_jugador.EnVehiculoUrbano || (_jugador.EnMoto && _jugador.MotoActual != null && !_jugador.MotoActual.HasMeta("moto_propia_jugador")))
 					{
 						ActivarPoi(p);
+					}
+				}
+				else if (p.Tipo == TipoPoi.ConcursoCorte)
+				{
+					// El torneo arranca al presionar [E] / botón TORNEO ✂ (o al pasar a pie sin vehículo por primera vez)
+					if (!_jugador.EnVehiculo && !ConcursoCorteActivo && p.Cooldown <= 0.01f)
+					{
+						p.Cooldown = 4.0f;
+						_combate?.MostrarAlerta("✂ ARENA CONCURSO CORTE AÉREO ($) — Pulsa [E] / TORNEO ✂ para iniciar reto de 45s y ganar dinero!", 3.2f);
+					}
+				}
+				else if (p.Tipo == TipoPoi.TallerMecanico)
+				{
+					if (_jugador.EnVehiculoUrbano && _jugador.EnMundoAbiertoEconomia)
+					{
+						ActivarPoi(p);
+					}
+					else
+					{
+						var motoC = _jugador.EnMoto ? _jugador.MotoActual : _mundo?.ObtenerMotoCercana(p.Posicion, 12.0f);
+						if (motoC != null && !motoC.Destruida && (motoC.Salud < MotoUrbana.SaludMaxima - 1.0f || motoC.EnFuego || motoC.EstaSobrecalentada))
+						{
+							ActivarPoi(p);
+						}
 					}
 				}
 				else
@@ -749,7 +1068,7 @@ public partial class SistemaTacticoMaracay : Node3D
 					ResetearCooldownSonar();
 					_combate?.AgregarPuntos(200);
 					_gestor?.Audio?.ReproducirPickup();
-					_combate?.MostrarAlerta("✦ CAJA DE SUMINISTRO AÉREO RECOGIDA: Salud 100% + RPG/C4 + Sonar Listo (+200 pts)", 3.2f);
+					_combate?.MostrarAlerta("✦ CAJA DE SUMINISTRO AÉREO RECOGIDA: Salud 100% + $200 + RPG/C4 + Sonar Listo", 3.2f);
 					c.Nodo.QueueFree();
 					_cajasAereas.RemoveAt(i);
 				}

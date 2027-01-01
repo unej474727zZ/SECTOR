@@ -3,9 +3,11 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 
 // Pack PBR Terreno y Patios v1.36
 uniform bool modo_movil = false;
+uniform float nieve_cobertura : hint_range(0.0, 1.0) = 0.0;
 uniform float grieta_activa = 0.0;
 uniform vec4 grieta_seg = vec4(0.0);
 uniform float grieta_ancho = 0.0;
+uniform float grieta_sin_zigzag = 0.0;
 uniform vec4 crater_info = vec4(0.0);
 uniform sampler2D tex_concreto : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_grama : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -50,10 +52,11 @@ void fragment() {
 		float along = dot(rel, dir_ab);
 		float t_seg = clamp(along / len_ab, 0.0, 1.0);
 		vec2 perp = vec2(-dir_ab.y, dir_ab.x);
-		float zig = sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95;
+		float zig = (grieta_sin_zigzag > 0.5) ? 0.0 : (sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95);
 		vec2 closest = grieta_seg.xy + dir_ab * (t_seg * len_ab) + perp * zig;
 		float d_g = length(wp - closest);
-		float half_w = grieta_ancho * (0.28 + 0.72 * sin(t_seg * 3.14159265));
+		float taper = sin(t_seg * 3.14159265);
+		float half_w = (grieta_sin_zigzag > 0.5) ? (grieta_ancho * (0.86 + 0.14 * taper)) : (grieta_ancho * (0.28 + 0.72 * taper));
 		if (d_g < half_w) {
 			discard;
 		}
@@ -118,6 +121,13 @@ void fragment() {
 		ALBEDO = clamp(mix(concreto_urbano, grama, es_verde), 0.03, 1.0);
 		ROUGHNESS = mix(clamp(conc.a, 0.82, 0.96), clamp(gr1.a, 0.84, 0.98), es_verde);
 		METALLIC = 0.0;
+	}
+	if (nieve_cobertura > 0.01) {
+		float nev_s = modo_movil ? 0.5 : noise2d(wp * 0.17);
+		vec3 col_nieve = vec3(0.91, 0.95, 0.99) * mix(0.92, 1.03, nev_s);
+		float m_nieve = clamp(nieve_cobertura * mix(0.82, 1.0, nev_s), 0.0, 0.96);
+		ALBEDO = mix(ALBEDO, col_nieve, m_nieve);
+		ROUGHNESS = mix(ROUGHNESS, 0.88, m_nieve);
 	}
 	if (borde_grieta_osc > 0.01) {
 		ALBEDO = mix(ALBEDO, vec3(0.09, 0.06, 0.04), borde_grieta_osc * 0.86);

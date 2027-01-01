@@ -23,6 +23,87 @@ public static class AvatarCatalog
 
 	public const int VersionPerfilActual = 4;
 
+	public sealed class AvatarCustomConfig
+	{
+		[JsonPropertyName("hair_idx")] public int HairIdx { get; set; } = 0;
+		[JsonPropertyName("hat_idx")] public int HatIdx { get; set; } = 0;
+		[JsonPropertyName("glasses_idx")] public int GlassesIdx { get; set; } = 0;
+		[JsonPropertyName("acc_idx")] public int AccIdx { get; set; } = 0;
+		[JsonPropertyName("gear_idx")] public int TopIdx { get; set; } = 0;
+		[JsonPropertyName("knees_idx")] public int BottomIdx { get; set; } = 0;
+		[JsonPropertyName("gloves_idx")] public int GlovesIdx { get; set; } = 0;
+		[JsonPropertyName("skin_col")] public int SkinColorIdx { get; set; } = 0;
+		[JsonPropertyName("hair_col")] public int HairColorIdx { get; set; } = 0;
+		[JsonPropertyName("top_col")] public int TopColorIdx { get; set; } = 0;
+		[JsonPropertyName("bottom_col")] public int BottomColorIdx { get; set; } = 0;
+		[JsonPropertyName("shoes_col")] public int ShoesColorIdx { get; set; } = 0;
+		[JsonPropertyName("acc_col")] public int AccColorIdx { get; set; } = 0;
+		// Morfología corporal proporcional (-1.0 .. +1.0, 0.0 = proporción original del avatar)
+		[JsonPropertyName("body_chest")] public float BodyChest { get; set; } = 0.0f;
+		[JsonPropertyName("body_waist")] public float BodyWaist { get; set; } = 0.0f;
+		[JsonPropertyName("body_hips")] public float BodyHips { get; set; } = 0.0f;
+		[JsonPropertyName("body_glutes")] public float BodyGlutes { get; set; } = 0.0f;
+		[JsonPropertyName("body_thighs")] public float BodyThighs { get; set; } = 0.0f;
+		[JsonPropertyName("body_shoulders")] public float BodyShoulders { get; set; } = 0.0f;
+	}
+
+	public static readonly string[] NombresCabello =
+	{
+		"Original", "Largo Suelto", "Cola Larga", "Trenza Larga", "Media Melena",
+		"Corte Urbano", "Corto Clásico", "Peinado Moderno", "Cresta Cyber"
+	};
+	public static readonly string[] NombresGorro = { "Sin Gorro", "Gorra Urbana", "Beanie", "Sombrero", "Casco Sci-Fi", "Casco Táctico", "Yelmo" };
+	public static readonly string[] NombresLentes = { "Original", "Sin Lentes", "Lentes Clásicos", "Gafas Oscuras" };
+	public static readonly string[] NombresAccesorio = { "Ninguno", "Audífonos DJ" };
+	public static readonly string[] NombresEquipamiento = { "Ninguno", "Mochila Cyber", "Escudo Espalda", "Hombreras Cyber", "Hombreras Tácticas", "Armadura Caballero" };
+	public static readonly string[] NombresRodilleras = { "Ningunas", "Rodilleras Cyber", "Rodilleras Blindadas" };
+	public static readonly string[] NombresGuantes = { "Sin Guantes", "Guantes Tácticos", "Guantes Cyber Neón" };
+
+	public static readonly (string Nombre, Color? Color)[] PaletaPiel =
+	{
+		("Original", null),
+		("Clara", new Color(0.98f, 0.84f, 0.72f)),
+		("Trigueña", new Color(0.89f, 0.68f, 0.50f)),
+		("Canela", new Color(0.76f, 0.51f, 0.34f)),
+		("Morena", new Color(0.56f, 0.35f, 0.22f)),
+		("Ébano", new Color(0.32f, 0.20f, 0.14f)),
+		("Cyber Azul", new Color(0.48f, 0.82f, 1.00f)),
+	};
+
+	public static readonly (string Nombre, Color? Color)[] PaletaRopa =
+	{
+		("Original", null),
+		("Negro", new Color(0.14f, 0.15f, 0.18f)),
+		("Blanco", new Color(0.95f, 0.96f, 0.98f)),
+		("Rojo", new Color(0.88f, 0.16f, 0.20f)),
+		("Azul Rey", new Color(0.14f, 0.42f, 0.92f)),
+		("Verde Táctico", new Color(0.18f, 0.56f, 0.28f)),
+		("Amarillo", new Color(0.98f, 0.82f, 0.16f)),
+		("Morado", new Color(0.58f, 0.24f, 0.88f)),
+		("Cian Neón", new Color(0.14f, 0.88f, 0.96f)),
+		("Naranja", new Color(0.96f, 0.48f, 0.12f)),
+		("Rosa Cyber", new Color(0.96f, 0.26f, 0.64f)),
+	};
+
+	public static readonly (string Nombre, Color? Color)[] PaletaCabello =
+	{
+		("Original", null),
+		("Negro", new Color(0.10f, 0.10f, 0.12f)),
+		("Castaño", new Color(0.32f, 0.19f, 0.11f)),
+		("Rubio", new Color(0.90f, 0.74f, 0.36f)),
+		("Pelirrojo", new Color(0.76f, 0.24f, 0.12f)),
+		("Blanco Plata", new Color(0.90f, 0.92f, 0.96f)),
+		("Azul Neón", new Color(0.16f, 0.68f, 1.00f)),
+		("Rosa Cyber", new Color(0.98f, 0.30f, 0.68f)),
+		("Verde Neón", new Color(0.24f, 0.95f, 0.46f)),
+		("Morado", new Color(0.62f, 0.24f, 0.95f)),
+		("Dorado", new Color(0.98f, 0.80f, 0.24f)),
+	};
+
+	public const string RutaModularHairs = "res://assets/models/avatars/modular_hairs.glb";
+	public const string RutaAvatarGearPack = "res://assets/models/avatars/avatar_gear_pack.glb";
+	public const string RutaShaderZonasAvatar = "res://shaders/avatar_custom_zones.gdshader";
+
 	public sealed class PlayerProfile
 	{
 		[JsonPropertyName("perfil_version")] public int PerfilVersion { get; set; } = 0;
@@ -38,6 +119,7 @@ public static class AvatarCatalog
 		[JsonPropertyName("mic_dispositivo")] public string MicDispositivo { get; set; } = "Default";
 		[JsonPropertyName("voz_global")] public bool VozGlobal { get; set; } = false;
 		[JsonPropertyName("voz_volumen")] public float VozVolumen { get; set; } = 1.0f;
+		[JsonPropertyName("avatar_custom")] public AvatarCustomConfig Custom { get; set; } = new();
 	}
 
 	/// <summary>
@@ -109,6 +191,14 @@ public static class AvatarCatalog
 	public const string RutaKfKatanaBlock = "res://assets/animations/kf_katana_block.res";
 	public const string RutaKfKatanaDraw = "res://assets/animations/kf_katana_draw.res";
 	public const string RutaKfKatanaSheath = "res://assets/animations/kf_katana_sheath.res";
+	public const string RutaPkFrontFlipRun = "res://assets/animations/pk_front_flip_run.res";
+	public const string RutaPkFrontFlipStand = "res://assets/animations/pk_front_flip_stand.res";
+	public const string RutaPkBackflip = "res://assets/animations/pk_backflip.res";
+	public const string RutaPkPush = "res://assets/animations/pk_push.res";
+	public const string RutaPkDiveRoll = "res://assets/animations/pk_dive_roll.res";
+	public const string RutaPkRollAcro = "res://assets/animations/pk_roll_acro.res";
+	public const string RutaParkourAmara5 = "res://assets/models/avatars/parkour_amara_5.glb";
+	public const string RutaParkourAmara7 = "res://assets/models/avatars/parkour_amara_7.glb";
 	public const string RutaRifleM16 = "res://assets/models/weapons/m16a2_clean.glb";
 	public const string RutaDesertEagle = "res://assets/models/weapons/desert_eagle_clean.glb";
 	public const string RutaSmg = "res://assets/models/weapons/smg_clean.glb";
@@ -189,6 +279,9 @@ public static class AvatarCatalog
 							migro = true;
 						}
 						if (parsed.PuertoVps <= 0 || parsed.PuertoVps > 65535) { parsed.PuertoVps = 7780; migro = true; }
+						parsed.Custom ??= new AvatarCustomConfig();
+						if (parsed.Custom.AccIdx >= NombresAccesorio.Length) { parsed.Custom.AccIdx = 0; migro = true; }
+						if (parsed.Custom.GlassesIdx >= NombresLentes.Length) { parsed.Custom.GlassesIdx = 0; migro = true; }
 						_perfil = parsed;
 						NombreEnPartida = string.IsNullOrWhiteSpace(parsed.Nickname) ? "player_01" : parsed.Nickname.Trim();
 						if (migro) GuardarPerfil();
@@ -220,6 +313,8 @@ public static class AvatarCatalog
 	{
 		if (_perfil == null) _perfil = new PlayerProfile();
 		_perfil.AvatarId = Mathf.Clamp(_perfil.AvatarId, 0, Avatares.Count - 1);
+		_perfil.Custom ??= new AvatarCustomConfig();
+		NombreEnPartida = string.IsNullOrWhiteSpace(_perfil.Nickname) ? "player_01" : _perfil.Nickname.Trim();
 		try
 		{
 			using var f = FileAccess.Open(RutaPerfil, FileAccess.ModeFlags.Write);
@@ -235,6 +330,9 @@ public static class AvatarCatalog
 		}
 	}
 
+	public static PackedScene ObtenerEscenaCabellosModulares() => ObtenerEscenaArma(RutaModularHairs);
+	public static PackedScene ObtenerEscenaGearPack() => ObtenerEscenaArma(RutaAvatarGearPack);
+
 	public static AnimationLibrary ObtenerAnimLibraryCompartida()
 	{
 		if (_cacheAnimLib == null && ResourceLoader.Exists(RutaAnimLibrary))
@@ -245,8 +343,34 @@ public static class AvatarCatalog
 			AsegurarAnimacionSaltoLimpia(_cacheAnimLib);
 			AsegurarAnimacionesSentado(_cacheAnimLib);
 			AsegurarAnimacionesKungFu(_cacheAnimLib);
+			AsegurarAnimacionesParkour(_cacheAnimLib);
 		}
 		return _cacheAnimLib;
+	}
+
+	private static void AsegurarAnimacionesParkour(AnimationLibrary lib)
+	{
+		if (lib == null) return;
+		(string nombre, string ruta, Animation.LoopModeEnum loop)[] clips =
+		{
+			("pk_front_flip_run", RutaPkFrontFlipRun, Animation.LoopModeEnum.None),
+			("pk_front_flip_stand", RutaPkFrontFlipStand, Animation.LoopModeEnum.None),
+			("pk_backflip", RutaPkBackflip, Animation.LoopModeEnum.None),
+			("pk_push", RutaPkPush, Animation.LoopModeEnum.Linear),
+			("pk_dive_roll", RutaPkDiveRoll, Animation.LoopModeEnum.None),
+			("pk_roll_acro", RutaPkRollAcro, Animation.LoopModeEnum.None),
+		};
+		foreach (var (nombre, ruta, loop) in clips)
+		{
+			if (!ResourceLoader.Exists(ruta)) continue;
+			var anim = ResourceLoader.Load<Animation>(ruta);
+			if (anim != null)
+			{
+				anim.LoopMode = loop;
+				if (lib.HasAnimation(nombre)) lib.RemoveAnimation(nombre);
+				lib.AddAnimation(nombre, anim);
+			}
+		}
 	}
 
 	private static void AsegurarAnimacionesLocomocionYProne(AnimationLibrary lib)
@@ -398,6 +522,32 @@ public static class AvatarCatalog
 			("kat_impact_3", "res://assets/animations/kat_impact_3.res", Animation.LoopModeEnum.None),
 			("kat_death_1", "res://assets/animations/kat_death_1.res", Animation.LoopModeEnum.None),
 			("kat_death_2", "res://assets/animations/kat_death_2.res", Animation.LoopModeEnum.None),
+			// Paquete completo Artes Marciales (Martial Art Animations Sample — 25 clips retargeteados a SkeletonProfileHumanoid)
+			("ma_fight_idle", "res://assets/animations/ma_fight_idle.res", Animation.LoopModeEnum.Linear),
+			("ma_guard_idle", "res://assets/animations/ma_guard_idle.res", Animation.LoopModeEnum.Linear),
+			("ma_walk_f", "res://assets/animations/ma_walk_f.res", Animation.LoopModeEnum.Linear),
+			("ma_walk_b", "res://assets/animations/ma_walk_b.res", Animation.LoopModeEnum.Linear),
+			("ma_atk_p_1", "res://assets/animations/ma_atk_p_1.res", Animation.LoopModeEnum.None),
+			("ma_atk_p_2", "res://assets/animations/ma_atk_p_2.res", Animation.LoopModeEnum.None),
+			("ma_atk_p_3", "res://assets/animations/ma_atk_p_3.res", Animation.LoopModeEnum.None),
+			("ma_atk_k_1", "res://assets/animations/ma_atk_k_1.res", Animation.LoopModeEnum.None),
+			("ma_atk_k_2", "res://assets/animations/ma_atk_k_2.res", Animation.LoopModeEnum.None),
+			("ma_atk_k_3", "res://assets/animations/ma_atk_k_3.res", Animation.LoopModeEnum.None),
+			("ma_quickstep_f", "res://assets/animations/ma_quickstep_f.res", Animation.LoopModeEnum.None),
+			("ma_quickstep_b", "res://assets/animations/ma_quickstep_b.res", Animation.LoopModeEnum.None),
+			("ma_dodge_f", "res://assets/animations/ma_dodge_f.res", Animation.LoopModeEnum.None),
+			("ma_dodge_b", "res://assets/animations/ma_dodge_b.res", Animation.LoopModeEnum.None),
+			("ma_taunt", "res://assets/animations/ma_taunt.res", Animation.LoopModeEnum.None),
+			("ma_hit_a", "res://assets/animations/ma_hit_a.res", Animation.LoopModeEnum.None),
+			("ma_knock_a", "res://assets/animations/ma_knock_a.res", Animation.LoopModeEnum.None),
+			("ma_getup_a", "res://assets/animations/ma_getup_a.res", Animation.LoopModeEnum.None),
+			("ma_grab_start", "res://assets/animations/ma_grab_start.res", Animation.LoopModeEnum.None),
+			("ma_grab_idle_a", "res://assets/animations/ma_grab_idle_a.res", Animation.LoopModeEnum.Linear),
+			("ma_grab_idle_b", "res://assets/animations/ma_grab_idle_b.res", Animation.LoopModeEnum.Linear),
+			("ma_grab_hit_a", "res://assets/animations/ma_grab_hit_a.res", Animation.LoopModeEnum.None),
+			("ma_grab_hit_b", "res://assets/animations/ma_grab_hit_b.res", Animation.LoopModeEnum.None),
+			("ma_grab_break_a", "res://assets/animations/ma_grab_break_a.res", Animation.LoopModeEnum.None),
+			("ma_grab_break_b", "res://assets/animations/ma_grab_break_b.res", Animation.LoopModeEnum.None),
 		};
 		foreach (var (nombre, ruta, loop) in clips)
 		{

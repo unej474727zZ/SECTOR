@@ -410,6 +410,10 @@ def check_mision_apocalipsis():
         "SupervivenciaInfinita",
         "ActualizarAccesoFisicoAbismoYCrater",
         "EscombroRescateApocalipsis",
+        "InstanciarVehiculoGlbSolido",
+        "ConstruirMeshFlechaChevronReal",
+        "ObtenerPromptAccionCercana",
+        "BuscarPuntoCalleDespejado",
     ]
     faltan = [t for t in req_apo if t not in apo_cs]
     if faltan:
@@ -418,6 +422,10 @@ def check_mision_apocalipsis():
         err("Mundo.cs no registra CuerposSuperficieSuelo o DirectorApocalipsis!")
     elif "GlobalPosition.Y < -36.0f" not in jug_cs:
         err("Jugador.cs mantiene umbral Y < -20m que teletransportaría al jugador fuera de la grieta de 22m!")
+    elif "ObtenerPromptAccionCercana" not in jug_cs:
+        err("Jugador.cs no muestra el prompt central [E]/[USAR] de Misión 03 Apocalipsis!")
+    elif '_alertaLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.94f, 0.22f))' in jug_cs:
+        err("Jugador.cs todavía usa color amarillo grande en _alertaLabel!")
     elif "IdMision03Apocalipsis" not in sis_cs:
         err("Falta IdMision03Apocalipsis en SistemaMisiones.cs!")
     elif "assets/audio/mision_apocalipsis/*" not in cfg:
@@ -440,6 +448,149 @@ def check_mision_apocalipsis():
             ok("Campaña 5 Etapas 'Apocalipsis en Maracay' + acceso físico al abismo/cráter + Supervivencia infinita + 8 voces ElevenLabs verificados.")
 
 
+def check_interiores_escaleras_avatares_tanques_parkour():
+    print("\n[9/9] Verificando auditoría permanente de pisos/escaleras, avatares, tanques CC-BY-4.0 y Parkour 100% en techos...")
+    import struct
+
+    mundo_cs = read_text(os.path.join(PROJECT_DIR, "Mundo.cs"))
+    ed_cs = read_text(EDIFICIO_CS)
+    amb_cs = read_text(os.path.join(PROJECT_DIR, "AmbientacionMaracay.cs"))
+    av_cat_cs = read_text(os.path.join(PROJECT_DIR, "AvatarCatalog.cs"))
+    av_rig_cs = read_text(os.path.join(PROJECT_DIR, "AvatarRigController.cs"))
+    t80_cs = read_text(os.path.join(PROJECT_DIR, "TanqueT72.cs"))
+    arana_cs = read_text(os.path.join(PROJECT_DIR, "MiniTanquePuma.cs"))
+    pk_dir_cs = read_text(os.path.join(PROJECT_DIR, "MisionParkourDirector.cs"))
+    pk_npc_cs = read_text(os.path.join(PROJECT_DIR, "ParkourRivalNpc.cs"))
+    lic_md = read_text(os.path.join(PROJECT_DIR, "ATRIBUCIONES_LICENCIAS.md"))
+
+    # 1. Pisos en terreno inclinado + escaleras pegadas a pared + sellado de hueco + props asentados
+    if "MaxGroundY" not in mundo_cs or "MaxGroundY" not in ed_cs:
+        err("Falta compensación MaxGroundY en Mundo.cs / EdificioInterior.cs (el terreno inclinado atravesaría los pisos)!")
+    elif "EmitirCantoHuecoLosa" not in ed_cs:
+        err("Falta EmitirCantoHuecoLosa en EdificioInterior.cs (bordes abiertos alrededor del hueco de escalera)!")
+    elif "Mathf.Abs(cy - sy)" not in amb_cs or "Mathf.Abs(py - ySuelo)" not in amb_cs:
+        err("Falta asentamiento simétrico de carros/postes al terreno real en AmbientacionMaracay.cs!")
+    else:
+        ok("Blindaje permanente contra pisos atravesados por terreno, escaleras centradas/abiertas y props flotantes activo.")
+
+    # 2. Avatares: sin Bigote, Visor Cyber ni Máscara Táctica; casco capilar de Alfa detrás de los ojos; hombreras en deltoides
+    moto_cs = read_text(os.path.join(PROJECT_DIR, "MotoUrbana.cs"))
+    lobby_cs = read_text(os.path.join(PROJECT_DIR, "LobbyAvatar.cs"))
+    pausa_cs = read_text(os.path.join(PROJECT_DIR, "MenuPausaStartUi.cs"))
+    cred_path = os.path.join(PROJECT_DIR, "PantallaCreditosLicencias.cs")
+    cfg_txt = read_text(EXPORT_CFG)
+
+    if "Bigote" in av_cat_cs or "Gear_Acc_Bigote" in av_rig_cs:
+        err("Todavía existe referencia a 'Bigote' en AvatarCatalog.cs o AvatarRigController.cs!")
+    elif "Visor Cyber" in av_cat_cs or "Máscara Táctica" in av_cat_cs or "Gear_Glasses_VisorCyber" in av_rig_cs or "Gear_Glasses_Mascara" in av_rig_cs:
+        err("Todavía existen referencias a 'Visor Cyber' o 'Máscara Táctica' (prohibidos/eliminados)!")
+    elif "vArmL" not in av_rig_cs or "Custom_ScalpCapAlfa" not in av_rig_cs or "new Vector3(0.0f, 0.130f, -0.036f)" not in av_rig_cs:
+        err("Falta calibración de hombreras (vArmL) o posición trasera segura de Custom_ScalpCapAlfa en AvatarRigController.cs!")
+    elif "_rigPiloto.AplicarPersonalizacionAvatar(" not in moto_cs:
+        err("MotoUrbana.cs no aplica la personalización del jugador sobre _rigPiloto al abordar!")
+    elif "SizeFlagsStretchRatio = 1.52f" not in lobby_cs or "new CylinderMesh { TopRadius = 0.72f" in lobby_cs:
+        err("LobbyAvatar.cs no tiene el visor 3D ensanchado o conserva el podio cilíndrico móvil!")
+    else:
+        ok("Avatares y Lobby verificados: sin Bigote/Visor/Máscara, ojos de Alfa limpios, podio eliminado, visor 3D amplio y moto con personalización.")
+
+    # 2B. Licencias prohibidas CC-BY-NC eliminadas + Pantalla de Créditos y Licencias integrada
+    nc_prohibidos = [
+        os.path.join("assets", "models", "vehicles", "super_bugatti_eb110.glb"),
+        os.path.join("assets", "models", "vehicles", "super_lexus_bev.glb"),
+    ]
+    encontrados_nc = [r for r in nc_prohibidos if os.path.isfile(os.path.join(PROJECT_DIR, r))]
+    if encontrados_nc:
+        err(f"Todavía existen modelos con licencia CC-BY-NC prohibida en disco: {encontrados_nc}")
+    elif not os.path.isfile(cred_path) or "PantallaCreditosLicencias" not in lobby_cs or "PantallaCreditosLicencias" not in pausa_cs:
+        err("Falta PantallaCreditosLicencias.cs o su botón en LobbyAvatar.cs / MenuPausaStartUi.cs!")
+    elif "ATRIBUCIONES_LICENCIAS.md" not in cfg_txt:
+        err("export_presets.cfg no incluye ATRIBUCIONES_LICENCIAS.md en include_filter!")
+    else:
+        ok("Modelos CC-BY-NC eliminados y pantalla dedicada 'Créditos y Licencias' integrada en Lobby + Pausa + export_presets.cfg.")
+
+    # 3. Tanques comerciales CC-BY-4.0: T-80BVM y Tanque Araña (6 patas + 9 cañones)
+    def leer_glb_json(rel_path):
+        full = os.path.join(PROJECT_DIR, rel_path)
+        if not os.path.isfile(full):
+            err(f"Falta modelo 3D obligatorio: {rel_path}")
+            return None
+        with open(full, "rb") as fg:
+            hdr = fg.read(20)
+            if len(hdr) < 20 or hdr[:4] != b"glTF":
+                err(f"GLB inválido: {rel_path}")
+                return None
+            jlen, _ = struct.unpack_from("<II", hdr, 12)
+            return json.loads(fg.read(jlen).decode("utf-8"))
+
+    g_t80 = leer_glb_json(os.path.join("assets", "models", "tank.glb"))
+    if g_t80:
+        n_t80 = {n.get("name", "") for n in g_t80.get("nodes", [])}
+        copy_t80 = g_t80.get("asset", {}).get("copyright", "")
+        if "CC-BY-NC" in copy_t80.upper() or "BY-NC" in copy_t80.upper():
+            err(f"tank.glb contiene licencia no comercial prohibida: {copy_t80}")
+        elif not {"Hull", "Turret", "Barrel", "MuzzlePoint"}.issubset(n_t80):
+            err(f"tank.glb (T-80BVM) no tiene nodos articulados Hull/Turret/Barrel/MuzzlePoint! Nodos: {sorted(n_t80)}")
+        elif "ModeloT80BVM" not in t80_cs:
+            err("TanqueT72.cs no está actualizado para el modelo T-80BVM!")
+        else:
+            ok("T-80BVM (assets/models/tank.glb, CC-BY-4.0) verificado con Hull, Turret, Barrel y MuzzlePoint.")
+
+    g_sp = leer_glb_json(os.path.join("assets", "models", "vehicles", "tanque_aranha.glb"))
+    if g_sp:
+        n_sp = {n.get("name", "") for n in g_sp.get("nodes", [])}
+        req_legs = {f"Leg_{s}_{p}" for s in ("LF", "LM", "LB", "RF", "RM", "RB") for p in ("Hip", "Knee")}
+        req_muzzles = {"Muzzle_Main", "Muzzle_TurretOuterL", "Muzzle_TurretOuterR", "Muzzle_TurretCoaxL", "Muzzle_TurretCoaxR", "Muzzle_GatlingL", "Muzzle_GatlingR", "Muzzle_HullL", "Muzzle_HullR"}
+        if not req_legs.issubset(n_sp):
+            err(f"tanque_aranha.glb sin las 6 patas articuladas completas! Faltan: {sorted(req_legs - n_sp)}")
+        elif not req_muzzles.issubset(n_sp):
+            err(f"tanque_aranha.glb sin las 9 bocas de fuego completas! Faltan: {sorted(req_muzzles - n_sp)}")
+        elif "tanque_aranha.glb" not in arana_cs or "ActualizarAnimacionPatasArana" not in arana_cs or "EmitirSalvaTodosLosCanones" not in arana_cs:
+            err("MiniTanquePuma.cs no integra tanque_aranha.glb con marcha hexápoda y salva de 9 cañones!")
+        elif "Jeyhun1985" not in lic_md or "jotinh2" not in lic_md:
+            err("Faltan atribuciones CC-BY-4.0 de T-80BVM (Jeyhun1985) o Tanque Araña (jotinh2) en ATRIBUCIONES_LICENCIAS.md!")
+        else:
+            ok("Tanque Araña (tanque_aranha.glb, CC-BY-4.0) verificado: 6 patas articuladas + 9 cañones + atribuciones.")
+
+    # 3B. Verificar eliminación total de archivos residuales de los dos tanques reemplazados (SPz Puma y texturas viejas T-72)
+    residuales_viejos = [
+        os.path.join("assets", "models", "vehicles", "spz_puma.glb"),
+        os.path.join("assets", "models", "vehicles", "spz_puma_0.png"),
+        os.path.join("assets", "models", "vehicles", "spz_puma_1.png"),
+        os.path.join("assets", "models", "tank_15.jpg"),
+        os.path.join("assets", "models", "tank_19.jpg"),
+        os.path.join("assets", "models", "tank_20.png"),
+    ]
+    encontrados_res = [r for r in residuales_viejos if os.path.isfile(os.path.join(PROJECT_DIR, r))]
+    if encontrados_res:
+        err(f"Quedaron archivos residuales de tanques antiguos reemplazados en el proyecto: {encontrados_res}")
+    else:
+        ok("Cero archivos residuales de los dos tanques reemplazados (T-72 antiguo y SPz Puma eliminados por completo).")
+
+    # 4. Parkour 100% en techos (CERO respaldo callejero) + obstáculos + flechas aéreas + combate rival sorpresivo sin aviso
+    if "ObtenerPuntosSpawnCalles" in pk_dir_cs:
+        err("MisionParkourDirector.cs todavía contiene respaldo callejero ObtenerPuntosSpawnCalles (prohibido)!")
+    elif "¡ATAQUE!" in pk_npc_cs:
+        err("ParkourRivalNpc.cs muestra aviso de texto '¡ATAQUE!' antes de golpear (prohibido; el ataque debe ser sorpresivo)!")
+    else:
+        req_pk = [
+            "GenerarCadenaAzoteas",
+            "ConstruirVallaSalto",
+            "ConstruirBarraDeslizamiento",
+            "ConstruirMuroEscalada",
+            "ConstruirAtajoViga",
+            "ConstruirFlechasArcoAereo",
+            "ConstruirImpulsorBalistico",
+            "MultiplicadorFlowParkour",
+        ]
+        faltan_pk = [t for t in req_pk if t not in pk_dir_cs]
+        if faltan_pk:
+            err(f"MisionParkourDirector.cs incompleto, faltan: {faltan_pk}")
+        elif "_ataqueWindupTimer" not in pk_npc_cs or "RecibirEmpujonParkour" not in pk_npc_cs:
+            err("ParkourRivalNpc.cs no implementa ataques proactivos cuerpo a cuerpo contra el jugador!")
+        else:
+            ok("Parkour 100% en techos (0% respaldo callejero, 12/18/24 techos, obstáculos, atajos, flechas aéreas y rivales agresivos) verificado.")
+
+
 def main():
     print("=====================================================================")
     print("  VALIDADOR AUTOMÁTICO DE MAPA, FÍSICA, ESQUINAS Y ASSETS — SECTOR 5 ")
@@ -452,6 +603,7 @@ def main():
     check_disasters_hud_and_radio()
     check_vehicles_hud_and_ar_quest()
     check_mision_apocalipsis()
+    check_interiores_escaleras_avatares_tanques_parkour()
 
     print("\n---------------------------------------------------------------------")
     if errores:

@@ -3,13 +3,10 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// Minitanque de infantería SPz Puma (res://assets/models/vehicles/spz_puma.glb).
-/// - Pivotes limpios Y-up (_pivoteTorreta / _pivoteCanon con Reparent) idénticos a TanqueT72.cs:
-///   corrige el espacio Z-up del FBX original de Sketchfab para que la torreta gire horizontalmente 360°.
-/// - Sin TopLevel en _chasisVisual ni en _camara: sincronización 1:1 en ProcesarEntradaConductor(dt),
-///   eliminando cualquier desfase o sensación de inercia suelta.
-/// - Dispara ÚNICAMENTE balas pesadas de cañón automático 30 mm (sin misiles).
-/// - Soporta volcadura cinemática real al ser embestido por el Tanque T-72.
+/// Tanque Araña Hexápodo (res://assets/models/vehicles/tanque_aranha.glb, reemplaza al SPz Puma).
+/// - Camina con sus 6 patas articuladas (cadera + rodilla) en marcha trípode sincronizada a la velocidad y giro.
+/// - Dispara por TODOS sus 9 cañones (cañón central, 2 exteriores + 2 coaxiales de torreta, 2 Gatlings rotativas y 2 frontales del casco).
+/// - Mantiene el nombre de clase MiniTanquePuma para compatibilidad total con misiones y red.
 /// </summary>
 public partial class MiniTanquePuma : CharacterBody3D
 {
@@ -47,6 +44,32 @@ public partial class MiniTanquePuma : CharacterBody3D
 	private Node3D _pivoteTorreta;
 	private Node3D _pivoteCanon;
 	private Node3D _bocaCanon;
+	private Node3D _gatlingL;
+	private Node3D _gatlingR;
+	private readonly List<Node3D> _bocasTorreta = new();
+	private readonly List<Node3D> _bocasGatling = new();
+	private readonly List<Node3D> _bocasCasco = new();
+	private Node3D _bocaMain;
+
+	private struct PataArana
+	{
+		public Node3D Hip;
+		public Node3D Knee;
+		public float Side;       // -1 = Izquierda (-X), +1 = Derecha (+X)
+		public float FaseOffset; // 0 = Trípode A (LF, RM, LB), PI = Trípode B (RF, LM, RB)
+		public float ForwardBias;// +1 delantera, 0 media, -1 trasera
+	}
+	private readonly List<PataArana> _patas = new();
+	private float _faseMarcha = 0.0f;
+	private float _amplitudMarcha = 0.0f;
+	private float _velGiroActual = 0.0f;
+	private float _velLinealActual = 0.0f;
+	private float _heaveAranaY = 0.0f;
+	private float _rollAranaGait = 0.0f;
+	private float _gatlingSpinVel = 0.0f;
+	private float _retrocesoTorreta = 0.0f;
+	private int _salvoIdx = 0;
+
 	private Camera3D _camara;
 	private AudioStreamPlayer _audioCanon;
 	private AudioStreamPlayer _audioFlip;
@@ -124,24 +147,24 @@ public partial class MiniTanquePuma : CharacterBody3D
 
 	private void ConstruirColision()
 	{
-		// Casco blindado con base biselada a 45° (mismo diseño que TanqueT72.cs, escalado al SPz Puma)
+		// Casco + envergadura de patas del Tanque Araña con base biselada para subir aceras y escombros sin atorarse
 		var hullPts = new Vector3[]
 		{
 			// Base inferior estrecha (y = 0.04)
-			new Vector3(-1.05f, 0.04f, -2.05f),
-			new Vector3( 1.05f, 0.04f, -2.05f),
-			new Vector3(-1.05f, 0.04f,  2.15f),
-			new Vector3( 1.05f, 0.04f,  2.15f),
-			// Cintura media completa (y = 0.56) -> rampa natural de 45°
-			new Vector3(-1.24f, 0.56f, -2.42f),
-			new Vector3( 1.24f, 0.56f, -2.42f),
-			new Vector3(-1.24f, 0.56f,  2.52f),
-			new Vector3( 1.24f, 0.56f,  2.52f),
-			// Techo del casco y base torreta (y = 2.05)
-			new Vector3(-1.20f, 2.05f, -2.28f),
-			new Vector3( 1.20f, 2.05f, -2.28f),
-			new Vector3(-1.20f, 2.05f,  2.38f),
-			new Vector3( 1.20f, 2.05f,  2.38f),
+			new Vector3(-1.35f, 0.04f, -1.75f),
+			new Vector3( 1.35f, 0.04f, -1.75f),
+			new Vector3(-1.35f, 0.04f,  1.85f),
+			new Vector3( 1.35f, 0.04f,  1.85f),
+			// Cintura media completa (y = 0.62) -> rampa natural para escalones y aceras
+			new Vector3(-1.72f, 0.62f, -2.15f),
+			new Vector3( 1.72f, 0.62f, -2.15f),
+			new Vector3(-1.72f, 0.62f,  2.15f),
+			new Vector3( 1.72f, 0.62f,  2.15f),
+			// Techo del casco y torreta (y = 2.15)
+			new Vector3(-1.55f, 2.15f, -1.95f),
+			new Vector3( 1.55f, 2.15f, -1.95f),
+			new Vector3(-1.55f, 2.15f,  1.95f),
+			new Vector3( 1.55f, 2.15f,  1.95f),
 		};
 		AddChild(new CollisionShape3D
 		{
@@ -152,35 +175,37 @@ public partial class MiniTanquePuma : CharacterBody3D
 
 	private void ConstruirModelo()
 	{
-		// Hijo directo del CharacterBody3D (igual que TanqueT72.cs, sin TopLevel)
+		// Hijo directo del CharacterBody3D (sin TopLevel)
 		_chasisVisual = new Node3D { Name = "ChasisVisual" };
 		AddChild(_chasisVisual);
+		_patas.Clear();
+		_bocasTorreta.Clear();
+		_bocasGatling.Clear();
+		_bocasCasco.Clear();
 
-		const string rutaGlb = "res://assets/models/vehicles/spz_puma.glb";
+		const string rutaGlb = "res://assets/models/vehicles/tanque_aranha.glb";
 		if (ResourceLoader.Exists(rutaGlb))
 		{
 			var escena = ResourceLoader.Load<PackedScene>(rutaGlb);
 			if (escena != null)
 			{
 				_modeloRaiz = escena.Instantiate<Node3D>();
-				_modeloRaiz.Name = "SpzPumaGlb";
-				// El GLB mide ~146u en X (frente +X, puerta trasera doorback1 en -X).
-				// Escalar a 0.036 => ~5.26m largo x 2.81m ancho x 3.05m alto (minitanque compacto).
-				// Rotar +90° Y para alinear +X del GLB con -Z (frente) en Godot.
-				_modeloRaiz.Scale = Vector3.One * 0.036f;
-				_modeloRaiz.Rotation = new Vector3(0.0f, Mathf.Pi * 0.5f, 0.0f);
+				_modeloRaiz.Name = "TanqueAranhaGlb";
+				// Ya está en escala real Godot: -Z frente, +Y arriba, 6 pies en Y = 0.000
+				_modeloRaiz.Scale = Vector3.One;
+				_modeloRaiz.Rotation = Vector3.Zero;
 				_chasisVisual.AddChild(_modeloRaiz);
 				DesactivarSombrasRecursivo(_chasisVisual);
 
-				Node3D nodoTurret = BuscarNodoPorNombre(_modeloRaiz, "turret");
-				Node3D nodoGunRot = BuscarNodoPorNombre(_modeloRaiz, "gun_rot");
+				Node3D nodoTurret = BuscarNodoPorNombre(_modeloRaiz, "Turret");
+				Node3D nodoCannons = BuscarNodoPorNombre(_modeloRaiz, "TurretCannons");
+				_gatlingL = BuscarNodoPorNombre(_modeloRaiz, "Gatling_L");
+				_gatlingR = BuscarNodoPorNombre(_modeloRaiz, "Gatling_R");
 
-				// Pivotes limpios en espacio Y-up (Basis.Identity => +Y arriba, -Z adelante, +X elevación),
-				// eliminando el eje Z-up del FBX original de Sketchfab mediante Reparent(..., true).
-				Vector3 posPivoteTorreta = new Vector3(-0.3008f, 1.3475f, 0.9128f);
-				if (nodoTurret != null && IsInsideTree())
+				Vector3 posPivoteTorreta = new Vector3(0.0f, 1.38f, 0.14f);
+				if (nodoTurret != null)
 				{
-					posPivoteTorreta = _chasisVisual.ToLocal(nodoTurret.GlobalPosition);
+					posPivoteTorreta = IsInsideTree() ? _chasisVisual.ToLocal(nodoTurret.GlobalPosition) : nodoTurret.Position;
 				}
 				_pivoteTorreta = new Node3D
 				{
@@ -189,16 +214,15 @@ public partial class MiniTanquePuma : CharacterBody3D
 					Rotation = Vector3.Zero
 				};
 				_chasisVisual.AddChild(_pivoteTorreta);
-
 				if (nodoTurret != null)
 				{
 					nodoTurret.Reparent(_pivoteTorreta, true);
 				}
 
-				Vector3 posPivoteCanon = new Vector3(0.2873f, 0.3913f, -0.3652f);
-				if (nodoGunRot != null && IsInsideTree())
+				Vector3 posPivoteCanon = new Vector3(0.0f, 0.25f, -0.58f);
+				if (nodoCannons != null)
 				{
-					posPivoteCanon = _pivoteTorreta.ToLocal(nodoGunRot.GlobalPosition);
+					posPivoteCanon = IsInsideTree() ? _pivoteTorreta.ToLocal(nodoCannons.GlobalPosition) : nodoCannons.Position;
 				}
 				_pivoteCanon = new Node3D
 				{
@@ -207,44 +231,87 @@ public partial class MiniTanquePuma : CharacterBody3D
 					Rotation = Vector3.Zero
 				};
 				_pivoteTorreta.AddChild(_pivoteCanon);
-
-				if (nodoGunRot != null)
+				if (nodoCannons != null)
 				{
-					nodoGunRot.Reparent(_pivoteCanon, true);
+					nodoCannons.Reparent(_pivoteCanon, true);
+				}
+
+				// Vincular las 6 patas articuladas (Trípode A: LF, RM, LB | Trípode B: RF, LM, RB)
+				(string Prefijo, float Side, float Fase, float FwdBias)[] defsPatas =
+				{
+					("Leg_LF", -1.0f, 0.0f,      +1.0f),
+					("Leg_LM", -1.0f, Mathf.Pi,   0.0f),
+					("Leg_LB", -1.0f, 0.0f,      -1.0f),
+					("Leg_RF", +1.0f, Mathf.Pi,  +1.0f),
+					("Leg_RM", +1.0f, 0.0f,       0.0f),
+					("Leg_RB", +1.0f, Mathf.Pi,  -1.0f),
+				};
+				foreach (var d in defsPatas)
+				{
+					var hip = BuscarNodoPorNombre(_modeloRaiz, d.Prefijo + "_Hip");
+					var knee = BuscarNodoPorNombre(_modeloRaiz, d.Prefijo + "_Knee");
+					if (hip != null)
+					{
+						_patas.Add(new PataArana
+						{
+							Hip = hip,
+							Knee = knee,
+							Side = d.Side,
+							FaseOffset = d.Fase,
+							ForwardBias = d.FwdBias,
+						});
+					}
+				}
+
+				// Vincular las 9 bocas de fuego reales del Tanque Araña
+				_bocaMain = BuscarNodoPorNombre(_pivoteCanon, "Muzzle_Main");
+				foreach (string nT in new[] { "Muzzle_TurretOuterL", "Muzzle_TurretOuterR", "Muzzle_TurretCoaxL", "Muzzle_TurretCoaxR" })
+				{
+					var m = BuscarNodoPorNombre(_pivoteCanon, nT);
+					if (m != null) _bocasTorreta.Add(m);
+				}
+				foreach (string nG in new[] { "Muzzle_GatlingL", "Muzzle_GatlingR" })
+				{
+					var m = BuscarNodoPorNombre(_pivoteTorreta, nG);
+					if (m != null) _bocasGatling.Add(m);
+				}
+				foreach (string nH in new[] { "Muzzle_HullL", "Muzzle_HullR" })
+				{
+					var m = BuscarNodoPorNombre(_modeloRaiz, nH);
+					if (m != null) _bocasCasco.Add(m);
 				}
 			}
 		}
 
-		// Fallback visual si por alguna razón no existiera el GLB
+		// Fallback visual si no existiera el GLB
 		if (_modeloRaiz == null)
 		{
-			var matCasco = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.33f, 0.24f), Roughness = 0.72f };
+			var matCasco = new StandardMaterial3D { AlbedoColor = new Color(0.55f, 0.36f, 0.22f), Roughness = 0.65f };
 			_chasisVisual.AddChild(new MeshInstance3D
 			{
-				Mesh = new BoxMesh { Size = new Vector3(2.5f, 1.15f, 4.9f) },
-				Position = new Vector3(0.0f, 0.78f, 0.0f),
+				Mesh = new BoxMesh { Size = new Vector3(2.5f, 0.95f, 3.6f) },
+				Position = new Vector3(0.0f, 1.05f, 0.0f),
 				MaterialOverride = matCasco
 			});
-			_pivoteTorreta = new Node3D { Name = "PivoteTorreta", Position = new Vector3(0.0f, 1.55f, -0.35f) };
+			_pivoteTorreta = new Node3D { Name = "PivoteTorreta", Position = new Vector3(0.0f, 1.55f, -0.15f) };
 			_pivoteTorreta.AddChild(new MeshInstance3D
 			{
-				Mesh = new BoxMesh { Size = new Vector3(1.4f, 0.65f, 1.9f) },
+				Mesh = new BoxMesh { Size = new Vector3(1.5f, 0.65f, 1.9f) },
 				MaterialOverride = matCasco
 			});
 			_chasisVisual.AddChild(_pivoteTorreta);
-			_pivoteCanon = new Node3D { Name = "PivoteCanon", Position = new Vector3(0.0f, 0.15f, -0.95f) };
+			_pivoteCanon = new Node3D { Name = "PivoteCanon", Position = new Vector3(0.0f, 0.15f, -0.85f) };
 			_pivoteCanon.AddChild(new MeshInstance3D
 			{
-				Mesh = new BoxMesh { Size = new Vector3(0.14f, 0.14f, 2.2f) },
-				Position = new Vector3(0.0f, 0.0f, -1.1f),
+				Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.16f, 2.8f) },
+				Position = new Vector3(0.0f, 0.0f, -1.4f),
 				MaterialOverride = matCasco
 			});
 			_pivoteTorreta.AddChild(_pivoteCanon);
 		}
 
-		// Punto de boca del cañón automático 30 mm (malla 'gun' se extiende 62.63u * 0.036 = 2.25m hacia -Z desde gun_rot)
-		_bocaCanon = new Node3D { Name = "BocaCanon30mm", Position = new Vector3(0.0f, 0.0f, -2.30f) };
-		_pivoteCanon.AddChild(_bocaCanon);
+		_bocaCanon = _bocaMain ?? new Node3D { Name = "BocaCanonArana", Position = new Vector3(0.0f, 0.0f, -3.40f) };
+		if (_bocaCanon.GetParent() == null) _pivoteCanon.AddChild(_bocaCanon);
 	}
 
 	private static void DesactivarSombrasRecursivo(Node n)
@@ -276,12 +343,12 @@ public partial class MiniTanquePuma : CharacterBody3D
 			Roughness = 0.22f,
 		};
 
-		var meshDel = new BoxMesh { Size = new Vector3(0.24f, 0.14f, 0.10f) };
-		var meshTras = new BoxMesh { Size = new Vector3(0.26f, 0.12f, 0.10f) };
-		_chasisVisual.AddChild(new MeshInstance3D { Mesh = meshDel, Position = new Vector3(-0.92f, 1.18f, -2.52f), MaterialOverride = _matFaroDel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		_chasisVisual.AddChild(new MeshInstance3D { Mesh = meshDel, Position = new Vector3(0.92f, 1.18f, -2.52f), MaterialOverride = _matFaroDel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		_chasisVisual.AddChild(new MeshInstance3D { Mesh = meshTras, Position = new Vector3(-0.95f, 1.15f, 2.52f), MaterialOverride = _matLuzTras, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		_chasisVisual.AddChild(new MeshInstance3D { Mesh = meshTras, Position = new Vector3(0.95f, 1.15f, 2.52f), MaterialOverride = _matLuzTras, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		var meshDel = new BoxMesh { Size = new Vector3(0.22f, 0.12f, 0.10f) };
+		var meshTras = new BoxMesh { Size = new Vector3(0.24f, 0.12f, 0.10f) };
+		_chasisVisual.AddChild(new MeshInstance3D { Mesh = meshDel, Position = new Vector3(-0.78f, 1.08f, -1.88f), MaterialOverride = _matFaroDel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_chasisVisual.AddChild(new MeshInstance3D { Mesh = meshDel, Position = new Vector3( 0.78f, 1.08f, -1.88f), MaterialOverride = _matFaroDel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_chasisVisual.AddChild(new MeshInstance3D { Mesh = meshTras, Position = new Vector3(-0.72f, 1.12f,  1.88f), MaterialOverride = _matLuzTras, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_chasisVisual.AddChild(new MeshInstance3D { Mesh = meshTras, Position = new Vector3( 0.72f, 1.12f,  1.88f), MaterialOverride = _matLuzTras, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
 		var matHaz = new StandardMaterial3D
 		{
@@ -400,7 +467,7 @@ public partial class MiniTanquePuma : CharacterBody3D
 			_camara.Current = true;
 		}
 		ActualizarCamara(0.016f);
-		TelemetriaLive.Info("PUMA", $"Jugador abordó SPz Puma en ({GlobalPosition.X:F1},{GlobalPosition.Y:F1},{GlobalPosition.Z:F1})");
+		TelemetriaLive.Info("PUMA", $"Jugador abordó Tanque Araña en ({GlobalPosition.X:F1},{GlobalPosition.Y:F1},{GlobalPosition.Z:F1})");
 	}
 
 	public void Salir()
@@ -409,7 +476,7 @@ public partial class MiniTanquePuma : CharacterBody3D
 		_piloto = null;
 		if (_camara != null) _camara.Current = false;
 		_gestor?.Audio?.ActualizarAudioTanque(false, 0.0f);
-		TelemetriaLive.Info("PUMA", $"Jugador descendió del SPz Puma en ({GlobalPosition.X:F1},{GlobalPosition.Y:F1},{GlobalPosition.Z:F1})");
+		TelemetriaLive.Info("PUMA", $"Jugador descendió del Tanque Araña en ({GlobalPosition.X:F1},{GlobalPosition.Y:F1},{GlobalPosition.Z:F1})");
 	}
 
 	public Vector3 ObtenerPuntoDesembarque()
@@ -460,7 +527,7 @@ public partial class MiniTanquePuma : CharacterBody3D
 	public void AlternarCamara()
 	{
 		_camaraPrimeraPersona = !_camaraPrimeraPersona;
-		_combate?.MostrarAlerta(_camaraPrimeraPersona ? "CÁMARA ARTILLERO 1ª PERSONA (30mm)" : "CÁMARA TÁCTICA 3ª PERSONA", 1.6f);
+		_combate?.MostrarAlerta(_camaraPrimeraPersona ? "CÁMARA ARTILLERO ARAÑA 1ª PERSONA (9 CAÑONES)" : "CÁMARA TÁCTICA 3ª PERSONA", 1.6f);
 	}
 
 	/// <summary>
@@ -716,31 +783,36 @@ public partial class MiniTanquePuma : CharacterBody3D
 		_pitchSuspension = Mathf.Lerp(_pitchSuspension, pitchObj, dt * 7.0f);
 		_rollSuspension = Mathf.Lerp(_rollSuspension, rollObj, dt * 7.0f);
 
-		// Alinear suavemente el chasis a la inclinación del terreno
+		// Cinemática de caminata hexápoda sincronizada (las 6 patas caminan en trípode alterno al avanzar, retroceder y girar!)
+		_velLinealActual = nuevaProy;
+		_velGiroActual = dt > 0.0001f ? (deltaYaw / dt) : 0.0f;
+		ActualizarAnimacionPatasArana(dt, _velLinealActual, _velGiroActual);
+
+		// Alinear suavemente el chasis a la inclinación del terreno + balanceo de caminata
 		AjustarPendienteTerreno(dt);
 
 		// Escaneo de objetivos para Autofire (sin interferir con la conducción manual del usuario)
 		ActualizarScanAutoFire(dt);
 
-		// Apuntado de torreta 360° y elevación de cañón (prioriza disparo manual; si no, autofire sobre enemigo detectado)
+		// Apuntado de torreta 360° y elevación de cañones (prioriza disparo manual; si no, autofire sobre enemigo detectado)
 		bool disparoAutoListo = ActualizarTorretaYCanon(dt, disparar);
 
-		// Polvo de orugas en movimiento
+		// Polvo bajo las patas al caminar rápido
 		if (Mathf.Abs(nuevaProy) > 3.0f)
 		{
 			_acumPolvo += dt;
 			if (_acumPolvo >= 0.18f && IsOnFloor())
 			{
 				_acumPolvo = 0.0f;
-				Vector3 atras = GlobalPosition - frente * 2.5f + Vector3.Up * 0.30f;
-				_gestor?.CrearPuffVfx(atras, Vector3.Up * 1.0f - frente * 1.4f, 0.38f, 1.45f, 0.58f, new Color(0.56f, 0.52f, 0.46f, 0.40f), false);
+				Vector3 atras = GlobalPosition - frente * 2.1f + Vector3.Up * 0.25f;
+				_gestor?.CrearPuffVfx(atras, Vector3.Up * 1.0f - frente * 1.4f, 0.34f, 1.35f, 0.54f, new Color(0.56f, 0.52f, 0.46f, 0.40f), false);
 			}
 		}
 
 		// Audio de blindado (mismo sistema que TanqueT72)
 		_gestor?.Audio?.ActualizarAudioTanque(true, Mathf.Clamp(Mathf.Abs(nuevaProy) / 20.0f, 0.0f, 1.0f));
 
-		// Disparo manual o Autofire automático al detectar enemigo (SOLO BALAS 30mm)
+		// Disparo manual o Autofire automático por TODOS los 9 cañones del Tanque Araña
 		if (disparar && _cooldownDisparo <= 0.0f)
 		{
 			DispararBala30mm();
@@ -754,6 +826,79 @@ public partial class MiniTanquePuma : CharacterBody3D
 
 		// Cámara actualizada directamente al final de ProcesarEntradaConductor (idéntico a TanqueT72.cs)
 		ActualizarCamara(dt);
+	}
+
+	/// <summary>
+	/// Marcha trípode hexápoda real para las 6 patas articuladas (Hip + Knee) del Tanque Araña:
+	/// - Trípode A (Delantera-Izq, Media-Der, Trasera-Izq) y Trípode B (Delantera-Der, Media-Izq, Trasera-Der)
+	///   se alternan 180° en fase para que siempre 3 patas apoyen mientras las otras 3 avanzan levantadas.
+	/// - Soporta avance, reversa y giro diferencial sobre su propio eje, más giro de las 2 Gatlings y retroceso de cañón.
+	/// </summary>
+	private void ActualizarAnimacionPatasArana(float dt, float velLineal, float velGiro)
+	{
+		float actividad = Mathf.Max(Mathf.Abs(velLineal), Mathf.Abs(velGiro) * 1.95f);
+		float ampObj = Mathf.Clamp(actividad / 2.0f, 0.0f, 1.0f);
+		_amplitudMarcha = Mathf.MoveToward(_amplitudMarcha, ampObj, dt * 6.5f);
+
+		// Cadencia proporcional a la velocidad real para que las patas no "patinen"
+		float freqRad = Mathf.Clamp(actividad * 0.95f, 0.0f, 14.5f);
+		_faseMarcha = Mathf.Wrap(_faseMarcha + freqRad * dt, 0.0f, Mathf.Tau);
+
+		// Velocidad diferencial izquierda/derecha (al girar izquierda +deltaYaw, lado derecho avanza y lado izquierdo retrocede)
+		float vIzq = velLineal - velGiro * 1.85f;
+		float vDer = velLineal + velGiro * 1.85f;
+
+		for (int i = 0; i < _patas.Count; i++)
+		{
+			var p = _patas[i];
+			if (p.Hip == null || !IsInstanceValid(p.Hip)) continue;
+
+			float vLado = p.Side < 0.0f ? vIzq : vDer;
+			float dirPaso = Mathf.Abs(vLado) > 0.12f ? Mathf.Sign(vLado) : 1.0f;
+			float ampLado = Mathf.Clamp(Mathf.Abs(vLado) / 2.2f, 0.0f, 1.0f) * _amplitudMarcha;
+
+			float ph = _faseMarcha + p.FaseOffset;
+			float swing = Mathf.Sin(ph);                 // -1..+1 barrido horizontal adelante/atrás
+			float lift = Mathf.Max(0.0f, Mathf.Cos(ph)); //  0 durante apoyo, 0..1 elevación limpia al dar el paso
+			float apoyo = Mathf.Max(0.0f, -Mathf.Cos(ph));
+
+			// Cadera: Y = zancada horizontal hacia -Z (delante), Z = elevación limpia del fémur, X = leve cabeceo mecánico
+			float hipYaw = p.Side * swing * dirPaso * Mathf.DegToRad(17.5f) * ampLado;
+			float hipLiftZ = p.Side * (lift * Mathf.DegToRad(21.0f) - apoyo * Mathf.DegToRad(2.5f)) * ampLado;
+			float hipPitchX = p.ForwardBias * swing * dirPaso * Mathf.DegToRad(5.5f) * ampLado;
+			Vector3 rotHipObj = new Vector3(hipPitchX, hipYaw, hipLiftZ);
+			p.Hip.Rotation = p.Hip.Rotation.Lerp(rotHipObj, Mathf.Clamp(dt * 18.0f, 0.0f, 1.0f));
+
+			// Rodilla: flexiona hacia adentro durante el vuelo (lift) y se extiende firme al pisar (apoyo)
+			if (p.Knee != null && IsInstanceValid(p.Knee))
+			{
+				float kneeBendZ = -p.Side * (lift * Mathf.DegToRad(25.0f) + apoyo * Mathf.DegToRad(3.0f)) * ampLado;
+				Vector3 rotKneeObj = new Vector3(0.0f, 0.0f, kneeBendZ);
+				p.Knee.Rotation = p.Knee.Rotation.Lerp(rotKneeObj, Mathf.Clamp(dt * 18.0f, 0.0f, 1.0f));
+			}
+		}
+
+		// Balanceo mecánico sutil del chasis (sube ligeramente con cada paso alterno de los trípodes)
+		_heaveAranaY = Mathf.Abs(Mathf.Sin(_faseMarcha)) * 0.055f * _amplitudMarcha;
+		_rollAranaGait = Mathf.Cos(_faseMarcha) * 0.024f * _amplitudMarcha;
+
+		// Giro continuo de las 2 ametralladoras rotativas Gatling de 7 cañones
+		if (_gatlingSpinVel > 0.05f)
+		{
+			_gatlingSpinVel = Mathf.MoveToward(_gatlingSpinVel, 0.0f, dt * 18.0f);
+			if (_gatlingL != null && IsInstanceValid(_gatlingL)) _gatlingL.RotateZ(_gatlingSpinVel * dt);
+			if (_gatlingR != null && IsInstanceValid(_gatlingR)) _gatlingR.RotateZ(-_gatlingSpinVel * dt);
+		}
+
+		// Retroceso mecánico breve de los cañones de torreta al disparar el cañón central
+		if (_retrocesoTorreta > 0.001f)
+		{
+			_retrocesoTorreta = Mathf.MoveToward(_retrocesoTorreta, 0.0f, dt * 1.4f);
+		}
+		if (_pivoteCanon != null && IsInstanceValid(_pivoteCanon) && _pivoteCanon.GetChildCount() > 0 && _pivoteCanon.GetChild(0) is Node3D cannonNode)
+		{
+			cannonNode.Position = new Vector3(cannonNode.Position.X, cannonNode.Position.Y, _retrocesoTorreta);
+		}
 	}
 
 	private void ActualizarScanAutoFire(float dt)
@@ -1040,7 +1185,7 @@ public partial class MiniTanquePuma : CharacterBody3D
 		q.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
 		var hit = space.IntersectRay(q);
 		float targetPitch = _pitchSuspension;
-		float targetRoll = _rollSuspension;
+		float targetRoll = _rollSuspension + _rollAranaGait;
 		if (hit.Count > 0)
 		{
 			Vector3 n = hit["normal"].AsVector3();
@@ -1052,6 +1197,7 @@ public partial class MiniTanquePuma : CharacterBody3D
 		r.X = Mathf.LerpAngle(r.X, targetPitch, dt * 8.0f);
 		r.Z = Mathf.LerpAngle(r.Z, targetRoll, dt * 8.0f);
 		_chasisVisual.Rotation = r;
+		_chasisVisual.Position = new Vector3(0.0f, Mathf.Lerp(_chasisVisual.Position.Y, _heaveAranaY, dt * 12.0f), 0.0f);
 	}
 
 	private void RegistrarExcepcionPuma(Node colObj)
@@ -1214,7 +1360,7 @@ public partial class MiniTanquePuma : CharacterBody3D
 			return;
 		}
 
-		// Desocupado: gravedad suave y frenado natural (igual que TanqueT72)
+		// Desocupado: gravedad suave, frenado natural y asentamiento suave de patas
 		if (!Ocupado)
 		{
 			Vector3 v = Velocity;
@@ -1226,17 +1372,125 @@ public partial class MiniTanquePuma : CharacterBody3D
 			{
 				MoveAndSlide();
 			}
+			if (_amplitudMarcha > 0.001f || _gatlingSpinVel > 0.05f || _retrocesoTorreta > 0.001f)
+			{
+				ActualizarAnimacionPatasArana(dt, new Vector2(v.X, v.Z).Length(), 0.0f);
+			}
 		}
+	}
+
+	/// <summary>
+	/// Dispara una salva sincronizada desde TODOS los 9 cañones del Tanque Araña:
+	/// - 2 Gatlings rotativas superiores (girando a alta velocidad)
+	/// - 4 cañones de torreta (2 exteriores + 2 coaxiales)
+	/// - 1 cañón pesado central de torreta (cada 3 ráfagas con fogonazo intenso y retroceso)
+	/// - 2 cañones frontales del casco (cuando el blanco está en el arco frontal o en fuego manual)
+	/// </summary>
+	private void EmitirSalvaTodosLosCanones(Vector3 puntoDestinoPrincipal, Node colHitPrincipal, Vector3 dirPrincipal, Vector3 normalPrincipal, bool esManual)
+	{
+		_salvoIdx++;
+		_gatlingSpinVel = 26.0f;
+
+		// 1. Ambas Gatlings superiores (disparan en CADA ciclo con fogonazo y trazadora)
+		for (int g = 0; g < _bocasGatling.Count; g++)
+		{
+			var mg = _bocasGatling[g];
+			if (mg == null || !IsInstanceValid(mg)) continue;
+			Vector3 oriG = mg.GlobalPosition;
+			Vector3 spreadG = new Vector3((float)GD.RandRange(-0.45, 0.45), (float)GD.RandRange(-0.35, 0.35), (float)GD.RandRange(-0.45, 0.45));
+			Vector3 dstG = puntoDestinoPrincipal + spreadG;
+			_combate?.CrearTrazadora(oriG, dstG, esEnemiga: false);
+			_gestor?.CrearPuffVfx(oriG, (dstG - oriG).Normalized() * 4.5f, 0.14f, 0.48f, 0.09f, new Color(1.0f, 0.84f, 0.28f, 0.96f), true);
+		}
+
+		// 2. Los 4 cañones de la torreta (2 exteriores + 2 coaxiales: pares alternados y ráfaga completa cada 3 ciclos!)
+		bool rafagaCompleta = (_salvoIdx % 3) == 0;
+		for (int t = 0; t < _bocasTorreta.Count; t++)
+		{
+			if (!rafagaCompleta && ((t + _salvoIdx) % 2 != 0)) continue;
+			var mt = _bocasTorreta[t];
+			if (mt == null || !IsInstanceValid(mt)) continue;
+			Vector3 oriT = mt.GlobalPosition;
+			Vector3 spreadT = new Vector3((float)GD.RandRange(-0.28, 0.28), (float)GD.RandRange(-0.20, 0.20), (float)GD.RandRange(-0.28, 0.28));
+			Vector3 dstT = puntoDestinoPrincipal + spreadT;
+			_combate?.CrearTrazadora(oriT, dstT, esEnemiga: false);
+			_gestor?.CrearPuffVfx(oriT, (dstT - oriT).Normalized() * 5.2f, 0.18f, 0.58f, 0.11f, new Color(1.0f, 0.90f, 0.40f, 0.96f), true);
+		}
+
+		// 3. Cañón principal central pesado (dispara cada 3 ciclos con fogonazo masivo y retroceso)
+		bool disparaPrincipal = rafagaCompleta || _bocasTorreta.Count == 0;
+		if (disparaPrincipal)
+		{
+			Vector3 oriM = _bocaCanon != null ? _bocaCanon.GlobalPosition : GlobalPosition + Vector3.Up * 2.1f;
+			_retrocesoTorreta = 0.18f;
+			_combate?.CrearTrazadora(oriM, puntoDestinoPrincipal, esEnemiga: false);
+			_gestor?.CrearPuffVfx(oriM, dirPrincipal * 6.5f, 0.30f, 0.98f, 0.15f, new Color(1.0f, 0.78f, 0.22f, 0.98f), true);
+		}
+
+		// 4. Los 2 cañones frontales del casco (convergen al blanco si está al frente ±60°, o disparan al frente del casco en fuego manual)
+		Vector3 frenteCasco = -GlobalTransform.Basis.Z;
+		frenteCasco.Y = 0.0f;
+		if (frenteCasco.LengthSquared() > 0.001f) frenteCasco = frenteCasco.Normalized();
+		Vector3 haciaObjXZ = puntoDestinoPrincipal - GlobalPosition;
+		haciaObjXZ.Y = 0.0f;
+		bool objEnArcoFrontal = haciaObjXZ.LengthSquared() > 0.01f && frenteCasco.Dot(haciaObjXZ.Normalized()) >= 0.48f;
+
+		if (esManual || objEnArcoFrontal)
+		{
+			var spaceH = GetWorld3D()?.DirectSpaceState;
+			for (int h = 0; h < _bocasCasco.Count; h++)
+			{
+				var mh = _bocasCasco[h];
+				if (mh == null || !IsInstanceValid(mh)) continue;
+				Vector3 oriH = mh.GlobalPosition;
+				Vector3 dstH;
+				Node colH = null;
+				Vector3 nrmH = Vector3.Up;
+				Vector3 dirH;
+				if (objEnArcoFrontal)
+				{
+					dstH = puntoDestinoPrincipal + new Vector3((float)GD.RandRange(-0.32, 0.32), (float)GD.RandRange(-0.22, 0.22), (float)GD.RandRange(-0.32, 0.32));
+					dirH = (dstH - oriH).Normalized();
+				}
+				else
+				{
+					dirH = (-GlobalTransform.Basis.Z).Normalized();
+					dstH = oriH + dirH * 110.0f;
+					if (spaceH != null)
+					{
+						var qH = PhysicsRayQueryParameters3D.Create(oriH, dstH);
+						qH.CollisionMask = 1 | 4;
+						qH.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
+						var hitH = spaceH.IntersectRay(qH);
+						if (hitH.Count > 0)
+						{
+							dstH = hitH["position"].AsVector3();
+							nrmH = hitH["normal"].AsVector3();
+							colH = hitH["collider"].Obj as Node;
+						}
+					}
+				}
+				_combate?.CrearTrazadora(oriH, dstH, esEnemiga: false);
+				_gestor?.CrearPuffVfx(oriH, dirH * 5.0f, 0.17f, 0.56f, 0.11f, new Color(1.0f, 0.86f, 0.32f, 0.96f), true);
+				if (colH != null)
+				{
+					AplicarImpactoBala30mm(colH, dstH, dirH, nrmH, esCanonPesado: false);
+				}
+			}
+		}
+
+		// Aplicar impacto principal (extra potente cuando coincide el cañón central pesado!)
+		AplicarImpactoBala30mm(colHitPrincipal, puntoDestinoPrincipal, dirPrincipal, normalPrincipal, esCanonPesado: disparaPrincipal);
 	}
 
 	private void DispararBala30mmHacia(Vector3 puntoObjetivo, Node colliderDirecto)
 	{
-		_cooldownDisparo = 0.17f;
+		_cooldownDisparo = 0.15f;
 		if (_sfxCanon != null && _audioCanon != null)
 		{
-			_audioCanon.VolumeDb = -3.0f;
+			_audioCanon.VolumeDb = -2.5f;
 			_audioCanon.Stream = _sfxCanon;
-			_audioCanon.PitchScale = (float)GD.RandRange(0.95, 1.09);
+			_audioCanon.PitchScale = (float)GD.RandRange(0.95, 1.12);
 			_audioCanon.Play();
 		}
 
@@ -1271,19 +1525,17 @@ public partial class MiniTanquePuma : CharacterBody3D
 			destino = puntoObjetivo;
 		}
 
-		_combate?.CrearTrazadora(bocaPos, destino, esEnemiga: false);
-		_gestor?.CrearPuffVfx(bocaPos, dir * 5.0f, 0.20f, 0.65f, 0.11f, new Color(1.0f, 0.88f, 0.36f, 0.96f), true);
-		AplicarImpactoBala30mm(colHit, destino, dir, normalHit);
+		EmitirSalvaTodosLosCanones(destino, colHit, dir, normalHit, esManual: false);
 	}
 
 	private void DispararBala30mm()
 	{
-		_cooldownDisparo = 0.14f;
+		_cooldownDisparo = 0.13f;
 		if (_sfxCanon != null && _audioCanon != null)
 		{
-			_audioCanon.VolumeDb = -1.5f;
+			_audioCanon.VolumeDb = -1.2f;
 			_audioCanon.Stream = _sfxCanon;
-			_audioCanon.PitchScale = (float)GD.RandRange(0.94, 1.07);
+			_audioCanon.PitchScale = (float)GD.RandRange(0.92, 1.10);
 			_audioCanon.Play();
 		}
 
@@ -1308,25 +1560,23 @@ public partial class MiniTanquePuma : CharacterBody3D
 			}
 		}
 
-		Vector3 bocaPos = _bocaCanon != null ? _bocaCanon.GlobalPosition : GlobalPosition + Vector3.Up * 2.1f;
-		_combate?.CrearTrazadora(bocaPos, destino, esEnemiga: false);
-		_gestor?.CrearPuffVfx(bocaPos, dir * 5.0f, 0.22f, 0.72f, 0.12f, new Color(1.0f, 0.86f, 0.34f, 0.96f), true);
-		AplicarImpactoBala30mm(colHit, destino, dir, normalHit);
+		EmitirSalvaTodosLosCanones(destino, colHit, dir, normalHit, esManual: true);
 	}
 
-	private void AplicarImpactoBala30mm(Node colHit, Vector3 destino, Vector3 dir, Vector3 normalHit)
+	private void AplicarImpactoBala30mm(Node colHit, Vector3 destino, Vector3 dir, Vector3 normalHit, bool esCanonPesado = false)
 	{
 		if (colHit == null) return;
-		bool impactoMision = CallbackImpactoBalaMision != null && CallbackImpactoBalaMision(colHit, destino, dir, 48.0f);
+		float mult = esCanonPesado ? 1.45f : 1.0f;
+		bool impactoMision = CallbackImpactoBalaMision != null && CallbackImpactoBalaMision(colHit, destino, dir, 48.0f * mult);
 		if (!impactoMision)
 		{
 			if (colHit is EnemigoIA ene && !ene.Muerto)
 			{
-				ene.RecibirDano(65.0f, destino, dir * 14.0f, false, true);
+				ene.RecibirDano(65.0f * mult, destino, dir * (14.0f * mult), false, true);
 			}
 			else if (colHit is CivilPanico cv && !cv.Muerto)
 			{
-				cv.RecibirDano(65.0f, destino, dir * 14.0f, false);
+				cv.RecibirDano(65.0f * mult, destino, dir * (14.0f * mult), false);
 			}
 			else if (colHit is VidrioRompible vid && !vid.Roto)
 			{
@@ -1334,22 +1584,22 @@ public partial class MiniTanquePuma : CharacterBody3D
 			}
 			else if (colHit is CorotoReactivo cor && !cor.Destruido)
 			{
-				cor.RecibirImpacto(48.0f, destino, dir * 14.0f, _gestor);
+				cor.RecibirImpacto(48.0f * mult, destino, dir * 14.0f, _gestor);
 			}
 			else
 			{
 				var veh = VehiculoUrbano.ResolverDesdeCollider(colHit, out _, out _);
 				if (veh != null && !veh.Destruido)
 				{
-					veh.RecibirDano(46.0f, destino, dir * 12.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestor);
+					veh.RecibirDano(46.0f * mult, destino, dir * 12.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestor);
 				}
-				else if (_mundo?.ParqueSantos != null && _mundo.ParqueSantos.DanarRejaPorCollider(colHit, 60.0f, dir * 12.0f, _gestor))
+				else if (_mundo?.ParqueSantos != null && _mundo.ParqueSantos.DanarRejaPorCollider(colHit, 60.0f * mult, dir * 12.0f, _gestor))
 				{
 					// Reja destruida
 				}
 				else
 				{
-					_gestor?.CrearPuffVfx(destino, normalHit * 2.5f, 0.24f, 0.95f, 0.25f, new Color(1.0f, 0.78f, 0.36f, 0.92f), true);
+					_gestor?.CrearPuffVfx(destino, normalHit * 2.5f, esCanonPesado ? 0.36f : 0.24f, esCanonPesado ? 1.45f : 0.95f, 0.26f, new Color(1.0f, 0.78f, 0.36f, 0.94f), true);
 				}
 			}
 		}

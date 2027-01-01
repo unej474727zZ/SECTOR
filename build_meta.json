@@ -1,6 +1,6 @@
 {
-  "bin_version": 173,
-  "bin_version_name": "1.172",
-  "pck_version": 172,
-  "changelog": "v1.172: autos destruidos estabilizados en aceras, indicadores HUD ([U] Barreminas, [O] Escotilla, [V] Vista, [I] NVG, [Z] Luz), Side Quest AR Operacion Perimetro Real (4 fases + 5 voces radio) y Mision 03 Apocalipsis en Maracay (Campana 5 etapas + acceso fisico al abismo 22m y crater + Supervivencia infinita + 8 voces ElevenLabs)"
+  "bin_version": 217,
+  "bin_version_name": "1.216",
+  "pck_version": 216,
+  "changelog": "Pantalla Creditos y Licencias limpia sin notas internas ni rutas tecnicas"
 }

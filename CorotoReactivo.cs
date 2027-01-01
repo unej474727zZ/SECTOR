@@ -76,7 +76,8 @@ public partial class CorotoReactivo : RigidBody3D
 		float masaKg,
 		float hpMax,
 		GestorDestruccion gestor,
-		int subTipoLiviano = -1)
+		int subTipoLiviano = -1,
+		Material matOverride = null)
 	{
 		BibliotecaInteriores.AsegurarInicializado();
 		EdificioId = edificioId;
@@ -119,6 +120,7 @@ public partial class CorotoReactivo : RigidBody3D
 		if (visual != null)
 		{
 			visual.Position = new Vector3(0.0f, -tamanoMetric.Y * 0.5f, 0.0f);
+			if (matOverride != null) AplicarMaterialRecursivoCoroto(visual, matOverride);
 			AddChild(visual);
 		}
 		else
@@ -126,7 +128,7 @@ public partial class CorotoReactivo : RigidBody3D
 			AddChild(new MeshInstance3D
 			{
 				Mesh = new BoxMesh { Size = tamanoMetric },
-				MaterialOverride = BibliotecaInteriores.MatMaderaPuertaFallback,
+				MaterialOverride = matOverride ?? BibliotecaInteriores.MatMaderaPuertaFallback,
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 			});
 		}
@@ -140,6 +142,12 @@ public partial class CorotoReactivo : RigidBody3D
 
 		// Dormir _PhysicsProcess hasta que sea golpeado, empujado, lanzado o encienda mecha de gas (0 CPU idle!)
 		SetPhysicsProcess(false);
+	}
+
+	private static void AplicarMaterialRecursivoCoroto(Node nodo, Material mat)
+	{
+		if (nodo is MeshInstance3D mi) mi.MaterialOverride = mat;
+		foreach (Node ch in nodo.GetChildren()) AplicarMaterialRecursivoCoroto(ch, mat);
 	}
 
 	public void TomarEnMano()
@@ -325,19 +333,16 @@ public partial class CorotoReactivo : RigidBody3D
 
 			case TipoCoroto.MuebleMadera:
 			case TipoCoroto.CajaComercial:
-				empuje = esPalanca ? 4.4f : 1.8f;
+				// La madera SÍ se astilla y parte con cuchillo, espada/katana o palanca!
+				empuje = esPalanca ? 5.2f : 3.2f;
+				_gestor?.CrearPuffVfx(puntoImpacto, -dirNorm * 1.6f + Vector3.Up * 1.1f, 0.14f, 0.58f, 0.34f, new Color(0.74f, 0.54f, 0.30f, 0.88f), false);
 				if (esCuchillo)
 				{
-					if (Tipo == TipoCoroto.CajaComercial)
-						Hp -= 14.0f;
-					else if (Mass <= 18.0f)
-						Hp -= 6.5f;
-					else
-						Hp = Mathf.Max(4.0f, Hp - 2.0f);
+					Hp -= (Tipo == TipoCoroto.CajaComercial ? 24.0f : 18.0f);
 				}
 				else
 				{
-					Hp -= 26.0f;
+					Hp -= 34.0f;
 				}
 				break;
 
@@ -396,7 +401,7 @@ public partial class CorotoReactivo : RigidBody3D
 		return false;
 	}
 
-	public bool RecibirImpacto(float dano, Vector3 puntoImpacto, Vector3 direccion, GestorDestruccion gestor, bool esExplosion = false, bool esGolpeMano = false, bool esCuchillo = false, bool esPalanca = false)
+	public bool RecibirImpacto(float dano, Vector3 puntoImpacto, Vector3 direccion, GestorDestruccion gestor, bool esExplosion = false, bool esGolpeMano = false, bool esCuchillo = false, bool esPalanca = false, bool esKatana = false)
 	{
 		if (Destruido) return false;
 		_gestor = gestor ?? _gestor;
@@ -415,7 +420,16 @@ public partial class CorotoReactivo : RigidBody3D
 		{
 			return ProcesarImpactoMelee(esCuchillo, esPalanca, puntoImpacto, direccion);
 		}
-		Hp -= dano;
+		// La espada / katana rebana madera, cajas y muebles con astillas visibles (corta muebles de madera en 1-2 tajos!)
+		float danoReal = dano;
+		if (esKatana && (Tipo == TipoCoroto.MuebleMadera || Tipo == TipoCoroto.CajaComercial || Tipo == TipoCoroto.SofaYCama))
+		{
+			danoReal = Mathf.Max(dano * 1.85f, 36.0f);
+			Vector3 dirK = direccion.LengthSquared() > 0.001f ? direccion.Normalized() : Vector3.Forward;
+			_gestor?.CrearPuffVfx(puntoImpacto, -dirK * 2.2f + Vector3.Up * 1.4f, 0.16f, 0.72f, 0.38f, new Color(0.76f, 0.54f, 0.28f, 0.92f), false);
+			_gestor?.CrearPuffVfx(puntoImpacto, dirK * 1.5f + Vector3.Up * 1.6f, 0.10f, 0.44f, 0.26f, new Color(0.32f, 1.0f, 0.62f, 0.85f), true);
+		}
+		Hp -= danoReal;
 
 		// Si le disparan a una bombona de gas EN EL AIRE (lanzada), ¡detona al instante!
 		if (Tipo == TipoCoroto.BombonaGas && EnVueloLanzado)
@@ -537,6 +551,14 @@ public partial class CorotoReactivo : RigidBody3D
 			float dano = Mathf.Clamp(energiaJ * 0.18f, 16.0f, 165.0f);
 			_gestor?.Audio?.ReproducirImpacto();
 			mgNpc.RecibirDano(dano, punto, dir * Mathf.Clamp(Mass * rapidez * 0.35f, 5.0f, 22.0f), esExplosion: false);
+			EvaluarReaccionProyectilTrasGolpe(rapidez, energiaJ, dir, golpeDuro: false);
+			return;
+		}
+		if (objetivo is NpcHitoInteractivo npcHito && !npcHito.Muerto)
+		{
+			float dano = Mathf.Clamp(energiaJ * 0.18f, 16.0f, 165.0f);
+			_gestor?.Audio?.ReproducirImpacto();
+			npcHito.RecibirDano(dano, punto, dir * Mathf.Clamp(Mass * rapidez * 0.35f, 5.0f, 22.0f), esExplosion: false);
 			EvaluarReaccionProyectilTrasGolpe(rapidez, energiaJ, dir, golpeDuro: false);
 			return;
 		}
@@ -694,7 +716,7 @@ public partial class CorotoReactivo : RigidBody3D
 					qV.CollisionMask = 1 | 4;
 					qV.Exclude = excl;
 					var hitV = spaceV.IntersectRay(qV);
-					if (hitV.Count > 0 && hitV["collider"].Obj is Node colV && (colV is VidrioRompible || colV is EnemigoIA || colV is CivilPanico || colV is MinasGrillNpc))
+					if (hitV.Count > 0 && hitV["collider"].Obj is Node colV && (colV is VidrioRompible || colV is EnemigoIA || colV is CivilPanico || colV is MinasGrillNpc || colV is NpcHitoInteractivo))
 					{
 						ProcesarImpactoCinetico(colV, hitV["position"].AsVector3(), vel, rapidez);
 						if (Destruido) return;

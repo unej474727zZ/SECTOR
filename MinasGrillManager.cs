@@ -277,8 +277,8 @@ public partial class MinasGrillNpc : CharacterBody3D
 		Name = $"MinasGrill_{rol}_{subIndice}_{GD.Randi() % 10000}";
 		GlobalPosition = posInicial;
 		_ultimaPosAvance = posInicial;
-		CollisionLayer = 4; // Detectable por balas, explosiones y retícula sin bloquear al jugador
-		CollisionMask = 1;
+		CollisionLayer = 4; // Detectable por balas, explosiones, retícula Y colisión sólida con el jugador!
+		CollisionMask = 1 | 4;
 		FloorMaxAngle = Mathf.DegToRad(52.0f);
 		FloorSnapLength = 0.35f;
 

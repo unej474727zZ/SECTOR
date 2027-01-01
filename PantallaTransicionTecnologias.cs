@@ -46,7 +46,7 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		new("gemini_hydro",  "GEMINI 4 HIDRÓGENO", "ATOMIC CORE",     new Color(0.22f, 0.96f, 0.92f), new Color(0.040f, 0.145f, 0.155f)),
 		new("gemini_neon",   "GEMINI 4 NEON",      "NEON ENGINE",     new Color(1.00f, 0.24f, 0.78f), new Color(0.175f, 0.045f, 0.135f)),
 		new("github",        "GITHUB",             "SOURCE · CI",     new Color(0.75f, 0.78f, 0.88f), new Color(0.085f, 0.095f, 0.135f)),
-		new("shaders",       "GLSL SHADERS",       "WATER · SKY",     new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
+		new("shaders",       "GLSL SHADERS",       "SNOW · WATER · SKY",new Color(0.16f, 0.88f, 0.65f), new Color(0.040f, 0.140f, 0.110f)),
 		new("gltf",          "GLTF 2.0 / GLB",     "3D AVATARS",      new Color(0.55f, 0.78f, 0.25f), new Color(0.090f, 0.135f, 0.045f)),
 		new("godot",         "GODOT 4.7",          "3D ENGINE",       new Color(0.28f, 0.55f, 0.75f), new Color(0.055f, 0.095f, 0.145f)),
 		new("google_25d",    "GOOGLE 2.5D",        "HEIGHTS 0.5M",    new Color(0.34f, 0.90f, 0.62f), new Color(0.045f, 0.140f, 0.095f)),
@@ -66,7 +66,7 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		new("audio",         "OPUS / ADPCM",       "LIVE VOICE",      new Color(0.92f, 0.30f, 0.67f), new Color(0.155f, 0.055f, 0.120f)),
 		new("orchestrator",  "ORCHESTRATOR",       "MULTI-AGENT",     new Color(1.00f, 0.78f, 0.24f), new Color(0.160f, 0.110f, 0.040f)),
 		new("overture",      "OVERTURE MAPS",      "PARQUET · ROADS", new Color(0.64f, 0.48f, 1.00f), new Color(0.105f, 0.065f, 0.175f)),
-		new("pip_scope",     "PIP FISHEYE",        "OPTICS · 3D ADS", new Color(0.18f, 0.96f, 0.84f), new Color(0.035f, 0.145f, 0.135f)),
+		new("pip_scope",     "PIP FISHEYE",        "SCOPE · C4 CCTV", new Color(0.18f, 0.96f, 0.84f), new Color(0.035f, 0.145f, 0.135f)),
 		new("pyephem",       "PYEPHEM VSOP87",     "PLANETS · MOON",  new Color(0.98f, 0.70f, 0.34f), new Color(0.165f, 0.095f, 0.045f)),
 		new("python",        "PYTHON 3",           "BUILD · MAP",     new Color(0.24f, 0.56f, 0.84f), new Color(0.055f, 0.095f, 0.150f)),
 		new("quaternius",    "QUATERNIUS",         "3D VEHICLES",     new Color(0.32f, 0.67f, 1.00f), new Color(0.055f, 0.105f, 0.170f)),
@@ -101,9 +101,16 @@ public partial class PantallaTransicionTecnologias : CanvasLayer
 		_lienzo.Draw += DibujarMosaico;
 		AddChild(_lienzo);
 
-		// Parsear el JSON del mapa (4 MB) en segundo plano mientras corre la animación (ahorra segundos en Android)
-		try { Mundo.IniciarPrecargaMapa(); }
-		catch (Exception ex) { GD.PushWarning($"[Transicion] Precarga de mapa falló: {ex.Message}"); }
+		// Parsear el JSON del mapa (4 MB) en segundo plano solo si NO vamos a un modo AR (todos usan AR Fast-Boot ligero!)
+		if (SistemaMisiones.EsEntradaDirectaAr)
+		{
+			Mundo.DescartarPrecargaMapa();
+		}
+		else
+		{
+			try { Mundo.IniciarPrecargaMapa(); }
+			catch (Exception ex) { GD.PushWarning($"[Transicion] Precarga de mapa falló: {ex.Message}"); }
+		}
 
 		var err = ResourceLoader.LoadThreadedRequest(_escenaDestino, "", true);
 		_cargaIniciada = (err == Error.Ok);

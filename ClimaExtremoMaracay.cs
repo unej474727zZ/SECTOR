@@ -26,7 +26,11 @@ public partial class ClimaExtremoMaracay : Node3D
 		IncendiosUrbanos = 5,
 		Meteorito = 6,
 		EclipseTotal = 7,
-		ApocalipsisTotal = 8
+		ApocalipsisTotal = 8,
+		Nevada = 9,
+		TormentaNieve = 10,
+		NeblinaDensa = 11,
+		NieveYGranizo = 12
 	}
 
 	public DesastresCatastroficosMaracay Desastres { get; private set; }
@@ -66,6 +70,10 @@ public partial class ClimaExtremoMaracay : Node3D
 		TipoClimaExtremo.Meteorito => "Alerta Roja · Impacto de Meteorito",
 		TipoClimaExtremo.EclipseTotal => "Eclipse Solar Total",
 		TipoClimaExtremo.ApocalipsisTotal => "Apocalipsis Total",
+		TipoClimaExtremo.Nevada => "Nevada · Huellas en Nieve",
+		TipoClimaExtremo.TormentaNieve => "Tormenta de Nieve · Ventisca",
+		TipoClimaExtremo.NeblinaDensa => "Neblina Densa Táctica",
+		TipoClimaExtremo.NieveYGranizo => "Nieve + Granizo · Pista Congelada",
 		_ => ""
 	};
 
@@ -602,9 +610,13 @@ public partial class ClimaExtremoMaracay : Node3D
 			TipoClimaExtremo.Meteorito => 0.55f,
 			TipoClimaExtremo.EclipseTotal => 0.24f, // Brisa fresca anómala de eclipse ("eclipse wind")
 			TipoClimaExtremo.ApocalipsisTotal => 1.0f,
+			TipoClimaExtremo.Nevada => 0.22f,
+			TipoClimaExtremo.TormentaNieve => 0.86f,
+			TipoClimaExtremo.NeblinaDensa => 0.14f,
+			TipoClimaExtremo.NieveYGranizo => 0.74f,
 			_ => 0.0f
 		};
-		float objGranizo = HayHuracanActivo ? 0.95f : 0.0f;
+		float objGranizo = HayHuracanActivo ? 0.95f : (TipoActivo == TipoClimaExtremo.NieveYGranizo ? 0.90f : 0.0f);
 		float objNiebla = TipoActivo switch
 		{
 			TipoClimaExtremo.TormentaElectrica => 0.36f,
@@ -615,6 +627,10 @@ public partial class ClimaExtremoMaracay : Node3D
 			TipoClimaExtremo.Meteorito => 0.38f,
 			TipoClimaExtremo.EclipseTotal => 0.14f,
 			TipoClimaExtremo.ApocalipsisTotal => 0.94f,
+			TipoClimaExtremo.Nevada => 0.24f,
+			TipoClimaExtremo.TormentaNieve => 0.72f,
+			TipoClimaExtremo.NeblinaDensa => 0.84f,
+			TipoClimaExtremo.NieveYGranizo => 0.52f,
 			_ => 0.0f
 		};
 		float objInund = HayHuracanActivo ? 1.0f : 0.0f;

@@ -22,11 +22,16 @@ public partial class MenuPausaStartUi : CanvasLayer
 	private ColorRect _fondoPausa;
 	private PanelContainer _panelPausa;
 	private Label _lblSubtituloPausa;
+	private Label _lblResumenSave;
 	private Button _btnContinuar;
+	private Button _btnGuardarPartida;
+	private Button _btnReiniciarJugador;
 	private Button _btnReintentarMision;
 	private Button _btnAlternarAr;
+	private Button _btnCreditos;
 	private Button _btnLobby;
 	private Button _btnSalir;
+	private PantallaCreditosLicencias _pantallaCreditos;
 
 	public void Inicializar(Mundo mundo, Jugador jugador)
 	{
@@ -74,8 +79,8 @@ public partial class MenuPausaStartUi : CanvasLayer
 			MouseFilter = Control.MouseFilterEnum.Stop,
 		};
 		_panelPausa.SetAnchorsPreset(Control.LayoutPreset.Center);
-		float halfW = _esMovil ? 250.0f : 220.0f;
-		float halfH = _esMovil ? 185.0f : 165.0f;
+		float halfW = _esMovil ? 275.0f : 245.0f;
+		float halfH = _esMovil ? 295.0f : 265.0f;
 		_panelPausa.OffsetLeft = -halfW;
 		_panelPausa.OffsetRight = halfW;
 		_panelPausa.OffsetTop = -halfH;
@@ -120,6 +125,16 @@ public partial class MenuPausaStartUi : CanvasLayer
 		_lblSubtituloPausa.AddThemeColorOverride("font_color", new Color(0.78f, 0.86f, 0.94f));
 		vb.AddChild(_lblSubtituloPausa);
 
+		_lblResumenSave = new Label
+		{
+			Text = "",
+			HorizontalAlignment = HorizontalAlignment.Center,
+			AutowrapMode = TextServer.AutowrapMode.Word,
+		};
+		_lblResumenSave.AddThemeFontSizeOverride("font_size", _esMovil ? 13 : 11);
+		_lblResumenSave.AddThemeColorOverride("font_color", new Color(0.42f, 1.0f, 0.64f));
+		vb.AddChild(_lblResumenSave);
+
 		int btnH = _esMovil ? 54 : 42;
 		int btnFs = _esMovil ? 18 : 15;
 
@@ -157,11 +172,45 @@ public partial class MenuPausaStartUi : CanvasLayer
 		_btnContinuar.Pressed += () => EstablecerPausa(false);
 		vb.AddChild(_btnContinuar);
 
+		_btnGuardarPartida = CrearBotonMenu("💾  GUARDAR PARTIDA", new Color(0.12f, 0.48f, 0.38f, 0.92f), new Color(0.38f, 1.0f, 0.72f, 0.95f));
+		_btnGuardarPartida.Pressed += () =>
+		{
+			_jugador?.GuardarEstadoCompletoEnSave();
+			string tagSl = Sector5SaveManager.EsModoAdmin ? "ADMIN" : $"RANURA {Sector5SaveManager.RanuraActiva + 1}";
+			if (_btnGuardarPartida != null) _btnGuardarPartida.Text = $"✔  GUARDADO ({tagSl} · {DateTime.Now:HH:mm})";
+		};
+		vb.AddChild(_btnGuardarPartida);
+
+		_btnReiniciarJugador = CrearBotonMenu("🔄  REINICIAR CUENTA JUGADOR ($0)", new Color(0.56f, 0.30f, 0.10f, 0.90f), new Color(1.0f, 0.72f, 0.34f, 0.92f));
+		_btnReiniciarJugador.Pressed += () =>
+		{
+			Sector5SaveManager.ReiniciarCuentaJugadorDesdeCero();
+			EstablecerPausa(false);
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.MundoAbierto;
+			GetTree()?.ChangeSceneToFile("res://mundo.tscn");
+		};
+		vb.AddChild(_btnReiniciarJugador);
+
 		_btnReintentarMision = CrearBotonMenu("↺  REINTENTAR CHECKPOINT", new Color(0.16f, 0.42f, 0.72f, 0.90f), new Color(0.46f, 0.84f, 1.0f, 0.92f));
 		_btnReintentarMision.Pressed += () =>
 		{
 			EstablecerPausa(false);
-			_mundo?.DirectorMision?.ReintentarMisionDesdePausa();
+			if (SistemaMisiones.EnModoCarreras)
+			{
+				_mundo?.DirectorCarrera?.AbrirMenuConfiguracionDesdePausa();
+			}
+			else if (SistemaMisiones.EnCompetenciaCorteAereo)
+			{
+				_mundo?.Tactico?.IniciarConcursoCorteAereo();
+			}
+			else if (_mundo?.DirectorParkour != null)
+			{
+				_mundo.DirectorParkour.AbrirConfiguracionDesdePausa();
+			}
+			else
+			{
+				_mundo?.DirectorMision?.ReintentarMisionDesdePausa();
+			}
 		};
 		vb.AddChild(_btnReintentarMision);
 
@@ -176,6 +225,18 @@ public partial class MenuPausaStartUi : CanvasLayer
 			}
 		};
 		vb.AddChild(_btnAlternarAr);
+
+		_btnCreditos = CrearBotonMenu("📜  CRÉDITOS Y LICENCIAS", new Color(0.22f, 0.28f, 0.44f, 0.92f), new Color(0.96f, 0.80f, 0.34f, 0.92f));
+		_btnCreditos.Pressed += () =>
+		{
+			if (_pantallaCreditos == null || !IsInstanceValid(_pantallaCreditos))
+			{
+				_pantallaCreditos = new PantallaCreditosLicencias { Name = "PantallaCreditosPausa" };
+				AddChild(_pantallaCreditos);
+			}
+			_pantallaCreditos.Abrir();
+		};
+		vb.AddChild(_btnCreditos);
 
 		_btnLobby = CrearBotonMenu("🏠  VOLVER AL LOBBY", new Color(0.24f, 0.28f, 0.40f, 0.90f), new Color(0.62f, 0.72f, 0.88f, 0.85f));
 		_btnLobby.Pressed += () =>
@@ -259,6 +320,11 @@ public partial class MenuPausaStartUi : CanvasLayer
 
 	public void AlPulsarStart()
 	{
+		if (_pantallaCreditos != null && IsInstanceValid(_pantallaCreditos) && _pantallaCreditos.Abierta)
+		{
+			_pantallaCreditos.Cerrar();
+			return;
+		}
 		// 1. Si está pausado, reanuda directamente
 		if (_pausado)
 		{
@@ -294,6 +360,10 @@ public partial class MenuPausaStartUi : CanvasLayer
 		var tree = GetTree();
 		if (tree != null) tree.Paused = pausar;
 
+		if (!pausar && _pantallaCreditos != null && IsInstanceValid(_pantallaCreditos) && _pantallaCreditos.Abierta)
+		{
+			_pantallaCreditos.Cerrar();
+		}
 		if (_fondoPausa != null) _fondoPausa.Visible = pausar;
 		if (_panelPausa != null) _panelPausa.Visible = pausar;
 		if (_btnStartPermanente != null)
@@ -304,21 +374,59 @@ public partial class MenuPausaStartUi : CanvasLayer
 
 		if (pausar)
 		{
-			bool enMision = SistemaMisiones.EnModoMision && _mundo?.DirectorMision != null
+			bool enCarreras = SistemaMisiones.EnModoCarreras && _mundo?.DirectorCarrera != null;
+			bool enCorteComp = SistemaMisiones.EnCompetenciaCorteAereo;
+			bool enParkour = SistemaMisiones.EnCompetenciaParkour && _mundo?.DirectorParkour != null;
+			bool enMision = SistemaMisiones.ModoSeleccionado == SistemaMisiones.ModoJuego.Misiones && _mundo?.DirectorMision != null
 				&& _mundo.DirectorMision.FaseActual != MisionPersecucionDirector.FaseMision.Inactiva
 				&& _mundo.DirectorMision.FaseActual != MisionPersecucionDirector.FaseMision.Completada;
 			if (_lblSubtituloPausa != null)
 			{
 				bool enAr = _mundo?.ModoAr != null && _mundo.ModoAr.ArActivo;
-				_lblSubtituloPausa.Text = enAr
-					? "VISOR AR / REALIDAD MIXTA · MARACAY"
-					: (enMision ? "MISIÓN 01 · PERSECUCIÓN EN MARACAY" : "MUNDO ABIERTO · MARACAY");
+				_lblSubtituloPausa.Text = enCarreras
+					? "🏁 COMPETENCIA · CARRERAS CAÓTICAS"
+					: (enCorteComp
+						? "✂️ COMPETENCIA · CORTE AÉREO ($)"
+						: (enParkour
+							? "🤸 COMPETENCIA · PARKOUR EN MARACAY"
+							: (enAr
+								? "VISOR AR / REALIDAD MIXTA · MARACAY"
+								: (enMision ? "MISIÓN 01 · PERSECUCIÓN EN MARACAY" : $"MUNDO ABIERTO · {AvatarCatalog.ObtenerNombreVisibleLocal().ToUpperInvariant()}"))));
 			}
-			if (_btnReintentarMision != null) _btnReintentarMision.Visible = enMision;
+			if (_lblResumenSave != null)
+			{
+				string cuentaTag = Sector5SaveManager.EsModoAdmin ? "👑 ADMIN (TODO LIBERADO)" : $"👤 {AvatarCatalog.ObtenerNombreVisibleLocal().ToUpperInvariant()} · RANURA {Sector5SaveManager.RanuraActiva + 1}";
+				string deudaStr = Sector5SaveManager.TieneDeudaHospital
+					? $" | 🏥 Deuda -${Sector5SaveManager.DeudaHospitalUsd:N0} ({Sector5SaveManager.FormatearTiempoRestanteDeuda()})"
+					: "";
+				string vehStr = !string.IsNullOrEmpty(Sector5SaveManager.Datos.VehiculoPropioTipo)
+					? $" · 🏍 {Sector5SaveManager.Datos.VehiculoPropioTipo}"
+					: "";
+				_lblResumenSave.Text = $"{cuentaTag}\n$ {Sector5SaveManager.Dolares:N0} · {Sector5SaveManager.ObtenerRangoActual()} · Armas: {Sector5SaveManager.Datos.ArmasPoseidasOpen.Count}/19{vehStr}{deudaStr}";
+			}
+			if (_btnGuardarPartida != null)
+			{
+				_btnGuardarPartida.Text = Sector5SaveManager.EsModoAdmin
+					? "💾  GUARDAR PARTIDA (ADMIN)"
+					: $"💾  GUARDAR PARTIDA (RANURA {Sector5SaveManager.RanuraActiva + 1})";
+			}
+			if (_btnReiniciarJugador != null)
+			{
+				_btnReiniciarJugador.Visible = !Sector5SaveManager.EsModoAdmin && !enMision && !enCarreras && !enParkour;
+			}
+			if (_btnReintentarMision != null)
+			{
+				_btnReintentarMision.Visible = enMision || enCarreras || enParkour || enCorteComp;
+				_btnReintentarMision.Text = enCarreras
+					? "↺  MENÚ CARRERA / CAMBIAR AUTO"
+					: (enCorteComp
+						? "↺  NUEVA RONDA CORTE AÉREO"
+						: (enParkour ? "↺  CONFIGURAR / NUEVA RUTA PARKOUR" : "↺  REINTENTAR CHECKPOINT"));
+			}
 			if (_btnAlternarAr != null)
 			{
 				bool arOn = _mundo?.ModoAr != null && _mundo.ModoAr.ArActivo;
-				_btnAlternarAr.Visible = !enMision;
+				_btnAlternarAr.Visible = !enMision && !enCarreras && !enParkour;
 				_btnAlternarAr.Text = arOn ? "✖  SALIR DE VISOR AR" : "📷  VISOR AR / VR MIXTA";
 			}
 			if (!_esMovil)

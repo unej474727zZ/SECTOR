@@ -170,6 +170,26 @@ public partial class MotoUrbana : CharacterBody3D
 	private float _cooldownCambioAuto = 0.0f;
 	private float _cooldownAlertaAhogo = 0.0f;
 	private int _tickLucesMoto = 0;
+	private int _tickCheckSueloEstacionada = 0;
+	private bool _gravedadDespiertaForzada = false;
+
+	/// <summary>
+	/// Despierta la física gravitacional de la moto estacionada (ej. cuando se abre un cráter/grieta o se derrumba el suelo debajo).
+	/// </summary>
+	public void DespertarGravedad(Vector3 impulsoInicial = default)
+	{
+		if (Desintegrada) return;
+		_gravedadDespiertaForzada = true;
+		Vector3 v = Velocity;
+		v.X += impulsoInicial.X;
+		v.Y = Mathf.Min(v.Y, -0.8f) + impulsoInicial.Y;
+		v.Z += impulsoInicial.Z;
+		Velocity = v;
+		if (impulsoInicial.X * impulsoInicial.X + impulsoInicial.Z * impulsoInicial.Z > 0.04f)
+		{
+			_velCaidaHoriz += new Vector3(impulsoInicial.X, 0.0f, impulsoInicial.Z);
+		}
+	}
 
 	public void EstablecerModoTransmision(ModoTransmision modo)
 	{
@@ -729,6 +749,8 @@ void fragment() {
 			{
 				_rigPiloto.CargarAvatar(avId, modoPreview: false, cargarArmas: false);
 			}
+			// Aplicar SIEMPRE la personalización completa del jugador (cabello 3D, colores, accesorios y proporciones)
+			_rigPiloto.AplicarPersonalizacionAvatar(AvatarCatalog.PerfilActual?.Custom);
 			// Sentar la cadera SOBRE el sillín negro (Y=0.76 + 0.125 = 0.885m, Z=0.00m justo detrás del tanque)
 			_rigPiloto.Position = new Vector3(0.0f, 0.885f - _rigPiloto.HipsRestY * 1.04f, 0.0f);
 			_rigPiloto.EstablecerModoMoto(true, _gripManubrioIzq, _gripManubrioDer, _footpegIzq, _footpegDer);
@@ -880,6 +902,7 @@ void fragment() {
 		if (_rigPiloto == null || !GodotObject.IsInstanceValid(_rigPiloto)) return;
 		if (activo)
 		{
+			_rigPiloto.AplicarPersonalizacionAvatar(AvatarCatalog.PerfilActual?.Custom);
 			_rigPiloto.Visible = true;
 			_rigPiloto.EstablecerModoPrimeraPersona(false);
 		}
@@ -931,7 +954,9 @@ void fragment() {
 			{
 				Vector3 d = ori + off;
 				float yS = _mundo != null ? _mundo.ObtenerAlturaSuelo(d.X, d.Z) + 0.3f : GlobalPosition.Y + 0.25f;
-				return new Vector3(d.X, Mathf.Max(GlobalPosition.Y + 0.2f, yS), d.Z);
+				bool enHueco = _mundo != null && (_mundo.EstaDentroDeAberturaSuelo(d.X, d.Z, 0.5f) || GlobalPosition.Y < yS - 1.2f);
+				float yDest = enHueco ? (GlobalPosition.Y + 0.25f) : Mathf.Max(GlobalPosition.Y + 0.2f, yS);
+				return new Vector3(d.X, yDest, d.Z);
 			}
 		}
 		return GlobalPosition + Vector3.Up * 1.8f;
@@ -1376,17 +1401,43 @@ void fragment() {
 		if (_cooldownAtropelloJugador > 0.0f) _cooldownAtropelloJugador -= dt;
 
 		// Salida ultra-rápida para motos estacionadas intactas, quietas y sin fuego (ahorra CPU Jolt y térmica cada tick)
-		if (!Ocupada && !Destruida && !EnFuego && !TumbadaEnSuelo && !Aplastada &&
+		// PERO verificando periódicamente que siga existiendo suelo sólido real bajo las ruedas (jamás flotar sobre un cráter/grieta!)
+		if (!Ocupada && !Destruida && !EnFuego && !TumbadaEnSuelo && !Aplastada && !_gravedadDespiertaForzada &&
 			SaludPorcentaje >= 0.62f && TemperaturaChasis < 40.0f &&
 			Mathf.Abs(_velocidadLineal) < 0.05f && _velCaidaHoriz.LengthSquared() < 0.01f &&
 			Velocity.LengthSquared() < 0.004f && IsOnFloor())
 		{
-			if ((++_tickLucesMoto & 7) == 0)
+			bool sueloSigueFirme = true;
+			if ((++_tickCheckSueloEstacionada & 7) == 0)
 			{
-				ActualizarLuces(frenando: false);
-				ActualizarTermicaIncendio(dt * 8.0f);
+				if (_mundo != null && _mundo.EstaDentroDeAberturaSuelo(GlobalPosition.X, GlobalPosition.Z, 0.6f))
+				{
+					sueloSigueFirme = false;
+				}
+				else
+				{
+					var sp = GetWorld3D()?.DirectSpaceState;
+					if (sp != null)
+					{
+						var qS = PhysicsRayQueryParameters3D.Create(GlobalPosition + Vector3.Up * 0.35f, GlobalPosition + Vector3.Down * 0.48f);
+						qS.CollisionMask = 1;
+						qS.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
+						if (sp.IntersectRay(qS).Count == 0) sueloSigueFirme = false;
+					}
+				}
 			}
-			return;
+			if (sueloSigueFirme)
+			{
+				if ((++_tickLucesMoto & 7) == 0)
+				{
+					ActualizarLuces(frenando: false);
+					ActualizarTermicaIncendio(dt * 8.0f);
+				}
+				return;
+			}
+			// El suelo desapareció debajo (cráter, grieta o edificio derrumbado): despertar caída por gravedad!
+			_gravedadDespiertaForzada = true;
+			Velocity = new Vector3(0.0f, -1.2f, 0.0f);
 		}
 
 		if (Ocupada || ((++_tickLucesMoto & 3) == 0))
@@ -1500,10 +1551,39 @@ void fragment() {
 				v.Z = Mathf.MoveToward(v.Z, 0.0f, 20.0f * dt);
 			}
 
-			Velocity = v;
-			if (v.LengthSquared() > 0.001f || !IsOnFloor())
+			// Verificar soporte bajo el centro incluso en motos tumbadas/destruidas que antes quedaron quietas sobre suelo que se abrió
+			if (IsOnFloor() && v.LengthSquared() <= 0.001f && !_gravedadDespiertaForzada && (++_tickCheckSueloEstacionada & 7) == 0)
 			{
+				bool sinSoporte = _mundo != null && _mundo.EstaDentroDeAberturaSuelo(GlobalPosition.X, GlobalPosition.Z, 0.45f);
+				if (!sinSoporte)
+				{
+					var sp = GetWorld3D()?.DirectSpaceState;
+					if (sp != null)
+					{
+						var qS = PhysicsRayQueryParameters3D.Create(GlobalPosition + Vector3.Up * 0.42f, GlobalPosition + Vector3.Down * 0.55f);
+						qS.CollisionMask = 1;
+						qS.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
+						if (sp.IntersectRay(qS).Count == 0) sinSoporte = true;
+					}
+				}
+				if (sinSoporte)
+				{
+					_gravedadDespiertaForzada = true;
+					v.Y = Mathf.Min(v.Y, -1.6f);
+				}
+			}
+
+			Velocity = v;
+			if (v.LengthSquared() > 0.001f || !IsOnFloor() || _gravedadDespiertaForzada)
+			{
+				// Al caer por una abertura, desactivar FloorSnap para que un borde no enganche la moto en el aire
+				FloorSnapLength = _gravedadDespiertaForzada ? 0.0f : 0.65f;
 				MoveAndSlide();
+				if (IsOnFloor() && Mathf.Abs(Velocity.Y) < 0.3f)
+				{
+					_gravedadDespiertaForzada = false;
+					FloorSnapLength = 0.65f;
+				}
 				if (TumbadaEnSuelo && !Destruida)
 				{
 					for (int ci = 0; ci < GetSlideCollisionCount(); ci++)

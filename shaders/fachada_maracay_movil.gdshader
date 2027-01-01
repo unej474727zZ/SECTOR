@@ -4,6 +4,7 @@ render_mode diffuse_lambert, specular_disabled;
 uniform vec4 albedo_tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform bool es_destructible = false;
 uniform float factor_noche : hint_range(0.0, 1.0) = 0.0;
+uniform float nieve_cobertura : hint_range(0.0, 1.0) = 0.0;
 uniform bool modo_movil = true;
 
 // Shader dedicado Mali-G52 / móvil: 4 samplers albedo (sin normal maps, sin anisotropic, sin noise2d, sin ray-box)
@@ -60,7 +61,12 @@ void fragment() {
 			vec3 t = texture(tex_platabanda, rp * 0.21 + seed_off).rgb;
 			col = t * clamp(base_col.r * 1.85, 0.58, 1.06);
 		}
-		ALBEDO = clamp(col * mix(0.56, 1.0, v_ao), 0.03, 1.0);
+		vec3 col_techo = col * mix(0.56, 1.0, v_ao);
+		if (nieve_cobertura > 0.01) {
+			float nev_v = hash21(floor(v_world_pos.xz * 0.35));
+			col_techo = mix(col_techo, vec3(0.91, 0.94, 0.98) * mix(0.93, 1.02, nev_v), clamp(nieve_cobertura * 0.95, 0.0, 0.96));
+		}
+		ALBEDO = clamp(col_techo, 0.03, 1.0);
 		ROUGHNESS = 0.88;
 		METALLIC = 0.0;
 	} else if (ny < -0.55) {

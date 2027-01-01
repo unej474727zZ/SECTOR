@@ -83,6 +83,65 @@ public partial class RedMultijugador : Node
 	public event Action<int, long, string> MotoRobadaPorOtro;
 	public event Action<Vector3, Vector3, string, string> DisparoRemotoDetectado;
 
+	// ===== Sincronización Misión 04 · FRANCO (Online FFA / Travesía + Acuerdo de Clima) =====
+	public bool SalaEnModoFranco { get; private set; } = false;
+	public event Action<long, int, int, int, int, bool> FrancoVotoRecibido;
+	public event Action<int, int, int, int> FrancoPartidaIniciada;
+	public event Action<long, long, string> FrancoBajaRecibida;
+	public event Action<long, string> FrancoVictoriaRecibida;
+
+	public void EstablecerSalaModoFranco(bool activa)
+	{
+		SalaEnModoFranco = activa;
+		if (EsServidor && Conectado())
+		{
+			Rpc(MethodName.RpcFrancoAnunciarSala, activa);
+		}
+	}
+
+	public List<(long PeerId, string Nombre)> ObtenerListaParticipantesSala()
+	{
+		var res = new List<(long PeerId, string Nombre)>();
+		if (ModoActual != ModoRed.ServidorDedicado)
+		{
+			long miId = Multiplayer?.MultiplayerPeer != null ? Multiplayer.GetUniqueId() : 1;
+			string miNom = string.IsNullOrWhiteSpace(AvatarCatalog.NombreEnPartida) ? "Tú" : AvatarCatalog.NombreEnPartida;
+			res.Add((miId, miNom));
+		}
+		foreach (var kv in _perfiles)
+		{
+			if (res.Exists(x => x.PeerId == kv.Key)) continue;
+			string nom = string.IsNullOrWhiteSpace(kv.Value?.Nombre) ? $"Operador_{kv.Key}" : kv.Value.Nombre;
+			res.Add((kv.Key, nom));
+		}
+		return res;
+	}
+
+	public void NotificarFrancoVoto(int submodo, int climaPreset, int npcCount, int tiempoSeg, bool listo)
+	{
+		if (!Conectado()) return;
+		long miId = Multiplayer.GetUniqueId();
+		Rpc(MethodName.RpcFrancoVotoConfig, miId, submodo, climaPreset, npcCount, tiempoSeg, listo);
+	}
+
+	public void NotificarFrancoIniciarPartida(int submodo, int climaPreset, int semillaRuta, int tiempoSeg)
+	{
+		if (!Conectado()) return;
+		Rpc(MethodName.RpcFrancoIniciarPartida, submodo, climaPreset, semillaRuta, tiempoSeg);
+	}
+
+	public void NotificarFrancoBaja(long victimaPeer, long atacantePeer, string motivo)
+	{
+		if (!Conectado()) return;
+		Rpc(MethodName.RpcFrancoEventoBaja, victimaPeer, atacantePeer, motivo ?? "");
+	}
+
+	public void NotificarFrancoVictoria(long ganadorPeer, string motivo)
+	{
+		if (!Conectado()) return;
+		Rpc(MethodName.RpcFrancoVictoria, ganadorPeer, motivo ?? "");
+	}
+
 	public IReadOnlyDictionary<long, JugadorRemoto> ObtenerRemotos() => _remotos;
 
 	public bool IntentarObtenerPosicionPeer(long peerId, out Vector3 pos, out string nombre)
@@ -625,6 +684,10 @@ public partial class RedMultijugador : Node
 						ms.MotoNetId, ms.DuenoPeerId, ms.Pos, ms.Yaw, ms.Salud, ms.Ocupada, ms.Destruida, ms.Tumbada, ms.EnFuego);
 				}
 			}
+			if (SalaEnModoFranco)
+			{
+				RpcId(id, MethodName.RpcFrancoAnunciarSala, true);
+			}
 		}
 	}
 
@@ -990,5 +1053,41 @@ public partial class RedMultijugador : Node
 			var moto = _mundo.BuscarMotoPorNetId(motoNetId);
 			if (moto != null) _mundo.EliminarMotoDeMundo(moto);
 		}
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+	private void RpcFrancoAnunciarSala(bool activa)
+	{
+		SalaEnModoFranco = activa;
+		if (activa && !_esHeadless)
+		{
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.Misiones;
+			SistemaMisiones.MisionSeleccionadaId = SistemaMisiones.IdMision04Franco;
+		}
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+	private void RpcFrancoVotoConfig(long peerId, int submodo, int climaPreset, int npcCount, int tiempoSeg, bool listo)
+	{
+		FrancoVotoRecibido?.Invoke(peerId, submodo, climaPreset, npcCount, tiempoSeg, listo);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+	private void RpcFrancoIniciarPartida(int submodo, int climaPreset, int semillaRuta, int tiempoSeg)
+	{
+		SalaEnModoFranco = true;
+		FrancoPartidaIniciada?.Invoke(submodo, climaPreset, semillaRuta, tiempoSeg);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+	private void RpcFrancoEventoBaja(long victimaPeer, long atacantePeer, string motivo)
+	{
+		FrancoBajaRecibida?.Invoke(victimaPeer, atacantePeer, motivo);
+	}
+
+	[Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+	private void RpcFrancoVictoria(long ganadorPeer, string motivo)
+	{
+		FrancoVictoriaRecibida?.Invoke(ganadorPeer, motivo);
 	}
 }

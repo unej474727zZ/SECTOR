@@ -24,6 +24,8 @@ public partial class VehiculoUrbano : RigidBody3D
 		Minivan = 6,
 		Sport = 7,
 		AutobusSectorZero = 8,
+		SuperFerrariSF90 = 9,
+		SuperMcLaren650S = 10,
 	}
 
 	public enum TipoDanoVehiculo
@@ -74,6 +76,8 @@ public partial class VehiculoUrbano : RigidBody3D
 		TipoVehiculoUrbano.Minivan => new("MINIVAN FAMILIAR", "res://assets/models/vehicles/car_minivan.glb", new Vector3(1.87f, 1.76f, 4.61f), 1680f, 15.8f, 10.6f, 1.72f, 175f, 10.5f),
 		TipoVehiculoUrbano.Sport => new("DEPORTIVO COUPÉ", "res://assets/models/vehicles/car_sport.glb", new Vector3(1.77f, 1.04f, 3.91f), 1240f, 21.5f, 15.0f, 1.92f, 140f, 10.0f),
 		TipoVehiculoUrbano.AutobusSectorZero => new("AUTOBÚS SECTOR ZERO LA COROMOTO", "res://assets/models/vehicles/bus_sector_zero.glb", new Vector3(3.07f, 3.31f, 10.39f), 9200f, 12.6f, 8.2f, 1.52f, 440f, 17.5f),
+		TipoVehiculoUrbano.SuperFerrariSF90 => new("SF90 XX STRADALE", "res://assets/models/vehicles/super_ferrari_sf90.glb", new Vector3(2.29f, 1.12f, 4.82f), 1560f, 45.0f, 26.0f, 2.38f, 340f, 11.5f),
+		TipoVehiculoUrbano.SuperMcLaren650S => new("650S GT3", "res://assets/models/vehicles/super_mclaren_650s.glb", new Vector3(2.08f, 1.55f, 4.64f), 1280f, 43.0f, 25.5f, 2.66f, 330f, 11.0f),
 		_ => new("SEDÁN URBANO", "res://assets/models/vehicles/car_sedan.glb", new Vector3(1.94f, 1.34f, 4.36f), 1320f, 18.2f, 12.8f, 1.86f, 155f, 10.0f),
 	};
 
@@ -285,6 +289,20 @@ void fragment() {
 	public SpecVehiculo Spec { get; private set; }
 	public string NombreDisplay => Spec.Nombre;
 	public bool EsAutobus => Tipo == TipoVehiculoUrbano.AutobusSectorZero;
+	public bool EsSuperdeportivo => Tipo == TipoVehiculoUrbano.SuperFerrariSF90 || Tipo == TipoVehiculoUrbano.SuperMcLaren650S;
+
+	public bool ModoCarrera { get; set; } = false;
+	public bool BloquearSalidaCarrera { get; set; } = false;
+	public float NitroEnergia { get; private set; } = 100.0f;
+	public bool NitroActivo { get; private set; } = false;
+	public bool Derrapando { get; private set; } = false;
+	public bool HaciendoDonut { get; private set; } = false;
+	public float AnguloDerrapeDeg { get; private set; } = 0.0f;
+	public float AgarreSuperficieActual { get; private set; } = 1.0f;
+	public int MarchaActual { get; private set; } = 1;
+	public float PuntajeDriftTick { get; private set; } = 0.0f;
+
+	public void RecargarNitro(float cant) => NitroEnergia = Mathf.Clamp(NitroEnergia + cant, 0.0f, 100.0f);
 
 	public float Salud { get; private set; }
 	public float SaludMax => Spec.SaludMax;
@@ -372,6 +390,13 @@ void fragment() {
 	private StandardMaterial3D _matOptics;
 	private MeshInstance3D _luzFrenoIzq;
 	private MeshInstance3D _luzFrenoDer;
+	private readonly List<StandardMaterial3D> _matsFaroSuper = new();
+	private readonly List<StandardMaterial3D> _matsFrenoSuper = new();
+	private MeshInstance3D _llamaNitroIzq;
+	private MeshInstance3D _llamaNitroDer;
+	private float _pulsoNitro = 0.0f;
+	private float _acumHumoDrift = 0.0f;
+	private bool _entradaFrenoPie = false;
 	private CollisionShape3D _colChasis;
 	private StaticBody3D _puertaIzqBody;
 	private StaticBody3D _puertaDerBody;
@@ -456,18 +481,18 @@ void fragment() {
 		Name = EsAutobus ? "Autobus_SectorZero" : $"Vehiculo_{tipo}_{GD.Randi() % 100000}";
 		Mass = Spec.Masa;
 		GravityScale = 1.0f;
-		LinearDamp = 0.18f;
-		AngularDamp = 2.4f;
+		LinearDamp = EsSuperdeportivo ? 0.06f : 0.18f;
+		AngularDamp = EsSuperdeportivo ? 2.6f : 2.4f;
 		ContinuousCd = false;
 		ContactMonitor = true;
 		MaxContactsReported = 4;
-		CanSleep = !(EsAutobus || tieneConductorNpc);
+		CanSleep = !(EsAutobus || tieneConductorNpc || EsSuperdeportivo);
 		CollisionLayer = 1;
 		CollisionMask = 1;
-		PhysicsMaterialOverride = new PhysicsMaterial { Friction = 0.04f, Bounce = 0.06f };
+		PhysicsMaterialOverride = new PhysicsMaterial { Friction = EsSuperdeportivo ? 0.02f : 0.04f, Bounce = EsSuperdeportivo ? 0.08f : 0.06f };
 
 		CenterOfMassMode = CenterOfMassModeEnum.Custom;
-		CenterOfMass = new Vector3(0.0f, Spec.Dim.Y * (EsAutobus ? 0.21f : 0.27f), 0.0f);
+		CenterOfMass = new Vector3(0.0f, Spec.Dim.Y * (EsAutobus ? 0.21f : (EsSuperdeportivo ? 0.22f : 0.27f)), 0.0f);
 
 		GlobalPosition = posSpawn;
 		GlobalRotation = new Vector3(0.0f, yawRad, 0.0f);
@@ -488,6 +513,15 @@ void fragment() {
 
 		if (iniciarDormido)
 		{
+			// Blindaje anti-flotación para autos parqueados en exterior (no tocar cocheras dentro de edificios)
+			if (_mundo != null && EdificioCocheraId < 0 && !_mundo.ObbIntersectaEdificio(new Vector2(GlobalPosition.X, GlobalPosition.Z), GlobalRotation.Y, 0.35f, 0.35f, 0.0f))
+			{
+				float sySuelo = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
+				if (GlobalPosition.Y > sySuelo + 0.40f)
+				{
+					GlobalPosition = new Vector3(GlobalPosition.X, sySuelo + 0.16f, GlobalPosition.Z);
+				}
+			}
 			FreezeMode = FreezeModeEnum.Static;
 			Freeze = true;
 		}
@@ -541,6 +575,28 @@ void fragment() {
 		if (EsAutobus)
 		{
 			CrearBaseBiselada(Mathf.Max(yBelt + 0.35f, Spec.Dim.Y - 0.04f));
+			return;
+		}
+		if (EsSuperdeportivo)
+		{
+			float yTopBase = 0.72f;
+			var ptsSuper = new Vector3[]
+			{
+				new(-hxIn, 0.16f,    -hzIn), new( hxIn, 0.16f,    -hzIn),
+				new(-hxIn, 0.16f,     hzIn), new( hxIn, 0.16f,     hzIn),
+				new(-hx,   0.38f,    -hz),   new( hx,   0.38f,    -hz),
+				new(-hx,   0.38f,     hz),   new( hx,   0.38f,     hz),
+				new(-hx,   yTopBase, -hz),   new( hx,   yTopBase, -hz),
+				new(-hx,   yTopBase,  hz),   new( hx,   yTopBase,  hz),
+			};
+			_colChasis = new CollisionShape3D
+			{
+				Name = "ColChasis",
+				Position = Vector3.Zero,
+				Shape = new ConvexPolygonShape3D { Points = ptsSuper }
+			};
+			AddChild(_colChasis);
+			AgregarCajaCol("ColCabina", -hx * 0.84f, hx * 0.84f, yTopBase - 0.04f, Mathf.Max(yTopBase + 0.18f, Spec.Dim.Y * 0.94f), -hz * 0.34f, hz * 0.44f);
 			return;
 		}
 
@@ -628,7 +684,7 @@ void fragment() {
 		}
 	}
 
-	private Vector3 ObtenerOffsetCamara1P() => Tipo switch
+	private Vector3 ObtenerOffsetCamara1P() => EsSuperdeportivo ? new Vector3(-0.30f, 0.98f, -0.32f) : Tipo switch
 	{
 		TipoVehiculoUrbano.AutobusSectorZero => new Vector3(-0.64f, 2.30f, -4.45f),
 		TipoVehiculoUrbano.Pickup => new Vector3(-0.30f, 1.72f, -0.66f),
@@ -654,8 +710,94 @@ void fragment() {
 		_ => new Vector3(-0.38f, 0.46f, -0.16f), // Sedan
 	};
 
+	private void ConfigurarMaterialesSuperdeportivoRecursivo(Node nodo, GeometryInstance3D.ShadowCastingSetting sombraVeh)
+	{
+		if (nodo is MeshInstance3D mi && mi.Mesh != null)
+		{
+			mi.VisibilityRangeEnd = 0.0f;
+			mi.CastShadow = sombraVeh;
+			for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
+			{
+				if (mi.Mesh.SurfaceGetMaterial(s) is StandardMaterial3D sm)
+				{
+					string mn = (sm.ResourceName ?? "").ToLowerInvariant();
+					bool esFreno = mn.Contains("brake") || mn.Contains("tail") || mn.Contains("rear_light") || mn.Contains("rearlight") || mn.Contains("stop");
+					bool esFaro = !esFreno && (mn.Contains("head") || mn.Contains("front_light") || mn.Contains("frontlight") || mn.Contains("drl") || mn.Contains("led_front"));
+					if (esFreno || esFaro)
+					{
+						var dup = sm.Duplicate() as StandardMaterial3D;
+						if (dup != null)
+						{
+							dup.EmissionEnabled = true;
+							dup.Emission = esFreno ? new Color(1.0f, 0.08f, 0.06f) : new Color(0.95f, 0.97f, 1.0f);
+							dup.EmissionEnergyMultiplier = esFreno ? 0.35f : 0.0f;
+							mi.SetSurfaceOverrideMaterial(s, dup);
+							if (esFreno) _matsFrenoSuper.Add(dup);
+							else _matsFaroSuper.Add(dup);
+						}
+					}
+				}
+			}
+		}
+		foreach (Node ch in nodo.GetChildren())
+		{
+			ConfigurarMaterialesSuperdeportivoRecursivo(ch, sombraVeh);
+		}
+	}
+
 	private void ConstruirModelo(PackedScene escena, Color colorPintura)
 	{
+		if (EsSuperdeportivo)
+		{
+			_matsFaroSuper.Clear();
+			_matsFrenoSuper.Clear();
+			if (escena != null)
+			{
+				_modeloRaiz = escena.Instantiate<Node3D>();
+				AddChild(_modeloRaiz);
+				var sombraSuper = (_esMovil || _esGpuIntegrada)
+					? GeometryInstance3D.ShadowCastingSetting.Off
+					: GeometryInstance3D.ShadowCastingSetting.On;
+				ConfigurarMaterialesSuperdeportivoRecursivo(_modeloRaiz, sombraSuper);
+			}
+			for (int i = 0; i < 4; i++)
+			{
+				float sx = (i == 0 || i == 2) ? -Spec.Dim.X * 0.41f : Spec.Dim.X * 0.41f;
+				float sz = (i < 2) ? -Spec.Dim.Z * 0.30f : Spec.Dim.Z * 0.30f;
+				_ruedasPosLocal[i] = new Vector3(sx, 0.34f, sz);
+			}
+
+			// Dos llamas aditivas de escape Nitro en la zaga del superdeportivo
+			var coneMesh = new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.13f, Height = 0.92f, RadialSegments = 8, Rings = 1 };
+			var matLlama = new StandardMaterial3D
+			{
+				AlbedoColor = new Color(0.20f, 0.85f, 1.0f, 0.90f),
+				EmissionEnabled = true,
+				Emission = new Color(0.18f, 0.78f, 1.0f),
+				EmissionEnergyMultiplier = 3.6f,
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+				BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+				CullMode = BaseMaterial3D.CullModeEnum.Disabled
+			};
+			float zEsc = Spec.Dim.Z * 0.49f;
+			_llamaNitroIzq = new MeshInstance3D { Mesh = coneMesh, Position = new Vector3(-0.38f, 0.30f, zEsc + 0.42f), Rotation = new Vector3(Mathf.Pi * 0.5f, 0.0f, 0.0f), MaterialOverride = matLlama, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+			_llamaNitroDer = new MeshInstance3D { Mesh = coneMesh, Position = new Vector3(0.38f, 0.30f, zEsc + 0.42f), Rotation = new Vector3(Mathf.Pi * 0.5f, 0.0f, 0.0f), MaterialOverride = matLlama, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+			AddChild(_llamaNitroIzq);
+			AddChild(_llamaNitroDer);
+
+			if (_matsFrenoSuper.Count == 0)
+			{
+				float zColaS = Spec.Dim.Z * 0.495f;
+				float yColaS = Spec.Dim.Y * 0.52f;
+				float xColaS = Spec.Dim.X * 0.34f;
+				_luzFrenoIzq = new MeshInstance3D { Mesh = _sharedStopMesh, Position = new Vector3(-xColaS, yColaS, zColaS), MaterialOverride = _sharedMatFrenoOff, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 120.0f };
+				_luzFrenoDer = new MeshInstance3D { Mesh = _sharedStopMesh, Position = new Vector3(xColaS, yColaS, zColaS), MaterialOverride = _sharedMatFrenoOff, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 120.0f };
+				AddChild(_luzFrenoIzq);
+				AddChild(_luzFrenoDer);
+			}
+			return;
+		}
 		if (escena != null)
 		{
 			_modeloRaiz = escena.Instantiate<Node3D>();
@@ -1318,9 +1460,10 @@ void fragment() {
 			ConstruirCabina1P();
 		}
 		if (_cabina1P != null) _cabina1P.Visible = mostrar1P;
-		// En 1ª persona del autobús ocultar carrocería exterior/techo frontal opaco para vista panorámica 100% limpia (cero pared tapando el parabrisas)
-		if (EsAutobus)
+		// En 1ª persona del autobús o superdeportivo ocultar carrocería exterior para vista panorámica 100% limpia
+		if (EsAutobus || EsSuperdeportivo)
 		{
+			if (EsSuperdeportivo && _modeloRaiz != null && IsInstanceValid(_modeloRaiz)) _modeloRaiz.Visible = !mostrar1P;
 			if (_bodyMesh != null && IsInstanceValid(_bodyMesh)) _bodyMesh.Visible = !mostrar1P;
 			var cajaLed = GetNodeOrNull<Node3D>("CajaLetreroRuta");
 			if (cajaLed != null) cajaLed.Visible = !mostrar1P;
@@ -1718,12 +1861,64 @@ void fragment() {
 		return _fovBase / Mathf.Max(16.0f, fovActual);
 	}
 
-	public void ProcesarEntradaConductor(Vector2 inputDir, bool turbo, bool frenar, float dt)
+	public void ProcesarEntradaConductor(Vector2 inputDir, bool turbo, bool frenar, float dt, bool frenoPie = false)
 	{
 		_entradaConduccion = inputDir;
 		_entradaTurbo = turbo;
 		_entradaFreno = frenar;
+		_entradaFrenoPie = frenoPie;
 		_tieneEntradaNpc = false;
+	}
+
+	public void RecolocarEnPista(Vector3 pos, float yawRad)
+	{
+		DespertarFisica();
+		LinearVelocity = Vector3.Zero;
+		AngularVelocity = Vector3.Zero;
+		_velPreFisica = Vector3.Zero;
+		_velAdelante = 0.0f;
+		Derrapando = false;
+		HaciendoDonut = false;
+		NitroActivo = false;
+		PuntajeDriftTick = 0.0f;
+		_tiempoVolcado = 0.0f;
+		if (Salud < SaludMax * 0.65f) Salud = SaludMax;
+		GlobalPosition = pos + Vector3.Up * 0.28f;
+		GlobalRotation = new Vector3(0.0f, yawRad, 0.0f);
+		_camYaw = yawRad;
+	}
+
+	public void AplicarPilotoSuperdeportivoIa(Vector2 puntoObjetivoXZ, float velObjetivoMs, bool usarNitro, float dt)
+	{
+		if (Freeze || Destruido || Ardiendo || OcupadoPorJugador) return;
+		if (GlobalTransform.Basis.Y.Y < 0.60f) return;
+
+		_tieneEntradaNpc = true;
+		_pilotoAutobusSuaveActivo = false;
+		_entradaFrenoPie = false;
+
+		Vector3 frente3 = -GlobalTransform.Basis.Z;
+		Vector2 frenteXZ = new Vector2(frente3.X, frente3.Z);
+		frenteXZ = frenteXZ.LengthSquared() < 0.001f ? Vector2.Up : frenteXZ.Normalized();
+		Vector2 posXZ = new Vector2(GlobalPosition.X, GlobalPosition.Z);
+		Vector2 toTarget = puntoObjetivoXZ - posXZ;
+		Vector2 dirObj = toTarget.LengthSquared() > 0.25f ? toTarget.Normalized() : frenteXZ;
+
+		float cross = frenteXZ.X * dirObj.Y - frenteXZ.Y * dirObj.X;
+		float dot = Mathf.Clamp(frenteXZ.Dot(dirObj), -1.0f, 1.0f);
+		float errAng = Mathf.Atan2(cross, dot); // >0 derecha, <0 izquierda
+		float steer = Mathf.Clamp(errAng * 1.45f, -1.0f, 1.0f);
+
+		float factorCurva = Mathf.Clamp(1.0f - Mathf.Abs(errAng) * 0.62f, 0.34f, 1.0f);
+		float vMeta = velObjetivoMs * factorCurva;
+		float vAct = Mathf.Max(0.0f, _velAdelante);
+		float throttle = vAct < vMeta ? Mathf.Clamp((vMeta - vAct) / 6.0f + 0.45f, 0.35f, 1.0f) : 0.12f;
+		bool freno = vAct > vMeta + 6.5f || Mathf.Abs(errAng) > 1.25f;
+
+		_entradaConduccion = new Vector2(steer, -throttle);
+		_entradaFreno = false;
+		_entradaFrenoPie = freno;
+		_entradaTurbo = usarNitro && !freno && Mathf.Abs(errAng) < 0.24f && NitroEnergia > 15.0f;
 	}
 
 	public void TocarBocina()
@@ -2094,6 +2289,7 @@ void fragment() {
 		}
 
 		bool esBala = tipo == TipoDanoVehiculo.BalaLigera || tipo == TipoDanoVehiculo.BalaPesada || tipo == TipoDanoVehiculo.Motosierra || tipo == TipoDanoVehiculo.Lanzallamas;
+		if (ModoCarrera && (tipo == TipoDanoVehiculo.Choque || tipo == TipoDanoVehiculo.Escombro)) dano *= 0.15f;
 		if (EsAutobus && tipo == TipoDanoVehiculo.BalaLigera) dano *= 0.45f;
 		// El Conductor Loco lleva jaula antivuelco reforzada contra choques propios para no auto-explotarse en una esquina a los 10s
 		// (las armas, balas, explosivos y tanque del jugador siguen haciéndole 100% de daño normal!).
@@ -2148,7 +2344,12 @@ void fragment() {
 
 		// Realismo balístico: balas estándar no detonan el tanque de gasolina (solo apagan/ahúman el motor);
 		// únicamente explosivos, fuego o baja prob. con .50 BMG / 12.7mm AP/API provocan incendio lento.
-		if (esBala && tipo != TipoDanoVehiculo.Lanzallamas)
+		if (ModoCarrera && Salud < SaludMax * 0.22f && !Ardiendo && !Destruido)
+		{
+			// En Carreras Caóticas el superdeportivo resiste toques fuertes sin explotar al instante
+			Salud = SaludMax * 0.22f;
+		}
+		else if (esBala && tipo != TipoDanoVehiculo.Lanzallamas)
 		{
 			if (Salud <= 0.0f)
 			{
@@ -2176,7 +2377,7 @@ void fragment() {
 		return Destruido || (Salud <= 0.0f);
 	}
 
-	private void ExpulsarConductorPorPanico()
+	public void ExpulsarConductorPorPanico()
 	{
 		if (!TieneConductorNpc) return;
 		TieneConductorNpc = false;
@@ -2442,9 +2643,9 @@ void fragment() {
 			_conductorVisual.Rotation = new Vector3(0.0f, Mathf.Sin(_faseIdleNpc * 0.6f) * 0.08f + _anguloDireccion * 0.14f, Mathf.Sin(_faseIdleNpc) * 0.03f);
 		}
 
-		// Mantener siempre sobre el asfalto usando la extensión vertical REAL según la orientación 3D
-		// (evita que un carro volcado/de punta se hunda en la acera y quede rebotando arriba y abajo en bucle infinito!)
-		if (!Freeze && _mundo != null)
+		// Mantener siempre sobre el asfalto usando la extensión vertical REAL según la orientación 3D,
+		// EXCEPTO si el vehículo está dentro de un hueco real (grieta sísmica / cráter), donde DEBE caer por gravedad!
+		if (!Freeze && _mundo != null && !_mundo.EstaDentroDeAberturaSuelo(GlobalPosition.X, GlobalPosition.Z, 0.4f))
 		{
 			float sy = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
 			Basis b = GlobalTransform.Basis;
@@ -2583,7 +2784,7 @@ void fragment() {
 				_tiempoDormirInactivo += (rebotandoEnSuelo || timeoutChatarra) ? dt * 3.0f : dt;
 				if (_tiempoDormirInactivo >= 0.85f)
 				{
-					if (_mundo != null)
+					if (_mundo != null && !_mundo.EstaDentroDeAberturaSuelo(GlobalPosition.X, GlobalPosition.Z, 0.4f))
 					{
 						float sySettle = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
 						Basis bSet = GlobalTransform.Basis;
@@ -2610,14 +2811,41 @@ void fragment() {
 		{
 			if (LinearVelocity.LengthSquared() < 0.08f && AngularVelocity.LengthSquared() < 0.06f && GlobalTransform.Basis.Y.Y > 0.85f)
 			{
-				_tiempoDormirInactivo += dt;
-				if (_tiempoDormirInactivo >= 2.2f)
+				// Verificar soporte real en el suelo antes de congelar (nunca dejar vehículos flotando en el aire)
+				bool apoyadoEnSuelo = false;
+				if (_mundo != null)
 				{
-					LinearVelocity = Vector3.Zero;
-					AngularVelocity = Vector3.Zero;
-					_velPreFisica = Vector3.Zero;
-					FreezeMode = FreezeModeEnum.Static;
-					Freeze = true;
+					float syCheck = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
+					apoyadoEnSuelo = GlobalPosition.Y <= syCheck + 0.48f;
+				}
+				if (!apoyadoEnSuelo)
+				{
+					var spChk = GetWorld3D()?.DirectSpaceState;
+					if (spChk != null)
+					{
+						var qChk = PhysicsRayQueryParameters3D.Create(GlobalPosition + Vector3.Up * 0.40f, GlobalPosition + Vector3.Down * 0.45f);
+						qChk.CollisionMask = 1;
+						qChk.Exclude = _exclSelf ?? (_exclSelf = new Godot.Collections.Array<Rid> { GetRid() });
+						var hChk = spChk.IntersectRay(qChk);
+						if (hChk.Count > 0 && hChk["collider"].Obj is not VehiculoUrbano && hChk["normal"].AsVector3().Y >= 0.78f)
+							apoyadoEnSuelo = true;
+					}
+				}
+				if (apoyadoEnSuelo)
+				{
+					_tiempoDormirInactivo += dt;
+					if (_tiempoDormirInactivo >= 2.2f)
+					{
+						LinearVelocity = Vector3.Zero;
+						AngularVelocity = Vector3.Zero;
+						_velPreFisica = Vector3.Zero;
+						FreezeMode = FreezeModeEnum.Static;
+						Freeze = true;
+					}
+				}
+				else
+				{
+					_tiempoDormirInactivo = 0.0f;
 				}
 			}
 			else
@@ -2725,10 +2953,29 @@ void fragment() {
 			return;
 		}
 
+		if (BloquearSalidaCarrera)
+		{
+			Derrapando = false;
+			HaciendoDonut = false;
+			NitroActivo = false;
+			PuntajeDriftTick = 0.0f;
+			LinearVelocity = new Vector3(
+				Mathf.MoveToward(LinearVelocity.X, 0.0f, 38.0f * dt),
+				LinearVelocity.Y,
+				Mathf.MoveToward(LinearVelocity.Z, 0.0f, 38.0f * dt)
+			);
+			AngularVelocity = new Vector3(AngularVelocity.X * 0.7f, Mathf.MoveToward(AngularVelocity.Y, 0.0f, 20.0f * dt), AngularVelocity.Z * 0.7f);
+			return;
+		}
+
 		Vector3 normalSuelo = normalSueloSum.LengthSquared() > 0.01f ? normalSueloSum.Normalized() : Vector3.Up;
 		float humedad = _mundo?.Clima?.HumedadSuperficie ?? 0.0f;
+		float nieve = _mundo?.Clima?.CoberturaNieve ?? 0.0f;
+		float granizo = _mundo?.Clima?.IntensidadGranizo ?? 0.0f;
 		float penalCauchos = Mathf.Clamp(1.0f - _cauchosPonchadosCount * 0.16f, 0.38f, 1.0f);
-		float agarre = Mathf.Clamp(1.0f - humedad * 0.20f, 0.76f, 1.0f) * penalCauchos;
+		float agarreClima = Mathf.Clamp(1.0f - humedad * 0.16f - nieve * 0.34f - granizo * 0.22f, 0.42f, 1.0f);
+		AgarreSuperficieActual = agarreClima;
+		float agarre = agarreClima * penalCauchos;
 
 		Vector3 frente = -GlobalTransform.Basis.Z;
 		Vector3 derecha = GlobalTransform.Basis.X;
@@ -2742,19 +2989,24 @@ void fragment() {
 		float vRight = velHoriz.Dot(derechaH);
 
 		bool activo = OcupadoPorJugador || _tieneEntradaNpc;
+		float throttle = activo ? -_entradaConduccion.Y : 0.0f;
+		float steerInput = activo ? -_entradaConduccion.X : 0.0f;
+		_anguloDireccion = Mathf.Lerp(_anguloDireccion, steerInput, Mathf.Clamp(dt * 10.5f, 0.0f, 1.0f));
+		_giroRuedasVisual = Mathf.Lerp(_giroRuedasVisual, steerInput * 0.42f, Mathf.Clamp(dt * 12.0f, 0.0f, 1.0f));
+
+		if (EsSuperdeportivo)
+		{
+			SimularTraccionSuperdeportivo(dt, normalSuelo, frenteH, derechaH, velHoriz, vForward, vRight, activo, throttle, steerInput, agarre, nieve);
+			return;
+		}
+
 		float factorSalud = Mathf.Clamp(0.45f + 0.55f * SaludPorcentaje, 0.45f, 1.0f) * Mathf.Clamp(1.0f - _cauchosPonchadosCount * 0.14f, 0.42f, 1.0f);
 		float multTurboVel = EsConductorLoco ? 1.48f : 1.24f;
 		float multTurboAcel = EsConductorLoco ? 1.45f : 1.28f;
 		float maxVel = Spec.VelocidadMax * (_entradaTurbo ? multTurboVel : 1.0f) * factorSalud;
 		float acel = Spec.Aceleracion * (_entradaTurbo ? multTurboAcel : 1.0f) * factorSalud * agarre;
-		float throttle = activo ? -_entradaConduccion.Y : 0.0f;
 		if (Sleeping && activo && !_entradaFreno && Mathf.Abs(throttle) > 0.05f) Sleeping = false;
 		bool sinAcelerar = !activo || Mathf.Abs(throttle) < 0.05f;
-
-		// Actualizar ángulo visual del volante incluso detenido para que gire al mover A/D
-		float steerInput = activo ? -_entradaConduccion.X : 0.0f;
-		_anguloDireccion = Mathf.Lerp(_anguloDireccion, steerInput, Mathf.Clamp(dt * 10.5f, 0.0f, 1.0f));
-		_giroRuedasVisual = Mathf.Lerp(_giroRuedasVisual, steerInput * 0.42f, Mathf.Clamp(dt * 12.0f, 0.0f, 1.0f));
 
 		Vector3 gravVec = Vector3.Down * _gravedad;
 		Vector3 gravPendiente = gravVec - normalSuelo * gravVec.Dot(normalSuelo);
@@ -2834,6 +3086,184 @@ void fragment() {
 			float ry = (i < 2) ? _giroRuedasVisual : 0.0f;
 			_ruedas[i].Rotation = new Vector3(rx, ry, 0.0f);
 		}
+	}
+
+	private void SimularTraccionSuperdeportivo(
+		float dt,
+		Vector3 normalSuelo,
+		Vector3 frenteH,
+		Vector3 derechaH,
+		Vector3 velHoriz,
+		float vForward,
+		float vRight,
+		bool activo,
+		float throttle,
+		float steerInput,
+		float agarre,
+		float nieve)
+	{
+		if (Sleeping && activo && (Mathf.Abs(throttle) > 0.05f || _entradaTurbo)) Sleeping = false;
+
+		// Carga aerodinámica real (downforce) para pegar el superdeportivo en cruces y lomas
+		float speedSq = velHoriz.LengthSquared();
+		if (speedSq > 225.0f)
+		{
+			ApplyCentralForce(-GlobalTransform.Basis.Y * Mathf.Min(speedSq * 0.42f, Mass * 9.5f));
+		}
+
+		// Nitro / Turbo
+		bool quiereNitro = activo && _entradaTurbo && !_entradaFrenoPie && throttle > 0.05f && NitroEnergia > 1.5f;
+		NitroActivo = quiereNitro;
+		if (quiereNitro) NitroEnergia = Mathf.Max(0.0f, NitroEnergia - 24.0f * dt);
+
+		// Marcha automática 1..7 / Reversa (0)
+		if (vForward < -0.5f) MarchaActual = 0;
+		else
+		{
+			float ratioV = Mathf.Clamp(Mathf.Abs(vForward) / Mathf.Max(10.0f, Spec.VelocidadMax), 0.0f, 1.0f);
+			MarchaActual = Mathf.Clamp(1 + (int)(ratioV * 6.4f), 1, 7);
+		}
+
+		bool frenoPie = activo && _entradaFrenoPie;
+		bool frenoMano = activo && _entradaFreno;
+
+		// Detección de Donut 360° y Drift controlado
+		HaciendoDonut = frenoMano && throttle > 0.25f && Mathf.Abs(steerInput) > 0.35f && Mathf.Abs(vForward) < 11.5f;
+		Derrapando = !HaciendoDonut && (
+			(frenoMano && Mathf.Abs(vForward) > 5.0f && (Mathf.Abs(steerInput) > 0.12f || Mathf.Abs(vRight) > 2.6f)) ||
+			(Mathf.Abs(vRight) > 3.6f && velHoriz.Length() > 7.5f)
+		);
+
+		float slipRad = velHoriz.LengthSquared() > 2.0f ? Mathf.Abs(Mathf.Atan2(vRight, Mathf.Max(1.0f, Mathf.Abs(vForward)))) : 0.0f;
+		AnguloDerrapeDeg = (Derrapando || HaciendoDonut) ? Mathf.RadToDeg(slipRad) : Mathf.Lerp(AnguloDerrapeDeg, 0.0f, Mathf.Clamp(dt * 8.0f, 0.0f, 1.0f));
+
+		if (Derrapando || HaciendoDonut)
+		{
+			if (!quiereNitro) NitroEnergia = Mathf.Min(100.0f, NitroEnergia + 14.0f * dt);
+			PuntajeDriftTick = HaciendoDonut
+				? (240.0f + Mathf.Abs(AngularVelocity.Y) * 95.0f) * dt
+				: (Mathf.Clamp(velHoriz.Length() * 6.2f, 20.0f, 420.0f) * Mathf.Clamp(AnguloDerrapeDeg / 22.0f, 0.35f, 2.2f)) * dt;
+		}
+		else
+		{
+			PuntajeDriftTick = 0.0f;
+			if (!quiereNitro) NitroEnergia = Mathf.Min(100.0f, NitroEnergia + 5.5f * dt);
+		}
+
+		// Llamas de escape Nitro pulsantes
+		_pulsoNitro += dt * 36.0f;
+		bool mostrarLlama = NitroActivo && !Destruido;
+		if (_llamaNitroIzq != null && _llamaNitroDer != null)
+		{
+			_llamaNitroIzq.Visible = mostrarLlama;
+			_llamaNitroDer.Visible = mostrarLlama;
+			if (mostrarLlama)
+			{
+				float scL = 0.78f + 0.32f * Mathf.Sin(_pulsoNitro);
+				_llamaNitroIzq.Scale = new Vector3(1.0f, scL, 1.0f);
+				_llamaNitroDer.Scale = new Vector3(1.0f, 0.80f + 0.30f * Mathf.Cos(_pulsoNitro * 1.15f), 1.0f);
+			}
+		}
+
+		// Humo de cauchos traseros y chirrido al derrapar / donut
+		if ((Derrapando || HaciendoDonut) && _gestor != null)
+		{
+			_acumHumoDrift += dt;
+			if (_acumHumoDrift >= (_esMovilVeh ? 0.14f : 0.07f))
+			{
+				_acumHumoDrift = 0.0f;
+				Vector3 pRL = GlobalTransform * new Vector3(-Spec.Dim.X * 0.40f, 0.18f, Spec.Dim.Z * 0.31f);
+				Vector3 pRR = GlobalTransform * new Vector3(Spec.Dim.X * 0.40f, 0.18f, Spec.Dim.Z * 0.31f);
+				Color colHumo = nieve > 0.25f ? new Color(0.88f, 0.94f, 1.0f, 0.56f) : new Color(0.82f, 0.82f, 0.84f, 0.50f);
+				_gestor.CrearPuffVfx(pRL, Vector3.Up * 1.1f - frenteH * 1.2f, 0.22f, 0.95f, 0.52f, colHumo, false);
+				_gestor.CrearPuffVfx(pRR, Vector3.Up * 1.1f - frenteH * 1.2f, 0.22f, 0.95f, 0.52f, colHumo, false);
+			}
+			if (OcupadoPorJugador && nieve < 0.45f)
+			{
+				_gestor.Audio?.ReproducirChirridoCauchos(HaciendoDonut ? 0.92f : Mathf.Clamp(AnguloDerrapeDeg / 45.0f, 0.38f, 0.92f), GlobalPosition);
+			}
+		}
+
+		// Rodadas en nieve (0 draw calls extra, comparte MultiMesh de huellas)
+		if (nieve >= 0.15f && velHoriz.Length() > 1.2f && _mundo?.Clima?.Nieve != null)
+		{
+			Vector3 rIzq = GlobalTransform * new Vector3(-Spec.Dim.X * 0.40f, 0.05f, Spec.Dim.Z * 0.30f);
+			Vector3 rDer = GlobalTransform * new Vector3(Spec.Dim.X * 0.40f, 0.05f, Spec.Dim.Z * 0.30f);
+			_mundo.Clima.Nieve.RegistrarRodadaVehiculo(GetInstanceId(), rIzq, rDer, frenteH, Derrapando || HaciendoDonut);
+		}
+
+		Vector3 gravVec = Vector3.Down * _gravedad;
+		Vector3 gravPendiente = gravVec - normalSuelo * gravVec.Dot(normalSuelo);
+
+		// Hill-hold al estar detenido o frenando con pie (NUNCA mete reversa)
+		if (frenoPie && Mathf.Abs(vForward) < 2.4f && !HaciendoDonut)
+		{
+			ApplyCentralForce(-gravPendiente * Mass);
+			LinearVelocity = new Vector3(
+				Mathf.MoveToward(LinearVelocity.X, 0.0f, 34.0f * dt),
+				LinearVelocity.Y,
+				Mathf.MoveToward(LinearVelocity.Z, 0.0f, 34.0f * dt)
+			);
+			AngularVelocity = new Vector3(AngularVelocity.X * 0.8f, Mathf.MoveToward(AngularVelocity.Y, 0.0f, 18.0f * dt), AngularVelocity.Z * 0.8f);
+			return;
+		}
+		if (!HaciendoDonut && (!activo || Mathf.Abs(throttle) < 0.05f) && Mathf.Abs(vForward) < 1.6f)
+		{
+			ApplyCentralForce(-gravPendiente * Mass);
+			LinearVelocity = new Vector3(
+				Mathf.MoveToward(LinearVelocity.X, 0.0f, 18.0f * dt),
+				LinearVelocity.Y,
+				Mathf.MoveToward(LinearVelocity.Z, 0.0f, 18.0f * dt)
+			);
+			AngularVelocity = new Vector3(AngularVelocity.X * 0.85f, Mathf.MoveToward(AngularVelocity.Y, 0.0f, 14.0f * dt), AngularVelocity.Z * 0.85f);
+			return;
+		}
+
+		float gripBase = Tipo == TipoVehiculoUrbano.SuperMcLaren650S ? 18.0f : 15.5f;
+		float gripLat = (HaciendoDonut ? 3.2f : (Derrapando ? 4.2f : gripBase)) * agarre;
+		ApplyCentralForce(-derechaH * vRight * Mass * gripLat);
+		ApplyCentralForce(-derechaH * gravPendiente.Dot(derechaH) * Mass);
+
+		float factorSalud = ModoCarrera ? 1.0f : Mathf.Clamp(0.55f + 0.45f * SaludPorcentaje, 0.55f, 1.0f);
+		float maxVel = Spec.VelocidadMax * (quiereNitro ? 1.32f : 1.0f) * factorSalud;
+		float acel = Spec.Aceleracion * (quiereNitro ? 1.48f : 1.0f) * factorSalud * Mathf.Lerp(0.68f, 1.0f, agarre);
+
+		if (frenoPie)
+		{
+			float brakeAccel = 28.0f * agarre;
+			ApplyCentralForce(-frenteH * Mathf.Clamp(vForward * 7.5f, -brakeAccel, brakeAccel) * Mass);
+		}
+		else if (HaciendoDonut)
+		{
+			// Empuje suave adelante + rotación intensa 360° en el sitio
+			float targetDonutV = 4.6f;
+			ApplyCentralForce(frenteH * Mathf.Clamp((targetDonutV - vForward) * 5.0f, -12.0f, 16.0f) * Mass);
+			float yawDonut = Mathf.Sign(_anguloDireccion != 0.0f ? _anguloDireccion : steerInput) * 3.65f;
+			ApplyTorque(Vector3.Up * (yawDonut - AngularVelocity.Y) * Mass * 9.5f);
+			return;
+		}
+		else if (Mathf.Abs(throttle) > 0.05f)
+		{
+			float targetV = throttle >= 0.0f ? throttle * maxVel : throttle * Mathf.Min(17.5f, maxVel * 0.45f);
+			bool contra = (throttle > 0.0f && vForward < -0.5f) || (throttle < 0.0f && vForward > 0.5f);
+			float tasa = contra ? 36.0f : acel;
+			if (frenoMano && vForward > 8.0f) tasa *= 0.42f;
+			float fuerza = Mathf.Clamp((targetV - vForward) * 4.5f, -tasa, tasa) * Mass;
+			ApplyCentralForce(frenteH * fuerza - frenteH * gravPendiente.Dot(frenteH) * Mass * 0.65f);
+		}
+		else
+		{
+			// Freno motor ligero + arrastre aerodinámico
+			ApplyCentralForce(-frenteH * vForward * Mass * 1.45f);
+		}
+
+		// Dirección ágil con asistencia de drift controlable (evita trompos bruscos)
+		float speedFactor = Mathf.Abs(vForward) > 0.25f ? Mathf.Clamp(Mathf.Abs(vForward) / 2.2f, 0.28f, 1.0f) : 0.0f;
+		float sentido = vForward < -0.35f ? -1.0f : 1.0f;
+		float multDriftYaw = Derrapando ? 1.32f : 1.0f;
+		float targetYawRate = _anguloDireccion * Spec.GiroRad * speedFactor * sentido * multDriftYaw;
+		float yawTorqueMult = Derrapando ? 6.8f : 7.8f;
+		ApplyTorque(Vector3.Up * (targetYawRate - AngularVelocity.Y) * Mass * yawTorqueMult);
 	}
 
 	private bool IntentarAtropellarJugador(Jugador jug, Vector3 dirMov, float velImpacto)
@@ -3374,7 +3804,7 @@ void fragment() {
 				float magVidrio = Mathf.Clamp(((velRel - 6.2f) / 10.5f) * Mathf.Clamp(ratioYo * 1.85f, 0.42f, 1.35f), 0.18f, 1.0f);
 				RegistrarGolpeParabrisas(magVidrio, ladoX);
 			}
-			if (OcupadoPorJugador && velRel >= 11.5f && !EsAutobus)
+			if (OcupadoPorJugador && velRel >= 11.5f && !EsAutobus && !ModoCarrera)
 			{
 				_piloto.RecibirDano(Mathf.Clamp((velRel - 10.0f) * 2.0f, 4.0f, 18.0f), puntoImpacto);
 			}
@@ -3531,7 +3961,7 @@ void fragment() {
 				RegistrarGolpeParabrisas(magVidrio, ladoX);
 			}
 
-			if (OcupadoPorJugador && vChoque >= 8.2f && !EsAutobus)
+			if (OcupadoPorJugador && vChoque >= 8.2f && !EsAutobus && !ModoCarrera)
 			{
 				float dmgPiloto = Mathf.Clamp((vChoque - 7.0f) * 2.0f * factorMuroCede, 4.0f, 24.0f);
 				_piloto.RecibirDano(dmgPiloto, puntoImpacto);
@@ -3556,17 +3986,32 @@ void fragment() {
 	private void ActualizarLuces()
 	{
 		bool lucesClima = _mundo?.Clima?.LucesAutomaticasActivas ?? false;
-		bool encendidas = !Destruido && lucesClima && (OcupadoPorJugador || TieneConductorNpc);
-		if (encendidas != LucesEncendidas)
-		{
-			LucesEncendidas = encendidas;
-			if (_matOptics != null) _matOptics.EmissionEnergyMultiplier = encendidas ? 1.8f : 0.0f;
-		}
-		bool mostrarSpot = encendidas && (OcupadoPorJugador || EsAutobus);
-		if (_faroIzq != null && _faroIzq.Visible != mostrarSpot) _faroIzq.Visible = mostrarSpot;
-		if (_faroDer != null && _faroDer.Visible != mostrarSpot) _faroDer.Visible = mostrarSpot;
+		bool encendidas = !Destruido && (lucesClima || (ModoCarrera && EsSuperdeportivo)) && (OcupadoPorJugador || TieneConductorNpc);
+		bool frenandoVisual = !Destruido && (_entradaFreno || _entradaFrenoPie || _velAdelante < -0.5f || (TieneConductorNpc && !EsDeTraficoNpc && !ModoCarrera) || (encendidas && (OcupadoPorJugador || EsAutobus)));
 
-		bool frenandoVisual = !Destruido && (_entradaFreno || _velAdelante < -0.5f || (TieneConductorNpc && !EsDeTraficoNpc) || (encendidas && (OcupadoPorJugador || EsAutobus)));
+		if (EsSuperdeportivo)
+		{
+			float emFaro = encendidas ? 2.4f : 0.0f;
+			float emFreno = frenandoVisual ? 3.2f : (encendidas ? 0.85f : 0.15f);
+			for (int i = 0; i < _matsFaroSuper.Count; i++) _matsFaroSuper[i].EmissionEnergyMultiplier = emFaro;
+			for (int i = 0; i < _matsFrenoSuper.Count; i++) _matsFrenoSuper[i].EmissionEnergyMultiplier = emFreno;
+			LucesEncendidas = encendidas;
+			bool mostrarSpotS = encendidas && OcupadoPorJugador && lucesClima;
+			if (_faroIzq != null && _faroIzq.Visible != mostrarSpotS) _faroIzq.Visible = mostrarSpotS;
+			if (_faroDer != null && _faroDer.Visible != mostrarSpotS) _faroDer.Visible = mostrarSpotS;
+		}
+		else
+		{
+			if (encendidas != LucesEncendidas)
+			{
+				LucesEncendidas = encendidas;
+				if (_matOptics != null) _matOptics.EmissionEnergyMultiplier = encendidas ? 1.8f : 0.0f;
+			}
+			bool mostrarSpot = encendidas && (OcupadoPorJugador || EsAutobus);
+			if (_faroIzq != null && _faroIzq.Visible != mostrarSpot) _faroIzq.Visible = mostrarSpot;
+			if (_faroDer != null && _faroDer.Visible != mostrarSpot) _faroDer.Visible = mostrarSpot;
+		}
+
 		var matFreno = frenandoVisual ? _sharedMatFrenoOn : _sharedMatFrenoOff;
 		if (_luzFrenoIzq != null && _luzFrenoIzq.MaterialOverride != matFreno) _luzFrenoIzq.MaterialOverride = matFreno;
 		if (_luzFrenoDer != null && _luzFrenoDer.MaterialOverride != matFreno) _luzFrenoDer.MaterialOverride = matFreno;
@@ -3634,7 +4079,7 @@ void fragment() {
 
 		_camara.GlobalPosition = deseado + joltPos;
 		_camara.LookAt(pivote + (-GlobalTransform.Basis.Z) * (EsAutobus ? 1.8f : 0.8f), Vector3.Up);
-		float fov3P = Mathf.Clamp(Mathf.Lerp(74.0f, 84.0f, velRatio) + _zoomOffsetFov, 20.0f, 92.0f);
+		float fov3P = Mathf.Clamp(Mathf.Lerp(74.0f, 84.0f, velRatio) + (NitroActivo ? 11.0f : 0.0f) + _zoomOffsetFov, 20.0f, 102.0f);
 		_camara.Fov = Mathf.Lerp(_camara.Fov, fov3P, Mathf.Clamp(dt * 12.0f, 0.0f, 1.0f));
 	}
 }

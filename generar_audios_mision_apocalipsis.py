@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Generador de 8 voces tácticas y de auxilio en español vía ElevenLabs TTS
+Generador de 8 voces serias y naturales en español latino/venezolano vía ElevenLabs TTS
 para la Campaña de 5 Etapas: "APOCALIPSIS EN MARACAY" (assets/audio/mision_apocalipsis/).
-Genera WAV mono 24kHz compactos con filtro de radio de emergencia / eco subterráneo.
+Usa únicamente voces nativas en español (Miguel, Fernando, Carito) con tono sobrio y directo.
 """
 
 import json
@@ -17,55 +17,54 @@ SR = 24000
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(PROJECT_DIR, "assets", "audio", "mision_apocalipsis")
 
-VOICE_RADIO = [
-    "pNInz6obpgDQGcFmaJgB",  # Adam (deep authoritative)
-    "IKne3meq5aSn9XLyUdCD",  # Charlie (tactical deep)
-]
-VOICE_AUXILIO = [
-    "EXAVITQu4vr4xnSDxMaL",  # Sarah (urgent distress)
-    "IKne3meq5aSn9XLyUdCD",
-]
+# Voces 100% VENEZOLANAS nativas (cero acento mexicano ni extranjero!)
+VOICE_MAP = {
+    "coordinador": "eXNSF50H1ACbu1UJg6Y9",  # William_VZ - Venezolano grave, calmado y firme
+    "mendoza":     "prJ5DgAPfuJ6M9IkSWfJ",  # Paez_VZ - Venezolano maduro, cálido y serio
+    "auxilio":     "ZGiKJUFtvYNJyFmt3PV1",  # Kenia_VZ - Venezolana clara y natural
+}
+FALLBACK_VOICES = ["7GaITku6xInwXWCagLU1", "eXNSF50H1ACbu1UJg6Y9", "prJ5DgAPfuJ6M9IkSWfJ"]
 
 CLIPS = [
     (
         "apo_prologo.wav",
-        "radio",
-        "Atención unidad en La Coromoto. El cielo se está oscureciendo por un eclipse solar total imprevisto. Se reportan rayos reventando transformadores y pánico masivo en las calles. Mantente alerta, los sismógrafos acaban de entrar en rojo.",
+        "coordinador",
+        "Atención en La Coromoto. El eclipse solar total oscureció el sector y se registran fallas eléctricas en las líneas principales. Mantén la calma, el suelo comienza a presentar actividad sísmica intensa.",
     ),
     (
         "apo_etapa1_abismo.wav",
-        "radio",
-        "Terremoto magnitud ocho punto seis confirmado. Se abrió una grieta de veintidós metros tragándose el autobús Sector Zero y varios vehículos. Pulsa el sonar para fijar cuatro señales vitales abajo, baja por la rampa colapsada y rescata a los sobrevivientes.",
+        "coordinador",
+        "La calzada cedió y varios vehículos cayeron al fondo, incluido el autobús de la ruta. Activa el sonar para localizar a las cuatro personas atrapadas, baja por la rampa y rescátalas antes de las réplicas.",
     ),
     (
         "apo_auxilio_abismo.wav",
         "auxilio",
-        "¡Auxilio! ¡Por favor, estamos atrapados aquí abajo en el fondo de la grieta! ¡Hay escombros encima de nosotros, ayúdennos!",
+        "Por favor, estamos aquí abajo. Hay escombros bloqueando la salida y no podemos subir solos. Necesitamos ayuda.",
     ),
     (
         "apo_etapa2_gas_boveda.wav",
-        "radio",
-        "Soy el doctor Mendoza, gracias por sacarnos. Una réplica acaba de romper tres tuberías principales de gas aquí abajo y expuso la bóveda inclinada. Cierra las tres válvulas en llamas y recupera el contenedor térmico clasificado dentro de la bóveda.",
+        "mendoza",
+        "Soy el doctor Mendoza, gracias por sacarnos. La última réplica rompió tres tuberías de gas en el corredor y dejó expuesta la bóveda inclinada del fondo. Cierra las tres válvulas y recupera el contenedor térmico antes de subir.",
     ),
     (
         "apo_etapa3_escape.wav",
-        "radio",
-        "¡Alerta roja máxima! ¡Meteorito gigante detectado en trayectoria de colisión, impacto en cuarenta segundos! ¡Sube del abismo ahora mismo por la rampa o con el gancho táctico, toma la moto arriba y aléjate hacia la zona de observación!",
+        "coordinador",
+        "Alerta prioritaria. El radar detectó un impacto de meteorito sobre el sector en cuarenta segundos. Sube de inmediato por la rampa hacia la superficie y aléjate de la zona de fractura.",
     ),
     (
         "apo_etapa4_crater.wav",
-        "radio",
-        "Impacto confirmado, cráter gigante abierto. El núcleo del meteorito brilla en el fondo, pero comandos saqueadores acaban de rodear el perímetro para robarlo. Elimina a los hostiles y baja protegido con tu contenedor térmico para extraer el núcleo.",
+        "coordinador",
+        "Impacto confirmado. El núcleo del meteorito quedó expuesto en el fondo del cráter, pero un grupo armado tomó el perímetro. Neutraliza a los seis hostiles y desciende con el contenedor térmico para asegurar el núcleo.",
     ),
     (
         "apo_etapa5_evacuacion.wav",
-        "radio",
-        "¡Núcleo asegurado! Apocalipsis total en todo Maracay: tornado, incendios y réplicas sin tregua. Lleva el núcleo y a los rescatados hasta la baliza verde del punto de extracción ahora mismo.",
+        "coordinador",
+        "Núcleo asegurado. La emergencia se extendió a toda la ciudad. Dirígete al punto de evacuación siguiendo las flechas por las avenidas principales.",
     ),
     (
         "apo_victoria.wav",
-        "radio",
-        "Extracción completada con éxito. El núcleo está a salvo y los sobrevivientes fueron evacuados. Excelente trabajo, héroe de Maracay. Puedes continuar en modo Supervivencia Apocalipsis cuando quieras.",
+        "coordinador",
+        "Evacuación completada. El núcleo está bajo resguardo y los sobrevivientes llegaron a zona segura. Buen trabajo. Si decides continuar, el sector permanece activo en modo supervivencia.",
     ),
 ]
 
@@ -84,53 +83,54 @@ def load_api_key() -> str:
     return ""
 
 
-def process_audio(mono: np.ndarray, estilo: str) -> np.ndarray:
+def process_audio(mono: np.ndarray, rol: str) -> np.ndarray:
     n = len(mono)
     fft = np.fft.rfft(mono)
     freqs = np.fft.rfftfreq(n, d=1.0 / SR)
-    if estilo == "auxilio":
-        hp = 1.0 / (1.0 + (220.0 / np.maximum(freqs, 1.0)) ** 4)
-        lp = 1.0 / (1.0 + (freqs / 4800.0) ** 4)
+    if rol == "auxilio":
+        hp = 1.0 / (1.0 + (180.0 / np.maximum(freqs, 1.0)) ** 4)
+        lp = 1.0 / (1.0 + (freqs / 5200.0) ** 4)
         filtered = np.fft.irfft(fft * hp * lp, n=n)
-        # Eco de caverna subterránea
         d1 = int(SR * 0.11)
-        d2 = int(SR * 0.24)
+        d2 = int(SR * 0.23)
         out = filtered.copy()
         if n > d1:
-            out[d1:] += filtered[:-d1] * 0.28
+            out[d1:] += filtered[:-d1] * 0.24
         if n > d2:
-            out[d2:] += filtered[:-d2] * 0.14
+            out[d2:] += filtered[:-d2] * 0.12
     else:
-        hp = 1.0 / (1.0 + (290.0 / np.maximum(freqs, 1.0)) ** 4)
-        lp = 1.0 / (1.0 + (freqs / 3700.0) ** 4)
-        presence = 1.0 + 0.35 * np.exp(-((freqs - 1850.0) / 700.0) ** 2)
-        filtered = np.fft.irfft(fft * hp * lp * presence, n=n)
-        filtered = np.tanh(filtered * 1.35) * 0.88
-        chirp_len = int(SR * 0.14)
-        t = np.arange(chirp_len, dtype=np.float64) / SR
-        env = np.minimum(1.0, t * 90.0) * np.minimum(1.0, (0.14 - t) * 70.0)
-        chirp = np.sin(2.0 * math.pi * (920.0 + t * 1400.0) * t) * 0.16 * env
-        pad = int(SR * 0.06)
-        out = np.concatenate([chirp, np.zeros(pad, dtype=np.float64), filtered])
+        # Ecualización limpia y natural de radio VHF (cálida, inteligible, sin distorsión ni pitido molesto)
+        hp = 1.0 / (1.0 + (185.0 / np.maximum(freqs, 1.0)) ** 4)
+        lp = 1.0 / (1.0 + (freqs / 4600.0) ** 4)
+        filtered = np.fft.irfft(fft * hp * lp, n=n)
+        filtered = np.tanh(filtered * 1.08) * 0.94
+        ck_len = int(SR * 0.035)
+        t = np.arange(ck_len, dtype=np.float64) / SR
+        click = (np.random.default_rng(17).normal(0, 0.05, ck_len) + np.sin(2.0 * math.pi * 1180.0 * t) * 0.06) * np.exp(-t * 55.0)
+        out = np.concatenate([click, np.zeros(int(SR * 0.025), dtype=np.float64), filtered])
 
     rms = float(np.sqrt(np.mean(out * out))) + 1e-9
-    target_rms = 10.0 ** (-12.0 / 20.0)
-    out *= min(target_rms / rms, 10.0)
+    target_rms = 10.0 ** (-12.5 / 20.0)
+    out *= min(target_rms / rms, 9.0)
     peak = float(np.max(np.abs(out)))
     if peak > 0.88:
         out = np.tanh(out / 0.88) * 0.88
     return np.clip(out, -0.98, 0.98)
 
 
-def generate_tts(api_key: str, text: str, estilo: str) -> np.ndarray:
-    voices = VOICE_AUXILIO if estilo == "auxilio" else VOICE_RADIO
+def generate_tts(api_key: str, text: str, rol: str) -> np.ndarray:
+    pref = VOICE_MAP.get(rol, FALLBACK_VOICES[0])
+    voices = [pref] + [v for v in FALLBACK_VOICES if v != pref]
     last_err = None
     for vid in voices:
         for model_id in ("eleven_multilingual_v2", "eleven_v3"):
             url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}?output_format=pcm_{SR}"
-            vs = {"stability": 0.38 if estilo == "auxilio" else 0.44, "similarity_boost": 0.82}
+            vs = {
+                "stability": 0.54 if rol == "auxilio" else 0.64,
+                "similarity_boost": 0.82,
+            }
             if model_id == "eleven_multilingual_v2":
-                vs["style"] = 0.68 if estilo == "auxilio" else 0.55
+                vs["style"] = 0.28 if rol == "auxilio" else 0.16
                 vs["use_speaker_boost"] = True
             payload = json.dumps({"text": text, "model_id": model_id, "voice_settings": vs}).encode("utf-8")
             req = urllib.request.Request(
@@ -165,14 +165,14 @@ def main():
         sys.exit(1)
     os.makedirs(OUT_DIR, exist_ok=True)
     force = "--force" in sys.argv
-    for fname, estilo, text in CLIPS:
+    for fname, rol, text in CLIPS:
         out_path = os.path.join(OUT_DIR, fname)
         if os.path.isfile(out_path) and not force:
             print(f"[SKIP] {fname} ya existe")
             continue
-        print(f"[GEN]  {fname} ...")
-        raw = generate_tts(api_key, text, estilo)
-        proc = process_audio(raw, estilo)
+        print(f"[GEN]  {fname} ({rol}) ...")
+        raw = generate_tts(api_key, text, rol)
+        proc = process_audio(raw, rol)
         save_wav_mono(out_path, proc)
         kb = os.path.getsize(out_path) / 1024.0
         print(f"  [OK] {fname} ({kb:.1f} KB, {len(proc) / SR:.2f}s)")

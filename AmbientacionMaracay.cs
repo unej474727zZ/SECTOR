@@ -2885,12 +2885,13 @@ public partial class AmbientacionMaracay : Node3D
 					if (hit.Count > 0)
 					{
 						float hitY = hit["position"].AsVector3().Y;
-						if (hitY > sueloY + 2.2f && candidatos.Count > 0)
+						bool esVehiculo = hit["collider"].Obj is VehiculoUrbano || hit["collider"].Obj is MotoUrbana || hit["collider"].Obj is TanqueT72;
+						if ((hitY > sueloY + 0.55f || esVehiculo) && candidatos.Count > 0)
 						{
 							posSpawn = candidatos[(int)(GD.Randi() % (uint)candidatos.Count)];
 							sueloY = mundo != null ? mundo.ObtenerAlturaSuelo(posSpawn.X, posSpawn.Z) : posSpawn.Y;
 						}
-						else if (hitY <= sueloY + 2.2f)
+						else if (!esVehiculo && hitY >= sueloY - 0.50f && hitY <= sueloY + 0.55f)
 						{
 							sueloY = hitY;
 						}
@@ -3254,7 +3255,13 @@ public partial class AmbientacionMaracay : Node3D
 		for (int i = 0; i < count; i++)
 		{
 			var d = datos[i];
-			Vector3 pos = new Vector3(d[0], d[1], d[2]);
+			float yArbol = d[1];
+			if (_mundoRef != null)
+			{
+				float ySueloArbol = _mundoRef.ObtenerAlturaSuelo(d[0], d[2]);
+				if (Mathf.Abs(yArbol - ySueloArbol) > 0.25f) yArbol = ySueloArbol;
+			}
+			Vector3 pos = new Vector3(d[0], yArbol, d[2]);
 			float sc = d.Length > 3 ? d[3] : 1.0f;
 			int tipo = d.Length > 4 ? (int)d[4] : 0;
 			float yaw = (i * 1.6180339f) % Mathf.Tau;
@@ -4202,14 +4209,9 @@ void fragment() {
 			if (_mundoRef != null)
 			{
 				float ySuelo = _mundoRef.ObtenerAlturaSuelo(px, pz);
-				if (py - ySuelo > 0.45f)
+				if (Mathf.Abs(py - ySuelo) > 0.14f)
 				{
 					py = ySuelo;
-					postesReasentados++;
-				}
-				else if (py > ySuelo + 0.14f)
-				{
-					py = ySuelo + 0.14f;
 					postesReasentados++;
 				}
 			}
@@ -4560,7 +4562,13 @@ void fragment() {
 		foreach (var d in datos)
 		{
 			if (d == null || d.Length < 3) continue;
-			Vector3 pos = new Vector3(d[0], d[1], d[2]);
+			float cy = d[1];
+			if (mundo != null)
+			{
+				float sy = mundo.ObtenerAlturaSuelo(d[0], d[2]);
+				if (Mathf.Abs(cy - sy) > 0.18f) cy = sy;
+			}
+			Vector3 pos = new Vector3(d[0], cy, d[2]);
 			float yaw = d.Length > 3 ? d[3] : 0.0f;
 			int colIdx = d.Length > 4 ? (int)d[4] : _puntosCarrosIniciales.Count;
 			_puntosCarrosIniciales.Add((pos, yaw, colIdx, false));
@@ -4743,8 +4751,20 @@ void fragment() {
 			float sc = d.Length > 3 ? d[3] : 1.0f;
 			int colTipo = d.Length > 4 ? (int)d[4] : 0;
 			Color col = colTipo == 0 ? azul : negro;
-			Vector3 basePos = new Vector3(d[0], d[1], d[2]);
-			Vector3 pos = new Vector3(d[0], d[1] + 0.68f * sc, d[2]);
+			float yTanque = d[1];
+			if (_mundoRef != null)
+			{
+				foreach (var edT in _mundoRef.ObtenerEdificiosCercanosEnChunks(new Vector3(d[0], d[1], d[2]), 18.0f))
+				{
+					if (edT.Footprint != null && edT.Footprint.Length >= 3 && EdificioInterior.PuntoEnPoligono(new Vector2(d[0], d[2]), edT.Footprint))
+					{
+						if (Mathf.Abs(yTanque - edT.TopY) > 0.08f) yTanque = edT.TopY;
+						break;
+					}
+				}
+			}
+			Vector3 basePos = new Vector3(d[0], yTanque, d[2]);
+			Vector3 pos = new Vector3(d[0], yTanque + 0.68f * sc, d[2]);
 
 			var colShape = new CollisionShape3D
 			{
@@ -4819,8 +4839,20 @@ void fragment() {
 			float sy = d.Length > 4 ? d[4] : 2.0f;
 			float sz = d.Length > 5 ? d[5] : 2.6f;
 			float yaw = d.Length > 6 ? d[6] : 0.0f;
-			Vector3 basePos = new Vector3(d[0], d[1], d[2]);
-			Vector3 pos = new Vector3(d[0], d[1] + sy * 0.5f, d[2]);
+			float yCaseta = d[1];
+			if (_mundoRef != null)
+			{
+				foreach (var edC in _mundoRef.ObtenerEdificiosCercanosEnChunks(new Vector3(d[0], d[1], d[2]), 18.0f))
+				{
+					if (edC.Footprint != null && edC.Footprint.Length >= 3 && EdificioInterior.PuntoEnPoligono(new Vector2(d[0], d[2]), edC.Footprint))
+					{
+						if (Mathf.Abs(yCaseta - edC.TopY) > 0.08f) yCaseta = edC.TopY - 0.03f;
+						break;
+					}
+				}
+			}
+			Vector3 basePos = new Vector3(d[0], yCaseta, d[2]);
+			Vector3 pos = new Vector3(d[0], yCaseta + sy * 0.5f, d[2]);
 			Basis rot = Basis.FromEuler(new Vector3(0, yaw, 0));
 
 			var colShape = new CollisionShape3D
@@ -5111,7 +5143,13 @@ void fragment() {
 		for (int i = 0; i < datos.Count; i++)
 		{
 			var d = datos[i];
-			Vector3 pos = new Vector3(d[0], d[1], d[2]);
+			float ySem = d[1];
+			if (_mundoRef != null)
+			{
+				float ySueloSem = _mundoRef.ObtenerAlturaSuelo(d[0], d[2]);
+				if (Mathf.Abs(ySem - ySueloSem) > 0.25f) ySem = ySueloSem;
+			}
+			Vector3 pos = new Vector3(d[0], ySem, d[2]);
 			float yaw = d.Length > 3 ? d[3] : 0.0f;
 			int fase = d.Length > 4 ? (int)d[4] : 0;
 			int cruceId = d.Length > 5 ? (int)d[5] : 15;

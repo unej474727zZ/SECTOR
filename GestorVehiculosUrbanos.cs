@@ -90,10 +90,39 @@ public partial class GestorVehiculosUrbanos : Node3D
 	private Random _rngSesion;
 	private int _semillaSesion;
 
-	private int MaxParqueadosActivos => SistemaMisiones.EnModoMision ? (_esMovil ? 2 : (_esGpuIntegrada ? 6 : 16)) : (_esMovil ? 3 : (_esGpuIntegrada ? 10 : 28));
-	private int MaxTraficoNpc => SistemaMisiones.EnModoMision ? (_esMovil ? 0 : (_esGpuIntegrada ? 1 : 3)) : (_esMovil ? 2 : (_esGpuIntegrada ? 4 : 10));
+	private bool _enModoCarrera = false;
+	private bool _caosHardCarrera = false;
+
+	private int MaxParqueadosActivos => _enModoCarrera ? (_esMovil ? 2 : (_esGpuIntegrada ? 4 : 10)) : (SistemaMisiones.EnModoMision ? (_esMovil ? 2 : (_esGpuIntegrada ? 6 : 16)) : (_esMovil ? 3 : (_esGpuIntegrada ? 10 : 28)));
+	private int MaxTraficoNpc => _enModoCarrera
+		? (_caosHardCarrera ? (_esMovil ? 3 : (_esGpuIntegrada ? 6 : 12)) : (_esMovil ? 1 : 3))
+		: (SistemaMisiones.EnModoMision ? (_esMovil ? 0 : (_esGpuIntegrada ? 1 : 3)) : (_esMovil ? 2 : (_esGpuIntegrada ? 4 : 10)));
 	private int MaxCocherasSimultaneas => _esMovil ? 1 : (_esGpuIntegrada ? 2 : 5);
 	private float RadioStreamingParqueo => _esMovil ? 48.0f : (_esGpuIntegrada ? 84.0f : 145.0f);
+
+	public void EstablecerPerfilCarrera(bool enCarrera, bool caosHard)
+	{
+		_enModoCarrera = enCarrera;
+		_caosHardCarrera = enCarrera && caosHard;
+		_timerMadDriver = _caosHardCarrera ? 2.5f : 24.0f;
+	}
+
+	public VehiculoUrbano SpawnearSuperdeportivoCarrera(VehiculoUrbano.TipoVehiculoUrbano tipo, Vector3 pos, float yaw, bool esIa)
+	{
+		if (!_escenas.TryGetValue(tipo, out var esc))
+		{
+			var spec = VehiculoUrbano.ObtenerSpec(tipo);
+			esc = ResourceLoader.Load<PackedScene>(spec.RutaGlb);
+			if (esc != null) _escenas[tipo] = esc;
+		}
+		if (esc == null) return null;
+		var v = new VehiculoUrbano();
+		AddChild(v);
+		v.Inicializar(tipo, esc, _mundo, _gestor, _combate, pos, yaw, Colors.White, iniciarDormido: false, tieneConductorNpc: esIa, _esMovil);
+		v.ModoCarrera = true;
+		_vehiculosLibres.Add(v);
+		return v;
+	}
 
 	private float _acumStreaming = 0.4f;
 	private float _acumSpawnTrafico = 0.0f;
@@ -132,8 +161,8 @@ public partial class GestorVehiculosUrbanos : Node3D
 		CargarSpotsParqueo(spotsCarros);
 		CargarSegmentosCalle(ptsCallePares);
 
-		// Instanciar el Autobús Único "SECTOR ZERO LA COROMOTO" solo en modo abierto (evita colisión con SPz Puma en Misión 01)
-		if (!SistemaMisiones.EnModoMision && _escenas.TryGetValue(VehiculoUrbano.TipoVehiculoUrbano.AutobusSectorZero, out var escBus))
+		// Instanciar el Autobús Único "SECTOR ZERO LA COROMOTO" solo en modo abierto (evita colisión con SPz Puma en Misión 01 o grilla en Carreras)
+		if (!SistemaMisiones.EnModoMision && !SistemaMisiones.EnModoCarreras && _escenas.TryGetValue(VehiculoUrbano.TipoVehiculoUrbano.AutobusSectorZero, out var escBus))
 		{
 			Autobus = new AutobusSectorZero();
 			AddChild(Autobus);
@@ -279,7 +308,8 @@ public partial class GestorVehiculosUrbanos : Node3D
 				continue;
 			}
 
-			Vector3 posReal = new Vector3(pOk.X, posCand.Y, pOk.Y);
+			float sySpot = _mundo != null ? _mundo.ObtenerAlturaSuelo(pOk.X, pOk.Y) : posCand.Y;
+			Vector3 posReal = new Vector3(pOk.X, sySpot, pOk.Y);
 
 			// Garantizar variedad aleatoria real de colores (sin repetir color a menos de 45m)
 			int baseCol = _rngSesion.Next(nCol);
@@ -422,6 +452,16 @@ public partial class GestorVehiculosUrbanos : Node3D
 			{
 				continue;
 			}
+			// Nunca spawnear un vehículo parqueado encima de otro vehículo activo (tráfico NPC, autobús o carro del jugador)
+			bool ocupadoPorOtro = false;
+			foreach (var vEx in ObtenerVehiculosActivos())
+			{
+				float dxO = vEx.GlobalPosition.X - sp.Pos.X;
+				float dzO = vEx.GlobalPosition.Z - sp.Pos.Z;
+				if (dxO * dxO + dzO * dzO < 6.2f * 6.2f) { ocupadoPorOtro = true; break; }
+			}
+			if (ocupadoPorOtro) continue;
+
 			float sy = ObtenerAlturaAsfaltoExacta(space, sp.Pos.X, sp.Pos.Z);
 			Vector3 p = new Vector3(sp.Pos.X, sy + 0.01f, sp.Pos.Z);
 			var v = InstanciarVehiculo(sp.Tipo, p, sp.Yaw, sp.Color, dormido: true, conConductorNpc: sp.ConChoferSentado);
@@ -435,19 +475,62 @@ public partial class GestorVehiculosUrbanos : Node3D
 		}
 	}
 
+	private static bool EsColisionadorSueloVehiculo(object obj)
+	{
+		if (obj == null) return false;
+		if (obj is VehiculoUrbano || obj is MotoUrbana || obj is TanqueT72 || obj is Jugador
+			|| obj is EnemigoIA || obj is CivilPanico || obj is CorotoReactivo
+			|| obj is PuertaInteractiva || obj is VidrioRompible)
+			return false;
+		if (obj is Node n)
+		{
+			string nm = n.Name.ToString();
+			if (nm.Contains("Vehiculo", StringComparison.OrdinalIgnoreCase)
+				|| nm.Contains("Autobus", StringComparison.OrdinalIgnoreCase)
+				|| nm.Contains("Arbol", StringComparison.OrdinalIgnoreCase)
+				|| nm.Contains("Poste", StringComparison.OrdinalIgnoreCase)
+				|| nm.Contains("Semaforo", StringComparison.OrdinalIgnoreCase)
+				|| nm.Contains("Puerta", StringComparison.OrdinalIgnoreCase)
+				|| nm.Contains("Npc", StringComparison.OrdinalIgnoreCase)
+				|| nm.Contains("Peaton", StringComparison.OrdinalIgnoreCase)
+				|| nm.Contains("Civil", StringComparison.OrdinalIgnoreCase))
+				return false;
+		}
+		return true;
+	}
+
 	private float ObtenerAlturaAsfaltoExacta(PhysicsDirectSpaceState3D space, float x, float z)
 	{
 		float sy = _mundo.ObtenerAlturaSuelo(x, z);
-		if (space != null)
+		if (space == null) return sy;
+
+		// Lanzar raycast SOLO cerca de la calzada real (sy + 0.55m -> sy - 0.65m), ignorando carros/postes/árboles/NPCs
+		// y exigiendo normal plana hacia arriba (>= 0.88) y diferencia <= 0.34m respecto al terreno (jamás congelar flotando!)
+		var excl = new Godot.Collections.Array<Rid>();
+		Vector3 origen = new Vector3(x, sy + 0.55f, z);
+		Vector3 destino = new Vector3(x, sy - 0.65f, z);
+		for (int paso = 0; paso < 5; paso++)
 		{
-			var q = PhysicsRayQueryParameters3D.Create(new Vector3(x, sy + 3.5f, z), new Vector3(x, sy - 2.0f, z));
+			var q = PhysicsRayQueryParameters3D.Create(origen, destino);
 			q.CollisionMask = 1;
+			if (excl.Count > 0) q.Exclude = excl;
 			var hit = space.IntersectRay(q);
-			if (hit.Count > 0)
+			if (hit.Count == 0) break;
+
+			var colObj = hit["collider"].Obj;
+			if (!EsColisionadorSueloVehiculo(colObj))
 			{
-				float hy = hit["position"].AsVector3().Y;
-				if (Mathf.Abs(hy - sy) <= 1.8f) return hy;
+				if (hit.TryGetValue("rid", out var ridVar)) excl.Add(ridVar.AsRid());
+				continue;
 			}
+
+			Vector3 hp = hit["position"].AsVector3();
+			Vector3 hn = hit["normal"].AsVector3();
+			if (hn.Y >= 0.88f && hp.Y >= sy - 0.38f && hp.Y <= sy + 0.34f)
+			{
+				return hp.Y;
+			}
+			if (hit.TryGetValue("rid", out var ridBad)) excl.Add(ridBad.AsRid());
 		}
 		return sy;
 	}
@@ -765,8 +848,33 @@ public partial class GestorVehiculosUrbanos : Node3D
 				return true;
 			}
 
-			// 1A-bis. Si hay diálogo activo entre el jugador y Ezekiel, detener TODOS los autos (incluso Mad Driver) antes de cruzar ENTRE los dos
 			bool frenarPorDialogo = false;
+
+			// 1A-ter. Reacción lógica ante grietas sísmicas / cráteres abiertos: ¡jamás circular normalmente sobre el vacío!
+			if (_mundo != null && _mundo.HayAberturaSueloActiva)
+			{
+				if (_mundo.EstaDentroDeAberturaSuelo(p2.X, p2.Y, -0.1f))
+				{
+					if (v.TieneConductorNpc) v.ExpulsarConductorPorPanico();
+					v.EstablecerEntradaIa(0.0f, 0.0f, freno: false, turbo: false);
+					continue;
+				}
+				if (!ag.EsMadDriver)
+				{
+					foreach (float distScan in new[] { 4.2f, 8.2f, 12.2f })
+					{
+						Vector2 pScan = p2 + new Vector2(frH.X, frH.Z) * distScan;
+						if (_mundo.EstaDentroDeAberturaSuelo(pScan.X, pScan.Y, 0.5f))
+						{
+							distObst = Mathf.Min(distObst, Mathf.Max(0.4f, distScan - 3.6f));
+							frenarPorDialogo = true; // Freno total antes del precipicio
+							break;
+						}
+					}
+				}
+			}
+
+			// 1A-bis. Si hay diálogo activo entre el jugador y Ezekiel, detener TODOS los autos (incluso Mad Driver) antes de cruzar ENTRE los dos
 			if (TonyMemeNpc.CorridorDialogoActivo)
 			{
 				Vector2 pa = new Vector2(TonyMemeNpc.PuntoDialogoA.X, TonyMemeNpc.PuntoDialogoA.Z);
@@ -1269,17 +1377,17 @@ public partial class GestorVehiculosUrbanos : Node3D
 		{
 			if (_trafico[m].EsMadDriver) { hayMadDriverActivo = true; break; }
 		}
-		if (!hayMadDriverActivo && !SistemaMisiones.EnModoMision)
+		if (!hayMadDriverActivo && !SistemaMisiones.EnModoMision && (!_enModoCarrera || _caosHardCarrera))
 		{
 			_timerMadDriver -= dt;
 			if (_timerMadDriver <= 0.0f)
 			{
 				if (SpawnearConductorLoco(posJ))
 				{
-					_timerMadDriver = (float)GD.RandRange(22.0, 32.0);
+					_timerMadDriver = _caosHardCarrera ? (float)GD.RandRange(8.0, 12.0) : (float)GD.RandRange(22.0, 32.0);
 					return;
 				}
-				_timerMadDriver = 3.5f;
+				_timerMadDriver = _caosHardCarrera ? 2.0f : 3.5f;
 			}
 		}
 

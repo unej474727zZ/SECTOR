@@ -988,7 +988,7 @@ public partial class MisionPersecucionDirector : Node3D
 			Vector3 dirP = _pickupLibre.GlobalPosition - _posSalidaTorre;
 			dirP.Y = 0.0f;
 			float yawP = dirP.LengthSquared() > 0.01f ? Mathf.Atan2(-dirP.X, -dirP.Z) : 0.0f;
-			_jugador.PosicionarParaMision(_posSalidaTorre + Vector3.Up * 0.18f, yawP);
+			_jugador.PosicionarParaMision(_posSalidaTorre + Vector3.Up * 0.02f, yawP);
 		}
 		_jugador.ArmasBloqueadasPorMision = true;
 		_jugador.EstablecerModoCorrerCasualMision();
@@ -2025,7 +2025,7 @@ public partial class MisionPersecucionDirector : Node3D
 
 		// Anclar spawn, briefing y flechas a la PUERTA EXTERIOR REAL de planta baja más cercana a la Pickup
 		Vector2 fallbackAfuera2 = p0Pick - dir0Pick * 9.5f;
-		Vector3 posSpawn = new Vector3(fallbackAfuera2.X, _mundo.ObtenerAlturaSuelo(fallbackAfuera2.X, fallbackAfuera2.Y) + 0.18f, fallbackAfuera2.Y);
+		Vector3 posSpawn = new Vector3(fallbackAfuera2.X, _mundo.ObtenerAlturaSuelo(fallbackAfuera2.X, fallbackAfuera2.Y) + 0.02f, fallbackAfuera2.Y);
 		float yawSalida = yaw0Pick;
 		Vector3 posPuerta = posSpawn;
 		Vector3 posSalida = posSpawn;
@@ -2914,7 +2914,7 @@ public partial class MisionPersecucionDirector : Node3D
 		if (desdeCheckpoint || _jugador.EnTolvaPickup || _jugador.EnPickupTorreta)
 		{
 			Vector2 pDesp2 = _rutaActiva != null ? _rutaActiva.PosDespertar : new Vector2(326.0f, -304.0f);
-			Vector3 posDesp = new Vector3(pDesp2.X, _mundo.ObtenerAlturaSuelo(pDesp2.X, pDesp2.Y) + 0.25f, pDesp2.Y);
+			Vector3 posDesp = new Vector3(pDesp2.X, _mundo.ObtenerAlturaSuelo(pDesp2.X, pDesp2.Y) + 0.02f, pDesp2.Y);
 			Vector3 toPuma = _puma.GlobalPosition - posDesp;
 			toPuma.Y = 0.0f;
 			float yawDesp = toPuma.LengthSquared() > 0.01f ? Mathf.Atan2(-toPuma.X, -toPuma.Z) : yawPuma;
@@ -2925,11 +2925,11 @@ public partial class MisionPersecucionDirector : Node3D
 
 		ActualizarHoraMision(Mathf.Max(_horaMisionActual, 18.04f), 0.0f, 1.0f);
 		EstablecerObjetivoRuta(_esMovil
-			? "Espera el escaneo del radar y toca PUMA ↑ para abordar"
-			: "Señal perdida — Espera el escaneo del radar y aborda el SPz Puma [E]");
-		_fx?.EstablecerMarcador3D(_puma.GlobalPosition + Vector3.Up * 2.8f, "SPz PUMA", new Color(0.24f, 0.96f, 0.54f));
+			? "Espera el escaneo del radar y toca ARAÑA ↑ para abordar"
+			: "Señal perdida — Espera el escaneo del radar y aborda el Tanque Araña [E]");
+		_fx?.EstablecerMarcador3D(_puma.GlobalPosition + Vector3.Up * 2.8f, "TANQUE ARAÑA", new Color(0.24f, 0.96f, 0.54f));
 		_rutaMision3D?.EstablecerObjetivo(_puma.GlobalPosition, esAliado: true);
-		ActualizarRadarMision(perdida: true, null, "", Colors.White, _puma.GlobalPosition, "PUMA");
+		ActualizarRadarMision(perdida: true, null, "", Colors.White, _puma.GlobalPosition, "ARAÑA");
 
 		if (!desdeCheckpoint)
 		{
@@ -3849,7 +3849,7 @@ public partial class MisionPersecucionDirector : Node3D
 			float longSuv = LongitudPolilinea(rutaSuv);
 			float dMoto = longSuv * 0.65f;
 			MuestrearPolilinea(rutaSuv, dMoto, out Vector2 pR2, out Vector2 dR2);
-			Vector3 posR = new Vector3(pR2.X, _mundo.ObtenerAlturaSuelo(pR2.X, pR2.Y) + 0.2f, pR2.Y);
+			Vector3 posR = new Vector3(pR2.X, _mundo.ObtenerAlturaSuelo(pR2.X, pR2.Y) + 0.02f, pR2.Y);
 			_jugador.PosicionarParaMision(posR, Mathf.Atan2(-dR2.X, -dR2.Y));
 			_suvFugitivo = CrearVehiculoRiel("SuvFugitivo", "res://assets/models/vehicles/car_suv.glb", new Color(0.08f, 0.09f, 0.11f), rutaSuv, Mathf.Min(longSuv - 60.0f, dMoto + 45.0f), conAnclaTolva: false, conTiradores: false);
 			IniciarFase6_PersecucionMoto();
@@ -4386,7 +4386,7 @@ public partial class MisionPersecucionDirector : Node3D
 			var rutaSuv = RutaSuvActual;
 			_mundo.Vehiculos?.ConfigurarCorredorMisionLibre(rutaSuv, 14.0f);
 			Vector2 pDesp2 = _rutaActiva != null ? _rutaActiva.PosDespertar : new Vector2(326.0f, -304.0f);
-			Vector3 posDesp = new Vector3(pDesp2.X, _mundo.ObtenerAlturaSuelo(pDesp2.X, pDesp2.Y) + 0.25f, pDesp2.Y);
+			Vector3 posDesp = new Vector3(pDesp2.X, _mundo.ObtenerAlturaSuelo(pDesp2.X, pDesp2.Y) + 0.02f, pDesp2.Y);
 			if (_jugador.EnPickupTorreta) _jugador.SalirDePickupTorreta(posDesp);
 			else _jugador.DesmontarDeTolvaPickup(posDesp);
 			_jugador.EstablecerManosDesnudasMision();
@@ -4498,8 +4498,8 @@ public partial class MisionPersecucionDirector : Node3D
 			_mundo.Gestor?.Audio?.ReproducirSonarPulso();
 			_fx?.ReproducirRadio("radio_07_radar_ubicados.wav", "MANDO ALFA", "¡Los tengo en el radar! ¡Van por la zona residencial! ¡Aborda el minitanque Puma y sal tras ellos!");
 			EstablecerObjetivoRuta(_esMovil
-				? "Toca PUMA ↑ para abordar y persigue al SUV por el radar"
-				: "Aborda el Minitanque SPz Puma [E] y persigue al SUV por el radar");
+				? "Toca ARAÑA ↑ para abordar y persigue al SUV por el radar"
+				: "Aborda el Tanque Araña [E] y persigue al SUV por el radar");
 		}
 		if (!_radioAbordarPumaHecha && !_jugador.EnMiniTanque && _faseTimer >= 10.5f)
 		{
@@ -4885,8 +4885,10 @@ public partial class MisionPersecucionDirector : Node3D
 				FaseActual = FaseMision.Completada;
 				_rutaMision3D?.EstablecerObjetivo(null, true);
 				LimpiarRadarMision();
-				TelemetriaLive.Info("MISION", $"COMPLETADA | Mision 01 superada | Puntaje={_fx?.PuntajeActual ?? 0}");
-				_fx?.MostrarVictoria("¡Superaste la emboscada y pulverizaste el vehículo final de escape en La Coromoto!");
+				int premioM1 = 1500;
+				Sector5SaveManager.GanarDolares(premioM1, guardar: true);
+				TelemetriaLive.Info("MISION", $"COMPLETADA | Mision 01 superada | Puntaje={_fx?.PuntajeActual ?? 0} | +${premioM1}");
+				_fx?.MostrarVictoria($"¡Superaste la emboscada y pulverizaste el vehículo final de escape en La Coromoto!\nRecompensa: +${premioM1:N0} (Saldo: ${Sector5SaveManager.Dolares:N0})");
 			}
 			return;
 		}

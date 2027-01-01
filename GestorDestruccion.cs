@@ -305,14 +305,30 @@ public partial class GestorDestruccion : Node3D
 		public float AcumHumo;
 	}
 
+	private int _sigIdC4 = 1;
 	private sealed class CargaC4
 	{
+		public int Id;
 		public Node3D Nodo;
 		public MeshInstance3D Led;
 		public Vector3 Posicion;
+		public Vector3 Normal;
 		public float TiempoParpadeo;
 		public bool PendienteDetonar;
 		public float RetardoDetonar;
+	}
+
+	public void ObtenerC4Activos(List<(int Id, Vector3 Pos, Vector3 Normal)> salida)
+	{
+		salida.Clear();
+		for (int i = 0; i < _cargasC4.Count; i++)
+		{
+			var c = _cargasC4[i];
+			if (c != null && !c.PendienteDetonar)
+			{
+				salida.Add((c.Id, c.Posicion, c.Normal));
+			}
+		}
 	}
 
 	private sealed class GranadaActiva
@@ -1582,19 +1598,126 @@ public partial class GestorDestruccion : Node3D
 	// -----------------------------------------------------------------------
 	// 1. Disparo de Fusil 7.62mm (destrucción precisa panel por panel)
 	// -----------------------------------------------------------------------
-	public void ProcesarDisparoFusil(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null, float dano = 28.0f, float alcance = 220.0f, bool esPesado = false, int armaSlotAudio = 0, bool silenciarAudio = false, Vector3? posAudioRemoto = null)
+	public void ProcesarDisparoFusil(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null, float dano = 28.0f, float alcance = 220.0f, bool esPesado = false, int armaSlotAudio = 0, bool silenciarAudio = false, Vector3? posAudioRemoto = null, float boostDemencia = 0.0f, int nivelDemencia = 1, bool disparoSilenciado = false)
 	{
-		_combate?.DesatarCaos("disparos del jugador");
-		if (!silenciarAudio) _audio?.ReproducirDisparoArma(armaSlotAudio, posAudioRemoto);
+		if (!disparoSilenciado) _combate?.DesatarCaos("disparos del jugador");
+		if (!silenciarAudio) _audio?.ReproducirDisparoArma(armaSlotAudio, posAudioRemoto, boostDemencia, nivelDemencia, disparoSilenciado);
 
 		var spaceState = GetWorld3D().DirectSpaceState;
-		Vector3 destino = origen + direccion * alcance;
-		var query = PhysicsRayQueryParameters3D.Create(origen, destino);
-		query.Exclude = new Godot.Collections.Array<Rid> { excluirJugador };
-
-		var hit = spaceState.IntersectRay(query);
-		Vector3 puntoFin = hit.Count > 0 ? hit["position"].AsVector3() : destino;
 		Vector3 iniTrazador = origenVisual ?? (origen + direccion * 0.8f - Vector3.Up * 0.12f);
+		Vector3 viento = _mundo?.Clima?.ObtenerVectorVientoMundo() ?? Vector3.Zero;
+		float vientoSpd = viento.Length();
+		bool aplicarViento = vientoSpd >= 2.2f && alcance >= 35.0f && (_jugador == null || !_jugador.EnModoAr);
+
+		var exclBala = new Godot.Collections.Array<Rid> { excluirJugador };
+		Godot.Collections.Dictionary hit = new();
+		Vector3 destino = origen + direccion * alcance;
+		Vector3 puntoFin = destino;
+		Vector3 dirPasoActual = direccion.Normalized();
+
+		if (!aplicarViento)
+		{
+			var query = PhysicsRayQueryParameters3D.Create(origen, destino);
+			query.Exclude = exclBala;
+
+			// Penetración realista a través de cercas de malla ciclón / alambre (ej. Fetraragua):
+			// una cerca delgada de alambre jamás detiene un disparo de fusil o francotirador .50 cal!
+			for (int pasoMalla = 0; pasoMalla < 4; pasoMalla++)
+			{
+				hit = spaceState.IntersectRay(query);
+				if (hit.Count == 0) break;
+				if (hit["collider"].Obj is Node colMalla && colMalla.HasMeta("es_malla_permeable_balas"))
+				{
+					Vector3 pMalla = hit["position"].AsVector3();
+					Vector3 nMalla = hit["normal"].AsVector3();
+					CrearPuffVfx(pMalla, nMalla * 1.4f + Vector3.Up * 0.4f, 0.08f, 0.28f, 0.14f, new Color(1.0f, 0.88f, 0.45f, 0.90f), true);
+					if (colMalla is CollisionObject3D coMalla) exclBala.Add(coMalla.GetRid());
+					query.Exclude = exclBala;
+					query.From = pMalla + direccion * 0.08f;
+					continue;
+				}
+				break;
+			}
+			puntoFin = hit.Count > 0 ? hit["position"].AsVector3() : destino;
+		}
+		else
+		{
+			// Balística real por viento (desvío lateral, caída extra en contraviento y turbulencia huracanada)
+			float velBala = armaSlotAudio == 3 ? 520.0f : 340.0f;
+			Vector3 dirFwdH = new Vector3(dirPasoActual.X, 0.0f, dirPasoActual.Z);
+			float vFrente = dirFwdH.LengthSquared() > 0.001f ? viento.Dot(dirFwdH.Normalized()) : 0.0f;
+			Vector3 vLat = viento - (dirFwdH.LengthSquared() > 0.001f ? dirFwdH.Normalized() * vFrente : Vector3.Zero);
+			float multCal = armaSlotAudio == 3 ? 0.56f : 0.82f;
+			float factorContra = vFrente < 0.0f ? Mathf.Clamp(-vFrente / 24.0f, 0.0f, 1.0f) : 0.0f;
+			float factorFavor = vFrente > 0.0f ? Mathf.Clamp(vFrente / 24.0f, 0.0f, 1.0f) : 0.0f;
+
+			Vector3 posA = origen;
+			Vector3 velVec = dirPasoActual * (velBala * (1.0f - factorContra * 0.20f + factorFavor * 0.06f));
+			float gravEff = (9.8f + factorContra * 14.5f - factorFavor * 2.2f) * multCal;
+			float turb = vientoSpd > 16.0f ? Mathf.Clamp((vientoSpd - 16.0f) * 0.00055f, 0.0f, 0.0085f) : 0.0f;
+
+			const int maxSegs = 8;
+			float maxAlc = Mathf.Min(alcance, 480.0f);
+			float dtSeg = (maxAlc / maxSegs) / Mathf.Max(80.0f, velBala);
+			Vector3 prevVis = iniTrazador;
+
+			for (int seg = 0; seg < maxSegs; seg++)
+			{
+				velVec += (vLat * (4.2f * multCal) + Vector3.Down * gravEff) * dtSeg;
+				if (turb > 0.0f)
+				{
+					velVec += new Vector3(
+						(float)GD.RandRange(-turb, turb),
+						(float)GD.RandRange(-turb * 0.7f, turb * 0.7f),
+						(float)GD.RandRange(-turb, turb)) * velBala;
+				}
+				Vector3 posB = posA + velVec * dtSeg;
+				dirPasoActual = (posB - posA).Normalized();
+
+				var query = PhysicsRayQueryParameters3D.Create(posA, posB);
+				query.Exclude = exclBala;
+				for (int pasoMalla = 0; pasoMalla < 4; pasoMalla++)
+				{
+					hit = spaceState.IntersectRay(query);
+					if (hit.Count == 0) break;
+					if (hit["collider"].Obj is Node colMalla && colMalla.HasMeta("es_malla_permeable_balas"))
+					{
+						Vector3 pMalla = hit["position"].AsVector3();
+						Vector3 nMalla = hit["normal"].AsVector3();
+						CrearPuffVfx(pMalla, nMalla * 1.4f + Vector3.Up * 0.4f, 0.08f, 0.28f, 0.14f, new Color(1.0f, 0.88f, 0.45f, 0.90f), true);
+						if (colMalla is CollisionObject3D coMalla) exclBala.Add(coMalla.GetRid());
+						query.Exclude = exclBala;
+						query.From = pMalla + dirPasoActual * 0.08f;
+						continue;
+					}
+					break;
+				}
+
+				if (hit.Count > 0)
+				{
+					puntoFin = hit["position"].AsVector3();
+					break;
+				}
+				puntoFin = posB;
+				if (seg % 2 == 1 && posB.DistanceSquaredTo(prevVis) > 9.0f)
+				{
+					_combate?.CrearTrazadora(prevVis, posB, esEnemiga: false);
+					prevVis = posB;
+				}
+				posA = posB;
+			}
+			// Completar el último segmento si no impactó
+			if (hit.Count == 0 && alcance > maxAlc)
+			{
+				Vector3 posExtra = posA + dirPasoActual * (alcance - maxAlc);
+				var qExtra = PhysicsRayQueryParameters3D.Create(posA, posExtra);
+				qExtra.Exclude = exclBala;
+				hit = spaceState.IntersectRay(qExtra);
+				puntoFin = hit.Count > 0 ? hit["position"].AsVector3() : posExtra;
+			}
+			iniTrazador = prevVis;
+		}
+		direccion = dirPasoActual;
 
 		// Si la bala impacta directamente una mina C4 plantada, la detona junto con las minas cercanas
 		CargaC4 c4Impactado = BuscarC4EnTrayectoria(origen, puntoFin);
@@ -1745,6 +1868,25 @@ public partial class GestorDestruccion : Node3D
 			return;
 		}
 
+		// Impacto directo sobre tanque de gasolina explosivo en COLISIÓN AR
+		if (col != null && col.HasMeta("colision_gas_tank_id") && _mundo?.ModoAr?.ColisionAr != null)
+		{
+			int tid = (int)col.GetMeta("colision_gas_tank_id");
+			_mundo.ModoAr.ColisionAr.NotificarImpactoTanqueGas(tid, hitPos, porFuegoOChispa: false);
+			_audio?.ReproducirImpacto();
+			_jugador?.MostrarConfirmacionImpacto(true);
+			return;
+		}
+
+		// Impacto directo sobre NPC de la estampida AR "COLISIÓN"
+		if (col is ColisionArNpc npcColision)
+		{
+			bool murioCol = npcColision.RecibirDano(danoEff, hitPos, direccion, esSierra: false);
+			_audio?.ReproducirImpacto();
+			_jugador?.MostrarConfirmacionImpacto(murioCol);
+			return;
+		}
+
 		// Impacto directo sobre soldado enemigo o enemigo procedural AR (drones, torretas, orbes)
 		if (col is EnemigoArProcedural eneAr)
 		{
@@ -1777,6 +1919,16 @@ public partial class GestorDestruccion : Node3D
 			CrearPuffVfx(hitPos, hitNormal * 1.5f + Vector3.Up * 0.5f, 0.18f, 0.52f, 0.24f, new Color(0.95f, 0.16f, 0.12f, 0.88f), true);
 			_audio?.ReproducirImpacto();
 			bool murio = mgNpc.RecibirDano(danoEff, hitPos, direccion * (4.2f * factorEst), esExplosion: false);
+			_jugador?.MostrarConfirmacionImpacto(murio);
+			return;
+		}
+
+		// Impacto sobre NPCs de Panadería, Carpintería y locales interactivos
+		if (col is NpcHitoInteractivo npcHito && !npcHito.Muerto)
+		{
+			CrearPuffVfx(hitPos, hitNormal * 1.5f + Vector3.Up * 0.5f, 0.18f, 0.52f, 0.24f, new Color(0.95f, 0.16f, 0.12f, 0.88f), true);
+			_audio?.ReproducirImpacto();
+			bool murio = npcHito.RecibirDano(danoEff, hitPos, direccion * (4.2f * factorEst), esExplosion: false);
 			_jugador?.MostrarConfirmacionImpacto(murio);
 			return;
 		}
@@ -1968,24 +2120,81 @@ public partial class GestorDestruccion : Node3D
 		// Asfalto, acera, suelo o cualquier otra superficie sólida: dejar agujero realista por calibre
 		CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio);
 
-		// Si impactó un escombro ya caído, lo patea con física Jolt
+		// Si impactó un escombro/fragmento (en el aire o en el suelo), re-impactar o estallar!
 		if (col is RigidBody3D rb)
 		{
-			rb.Freeze = false;
-			rb.ApplyImpulse(direccion * (8.0f * factorEst), hitPos - rb.GlobalPosition);
+			if (ProcesarImpactoEnEscombro(rb, hitPos, direccion, esCorte: false, esPesado: factorEst >= 1.5f, esDisparo: true, out bool fueAereo, out _))
+			{
+				if (fueAereo) _jugador?.NotificarAcrobaciaEscombroAereo("🎯 TIRO AÉREO", 10);
+			}
+			else
+			{
+				rb.Freeze = false;
+				rb.ApplyImpulse(direccion * (8.0f * factorEst), hitPos - rb.GlobalPosition);
+			}
 		}
 	}
 
-	public void ProcesarLlamarada(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null, Vector3? posAudioRemoto = null)
+	public void ProcesarLlamarada(Vector3 origen, Vector3 direccion, Rid excluirJugador, Vector3? origenVisual = null, Vector3? posAudioRemoto = null, int nivelDemencia = 0, float factorDemencia = 0.0f, float potencia = 1.0f)
 	{
 		_combate?.DesatarCaos("lanzallamas del jugador");
 		_audio?.NotificarLlamaradaActiva(posAudioRemoto);
 		Vector3 ini = origenVisual ?? (origen + direccion * 0.85f - Vector3.Up * 0.12f);
-		CrearPuffVfx(ini, direccion * 14.0f + Vector3.Up * 1.4f, 0.24f, 1.05f, 0.36f, new Color(1.0f, 0.54f, 0.10f, 0.92f), true);
-		CrearPuffVfx(ini + direccion * 2.2f, direccion * 11.0f + Vector3.Up * 2.2f, 0.36f, 1.35f, 0.44f, new Color(1.0f, 0.28f, 0.06f, 0.85f), true);
+
+		float alcanceLlama = 14.5f;
+		if (nivelDemencia >= 1)
+		{
+			float escPot = Mathf.Clamp(potencia, 0.35f, 1.0f);
+			alcanceLlama = (nivelDemencia switch { 4 => 27.0f, 3 => 23.0f, 2 => 19.5f, _ => 16.0f }) * Mathf.Lerp(0.68f, 1.0f, escPot);
+			float velMult = Mathf.Lerp(1.05f, 1.85f, factorDemencia) * Mathf.Lerp(0.70f, 1.0f, escPot);
+			float tamMult = Mathf.Lerp(1.0f, 1.72f, factorDemencia) * Mathf.Lerp(0.72f, 1.0f, escPot);
+			float tHue = (Time.GetTicksMsec() * 0.0018f) % 1.0f;
+
+			Color colNucleo, colMedio, colHalo;
+			if (nivelDemencia >= 4)
+			{
+				// MK-4 DEMENCIA TOTAL: plasma arcoíris/ultravioleta-cian-blanco psicodélico gigante!
+				colNucleo = Color.FromHsv(tHue, 0.55f, 1.0f); colNucleo.A = 0.98f;
+				colMedio = Color.FromHsv((tHue + 0.32f) % 1.0f, 0.96f, 1.0f); colMedio.A = 0.94f;
+				colHalo = Color.FromHsv((tHue + 0.66f) % 1.0f, 0.98f, 1.0f); colHalo.A = 0.88f;
+			}
+			else if (nivelDemencia == 3)
+			{
+				// MK-3 INFERNO: magenta neón + plasma cian eléctrico + oro ardiente!
+				colNucleo = new Color(0.20f, 0.98f, 1.00f, 0.96f);
+				colMedio = new Color(0.98f, 0.16f, 1.00f, 0.92f);
+				colHalo = new Color(1.00f, 0.82f, 0.14f, 0.86f);
+			}
+			else if (nivelDemencia == 2)
+			{
+				// MK-2 OVERDRIVE: núcleo azul-cian de plasma + aura fuego dorado intenso!
+				colNucleo = new Color(0.24f, 0.90f, 1.00f, 0.95f);
+				colMedio = new Color(1.00f, 0.64f, 0.10f, 0.90f);
+				colHalo = new Color(1.00f, 0.24f, 0.08f, 0.84f);
+			}
+			else
+			{
+				colNucleo = new Color(1.00f, 0.72f, 0.16f, 0.94f);
+				colMedio = new Color(1.00f, 0.42f, 0.06f, 0.88f);
+				colHalo = new Color(0.95f, 0.18f, 0.04f, 0.80f);
+			}
+
+			CrearPuffVfx(ini, direccion * (16.0f * velMult) + Vector3.Up * 1.4f, 0.26f * tamMult, 1.15f * tamMult, 0.42f, colNucleo, true);
+			CrearPuffVfx(ini + direccion * (2.6f * tamMult), direccion * (14.5f * velMult) + Vector3.Up * 2.1f, 0.38f * tamMult, 1.55f * tamMult, 0.50f, colMedio, true);
+			if (nivelDemencia >= 2)
+			{
+				Vector3 spreadV = new Vector3((float)GD.RandRange(-2.6, 2.6), (float)GD.RandRange(1.2, 3.6), (float)GD.RandRange(-2.6, 2.6));
+				CrearPuffVfx(ini + direccion * (5.2f * tamMult), direccion * (13.0f * velMult) + spreadV, 0.44f * tamMult, 1.85f * tamMult, 0.56f, colHalo, true);
+			}
+		}
+		else
+		{
+			CrearPuffVfx(ini, direccion * 14.0f + Vector3.Up * 1.4f, 0.24f, 1.05f, 0.36f, new Color(1.0f, 0.54f, 0.10f, 0.92f), true);
+			CrearPuffVfx(ini + direccion * 2.2f, direccion * 11.0f + Vector3.Up * 2.2f, 0.36f, 1.35f, 0.44f, new Color(1.0f, 0.28f, 0.06f, 0.85f), true);
+		}
 
 		var spaceState = GetWorld3D().DirectSpaceState;
-		var query = PhysicsRayQueryParameters3D.Create(origen, origen + direccion * 14.5f);
+		var query = PhysicsRayQueryParameters3D.Create(origen, origen + direccion * alcanceLlama);
 		query.Exclude = new Godot.Collections.Array<Rid> { excluirJugador };
 		var hit = spaceState.IntersectRay(query);
 
@@ -2000,7 +2209,17 @@ public partial class GestorDestruccion : Node3D
 			CrearPuffVfx(hitPos, Vector3.Up * 2.4f, 0.34f, 1.25f, 0.42f, new Color(1.0f, 0.42f, 0.08f, 0.88f), true);
 			RegistrarZonaFuego(hitPos, radio: 2.35f, duracion: 8.5f, intensidad: 1.05f, fuente: "llamas de lanzallamas");
 
-			if (col is OperacionPerimetroAr.GeneradorEscudoAr genLlama)
+			if (col != null && col.HasMeta("colision_gas_tank_id") && _mundo?.ModoAr?.ColisionAr != null)
+			{
+				_mundo.ModoAr.ColisionAr.NotificarImpactoTanqueGas((int)col.GetMeta("colision_gas_tank_id"), hitPos, porFuegoOChispa: true);
+				_jugador?.MostrarConfirmacionImpacto(true);
+			}
+			else if (col is ColisionArNpc npcColLlama)
+			{
+				bool murioFuego = npcColLlama.RecibirFuego(28.0f, hitPos, direccion);
+				_jugador?.MostrarConfirmacionImpacto(murioFuego);
+			}
+			else if (col is OperacionPerimetroAr.GeneradorEscudoAr genLlama)
 			{
 				_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
 				bool destG = genLlama.RecibirDano(24.0f, hitPos);
@@ -2031,6 +2250,11 @@ public partial class GestorDestruccion : Node3D
 			else if (col is MinasGrillNpc mgLlama && !mgLlama.Muerto)
 			{
 				bool murio = mgLlama.RecibirDano(24.0f, hitPos, direccion * 2.2f, esExplosion: false);
+				_jugador?.MostrarConfirmacionImpacto(murio);
+			}
+			else if (col is NpcHitoInteractivo npcHitoLlama && !npcHitoLlama.Muerto)
+			{
+				bool murio = npcHitoLlama.RecibirDano(24.0f, hitPos, direccion * 2.2f, esExplosion: false);
 				_jugador?.MostrarConfirmacionImpacto(murio);
 			}
 			else if (col is JugadorRemoto remoto && !remoto.EstaMuerto)
@@ -2144,7 +2368,14 @@ public partial class GestorDestruccion : Node3D
 		Vector3 hitNormal = hit["normal"].AsVector3();
 		Node col = hit["collider"].Obj as Node;
 
-		if (col is MisionApocalipsisDirector.EscombroRescateApocalipsis escApoSierra)
+		if (col != null && col.HasMeta("colision_gas_tank_id") && _mundo?.ModoAr?.ColisionAr != null)
+		{
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 3.8f + Vector3.Up * 1.8f, 0.22f, 0.78f, 0.28f, new Color(1.0f, 0.86f, 0.20f, 0.96f), true);
+			_audio?.ReproducirImpacto();
+			_mundo.ModoAr.ColisionAr.NotificarImpactoTanqueGas((int)col.GetMeta("colision_gas_tank_id"), hitPos, porFuegoOChispa: true);
+			_jugador?.MostrarConfirmacionImpacto(true);
+		}
+		else if (col is MisionApocalipsisDirector.EscombroRescateApocalipsis escApoSierra)
 		{
 			_audio?.ReproducirImpacto();
 			bool roto = escApoSierra.RecibirGolpe(55.0f);
@@ -2162,6 +2393,12 @@ public partial class GestorDestruccion : Node3D
 			_mundo?.ModoAr?.OperacionAr?.RegistrarImpactoJugador();
 			cajaSierra.Abrir(hitPos);
 			_jugador?.MostrarConfirmacionImpacto(true);
+		}
+		else if (col is ColisionArNpc npcColSierra)
+		{
+			_audio?.ReproducirImpacto();
+			bool murioColS = npcColSierra.RecibirDano(62.0f, hitPos, direccion, esSierra: true);
+			_jugador?.MostrarConfirmacionImpacto(murioColS);
 		}
 		else if (col is EnemigoArProcedural eneArSierra)
 		{
@@ -2190,6 +2427,13 @@ public partial class GestorDestruccion : Node3D
 			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.8f + Vector3.Up * 1.1f, 0.16f, 0.58f, 0.24f, new Color(0.78f, 0.08f, 0.06f, 0.92f), false);
 			_audio?.ReproducirImpacto();
 			bool murio = mgSierra.RecibirDano(52.0f, hitPos, direccion * 6.0f, esExplosion: false);
+			_jugador?.MostrarConfirmacionImpacto(murio);
+		}
+		else if (col is NpcHitoInteractivo npcHitoSierra && !npcHitoSierra.Muerto)
+		{
+			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.8f + Vector3.Up * 1.1f, 0.16f, 0.58f, 0.24f, new Color(0.78f, 0.08f, 0.06f, 0.92f), false);
+			_audio?.ReproducirImpacto();
+			bool murio = npcHitoSierra.RecibirDano(52.0f, hitPos, direccion * 6.0f, esExplosion: false);
 			_jugador?.MostrarConfirmacionImpacto(murio);
 		}
 		else if (col is JugadorRemoto remoto && !remoto.EstaMuerto)
@@ -2268,6 +2512,14 @@ public partial class GestorDestruccion : Node3D
 			bool dest = coroto.RecibirImpacto(40.0f, hitPos, direccion, this);
 			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 			_jugador?.MostrarConfirmacionImpacto(dest);
+		}
+		else if (col is RigidBody3D rbSierra && rbSierra.HasMeta("es_escombro_interactivo"))
+		{
+			if (ProcesarImpactoEnEscombro(rbSierra, hitPos, direccion, esCorte: true, esPesado: true, esDisparo: false, out bool fueAereo, out bool partido))
+			{
+				if (fueAereo) _jugador?.NotificarAcrobaciaEscombroAereo(partido ? "✂ CORTE AÉREO SIERRA" : "✂ PULVERIZADO AÉREO", partido ? 15 : 10);
+				_jugador?.MostrarConfirmacionImpacto(true);
+			}
 		}
 		else
 		{
@@ -2386,8 +2638,8 @@ public partial class GestorDestruccion : Node3D
 
 		bool esEstocada = !esPalanca && comboIdx == 2;
 		float alcance = esPalanca ? 2.85f : (esEstocada ? 2.70f : 2.45f);
-		float danoNpc = esPalanca ? 78.0f : (esEstocada ? 82.0f : 62.0f);
-		float empuje = esPalanca ? 8.5f : (esEstocada ? 5.6f : 4.2f);
+		float danoNpc = esPalanca ? 999.0f : (esEstocada ? 82.0f : 62.0f);
+		float empuje = esPalanca ? 10.5f : (esEstocada ? 5.6f : 4.2f);
 		var excl = new Godot.Collections.Array<Rid> { excluirJugador };
 
 		// 1. Raycast frontal exacto desde la mira (prioritario: nunca sustituye el objetivo al que apuntas)
@@ -2426,7 +2678,7 @@ public partial class GestorDestruccion : Node3D
 			foreach (var d in shapeHits)
 			{
 				if (!d.ContainsKey("collider") || d["collider"].Obj is not Node cand) continue;
-				bool esPrioritario = cand is EnemigoIA or CivilPanico or MinasGrillNpc or TonyMemeNpc or JugadorRemoto or VidrioRompible or CorotoReactivo or MotoUrbana
+				bool esPrioritario = cand is EnemigoIA or CivilPanico or MinasGrillNpc or NpcHitoInteractivo or TonyMemeNpc or JugadorRemoto or VidrioRompible or CorotoReactivo or MotoUrbana
 					|| PuertaInteractiva.ResolverDesdeCollider(cand) != null
 					|| VehiculoUrbano.ResolverDesdeCollider(cand, out _, out _) != null
 					|| cand.HasMeta("tanque_agua_dinamico_id");
@@ -2493,6 +2745,7 @@ public partial class GestorDestruccion : Node3D
 			_combate?.DesatarCaos(esPalanca ? "palanca del jugador" : "cuchillo del jugador");
 			bool murio = enemigo.RecibirDano(danoNpc, hitPos, imp, esExplosion: esPalanca);
 			_jugador?.MostrarConfirmacionImpacto(murio);
+			if (esPalanca && murio) _combate?.MostrarAlerta("💥 ¡NOQUEO DE 1 GOLPE CON PALANCA!", 1.8f);
 			CrearPuffVfx(hitPos, hitNormal * 2.2f + Vector3.Up * 0.8f, 0.12f, 0.45f, 0.22f, new Color(0.86f, 0.10f, 0.10f, 0.90f), false);
 		}
 		else if (col is CivilPanico civil && !civil.Muerto)
@@ -2501,6 +2754,7 @@ public partial class GestorDestruccion : Node3D
 			_combate?.DesatarCaos(esPalanca ? "palanca del jugador" : "cuchillo del jugador");
 			bool murio = civil.RecibirDano(danoNpc, hitPos, imp, esExplosion: esPalanca, deJugador: true);
 			_jugador?.MostrarConfirmacionImpacto(murio);
+			if (esPalanca && murio) _combate?.MostrarAlerta("💥 ¡NOQUEO DE 1 GOLPE CON PALANCA!", 1.6f);
 			CrearPuffVfx(hitPos, hitNormal * 2.2f + Vector3.Up * 0.8f, 0.12f, 0.45f, 0.22f, new Color(0.86f, 0.10f, 0.10f, 0.90f), false);
 		}
 		else if (col is MinasGrillNpc mgNpc && !mgNpc.Muerto)
@@ -2509,13 +2763,24 @@ public partial class GestorDestruccion : Node3D
 			_combate?.DesatarCaos(esPalanca ? "palanca del jugador" : "cuchillo del jugador");
 			bool murio = mgNpc.RecibirDano(danoNpc, hitPos, imp, esExplosion: esPalanca);
 			_jugador?.MostrarConfirmacionImpacto(murio);
+			if (esPalanca && murio) _combate?.MostrarAlerta("💥 ¡NOQUEO DE 1 GOLPE CON PALANCA!", 1.6f);
+			CrearPuffVfx(hitPos, hitNormal * 2.2f + Vector3.Up * 0.8f, 0.12f, 0.45f, 0.22f, new Color(0.86f, 0.10f, 0.10f, 0.90f), false);
+		}
+		else if (col is NpcHitoInteractivo npcHitoM && !npcHitoM.Muerto)
+		{
+			dejarMarcaSuperficie = false;
+			_combate?.DesatarCaos(esPalanca ? "palanca del jugador" : "cuchillo del jugador");
+			bool murio = npcHitoM.RecibirDano(danoNpc, hitPos, imp, esExplosion: esPalanca);
+			_jugador?.MostrarConfirmacionImpacto(murio);
+			if (esPalanca && murio) _combate?.MostrarAlerta("💥 ¡NOQUEO DE 1 GOLPE CON PALANCA!", 1.6f);
 			CrearPuffVfx(hitPos, hitNormal * 2.2f + Vector3.Up * 0.8f, 0.12f, 0.45f, 0.22f, new Color(0.86f, 0.10f, 0.10f, 0.90f), false);
 		}
 		else if (col is TonyMemeNpc tony)
 		{
 			dejarMarcaSuperficie = false;
-			tony.RecibirGolpeKungFu(danoNpc, imp, esPalanca, false);
-			_jugador?.MostrarConfirmacionImpacto(false);
+			tony.RecibirGolpeKungFu(danoNpc, imp, esPalanca, esPalanca);
+			_jugador?.MostrarConfirmacionImpacto(esPalanca);
+			if (esPalanca) _combate?.MostrarAlerta("💥 ¡TONY NOQUEADO DE 1 GOLPE CON PALANCA!", 1.8f);
 		}
 		else if (col is JugadorRemoto remoto && !remoto.EstaMuerto)
 		{
@@ -2563,6 +2828,16 @@ public partial class GestorDestruccion : Node3D
 				CrearPuffVfx(hitPos + hitNormal * 0.05f, hitNormal * 1.6f + Vector3.Up * 0.45f, 0.11f, 0.40f, 0.22f, new Color(0.76f, 0.62f, 0.42f, 0.78f), false);
 			}
 			_jugador?.MostrarConfirmacionImpacto(rompio);
+		}
+		else if (col is RigidBody3D rbEscMelee && rbEscMelee.HasMeta("es_escombro_interactivo"))
+		{
+			dejarMarcaSuperficie = false;
+			audioYaReproducido = true;
+			if (ProcesarImpactoEnEscombro(rbEscMelee, hitPos, direccion, esCorte: !esPalanca, esPesado: esPalanca, esDisparo: false, out bool fueAereo, out bool partido))
+			{
+				if (fueAereo) _jugador?.NotificarAcrobaciaEscombroAereo(!esPalanca ? (partido ? "✂ CORTE AÉREO" : "✂ PULVERIZADO AÉREO") : "💥 BATEO AÉREO", 15);
+				_jugador?.MostrarConfirmacionImpacto(true);
+			}
 		}
 		else if (col.HasMeta("tanque_agua_dinamico_id"))
 		{
@@ -2819,9 +3094,11 @@ public partial class GestorDestruccion : Node3D
 
 		_cargasC4.Add(new CargaC4
 		{
+			Id = _sigIdC4++,
 			Nodo = nodo,
 			Led = led,
 			Posicion = hitPos,
+			Normal = hitNormal.LengthSquared() > 0.01f ? hitNormal.Normalized() : Vector3.Up,
 			TiempoParpadeo = 0.0f,
 			PendienteDetonar = false,
 			RetardoDetonar = 0.0f
@@ -3066,6 +3343,9 @@ public partial class GestorDestruccion : Node3D
 			n.MatBorde.AlbedoColor = cB;
 
 			float vientoX = n.Edad * 0.16f;
+			Vector3 vientoM = _mundo?.Clima?.ObtenerVectorVientoMundo() ?? Vector3.Zero;
+			float vOffX = vientoX + vientoM.X * n.Edad * 0.09f;
+			float vOffZ = vientoM.Z * n.Edad * 0.09f;
 			for (int g = 0; g < n.Globos.Count; g++)
 			{
 				var (mi, offBase, rBase, fase) = n.Globos[g];
@@ -3073,7 +3353,7 @@ public partial class GestorDestruccion : Node3D
 				float osc = Mathf.Sin(n.Edad * 0.95f + fase) * 0.42f;
 				float oscY = Mathf.Cos(n.Edad * 0.72f + fase) * 0.28f;
 				float riseFade = (1.0f - tFade) * 1.9f;
-				mi.Position = offBase * easeExp + new Vector3(vientoX + osc, oscY + riseFade, Mathf.Cos(n.Edad * 0.65f + fase) * 0.35f);
+				mi.Position = offBase * easeExp + new Vector3(vOffX + osc, oscY + riseFade, vOffZ + Mathf.Cos(n.Edad * 0.65f + fase) * 0.35f);
 				float sc = rBase * (0.28f + 0.72f * easeExp) * (1.0f + (1.0f - tFade) * 0.35f);
 				mi.Scale = new Vector3(sc, sc * 0.82f, sc);
 			}
@@ -3381,6 +3661,7 @@ public partial class GestorDestruccion : Node3D
 			}
 			_mundo?.Ambientacion?.ActivarPanicoPorExplosion(centro, radio, origen);
 			_mundo?.MinasGrill?.NotificarExplosion(centro, radio);
+			_mundo?.HitosCoromoto?.NotificarExplosion(centro, radio);
 			_mundo?.DirectorMision?.NotificarExplosionMision(centro, radio);
 			_mundo?.Vehiculos?.AplicarExplosionAVehiculos(centro, radio, danoMax, fuerzaImpulso, this, origen, vehiculoOrigen);
 			_mundo?.ParqueSantos?.AplicarExplosionAReja(centro, radio, danoMax, fuerzaImpulso, this);
@@ -3613,7 +3894,7 @@ public partial class GestorDestruccion : Node3D
 		SpawnEscombroCaja(pieza.GlobalPosition, tam, mat, empujeInicial, masa: Mathf.Clamp(tam.X * tam.Y * tam.Z * 40.0f, 4.0f, 45.0f));
 	}
 
-	private void SpawnEscombroCaja(Vector3 pos, Vector3 tam, Material mat, Vector3 velocidadInicial, float masa)
+	private void SpawnEscombroCaja(Vector3 pos, Vector3 tam, Material mat, Vector3 velocidadInicial, float masa, int nivelCorte = 0, string tipoMaterial = "")
 	{
 		// Reciclar el escombro más antiguo si alcanzamos el presupuesto de Intel HD 4600
 		while (_escombros.Count >= MaxEscombrosActivos)
@@ -3628,12 +3909,25 @@ public partial class GestorDestruccion : Node3D
 		var rb = new RigidBody3D
 		{
 			Position = pos,
-			Mass = Mathf.Clamp(masa, 1.5f, 45.0f),
+			Mass = Mathf.Clamp(masa, 1.0f, 45.0f),
 			LinearVelocity = velocidadInicial,
 			AngularVelocity = new Vector3((float)GD.RandRange(-6.0, 6.0), (float)GD.RandRange(-6.0, 6.0), (float)GD.RandRange(-6.0, 6.0)),
 			LinearDamp = 0.25f,
 			AngularDamp = 0.35f
 		};
+
+		string tipoRes = !string.IsNullOrEmpty(tipoMaterial)
+			? tipoMaterial
+			: (mat == _matEscombroMadera || mat == _matTroncoArbol ? "madera"
+				: (mat == _matEscombroElectro ? "metal"
+					: (mat == _matEscombroTanqueAzul || mat == _matEscombroTanqueNegro ? "plastico" : "concreto")));
+		Color colMat = mat is StandardMaterial3D sm ? sm.AlbedoColor : new Color(0.55f, 0.54f, 0.52f);
+		rb.SetMeta("es_escombro_interactivo", true);
+		rb.SetMeta("escombro_forma", "caja");
+		rb.SetMeta("escombro_tipo", tipoRes);
+		rb.SetMeta("escombro_nivel", nivelCorte);
+		rb.SetMeta("escombro_tam", tam);
+		rb.SetMeta("escombro_color", colMat);
 
 		rb.AddChild(new MeshInstance3D
 		{
@@ -3824,7 +4118,7 @@ public partial class GestorDestruccion : Node3D
 		}
 	}
 
-	private void SpawnEscombroCilindro(Vector3 pos, float radio, float largo, Material mat, Vector3 velocidadInicial, float masa)
+	private void SpawnEscombroCilindro(Vector3 pos, float radio, float largo, Material mat, Vector3 velocidadInicial, float masa, int nivelCorte = 0)
 	{
 		while (_escombros.Count >= MaxEscombrosActivos)
 		{
@@ -3835,12 +4129,19 @@ public partial class GestorDestruccion : Node3D
 		var rb = new RigidBody3D
 		{
 			Position = pos,
-			Mass = Mathf.Clamp(masa, 1.5f, 35.0f),
+			Mass = Mathf.Clamp(masa, 1.0f, 35.0f),
 			LinearVelocity = velocidadInicial,
 			AngularVelocity = new Vector3((float)GD.RandRange(-5.5, 5.5), (float)GD.RandRange(-5.5, 5.5), (float)GD.RandRange(-5.5, 5.5)),
 			LinearDamp = 0.28f,
 			AngularDamp = 0.38f
 		};
+		Color colMat = mat is StandardMaterial3D sm ? sm.AlbedoColor : new Color(0.36f, 0.24f, 0.14f);
+		rb.SetMeta("es_escombro_interactivo", true);
+		rb.SetMeta("escombro_forma", "cilindro");
+		rb.SetMeta("escombro_tipo", "madera");
+		rb.SetMeta("escombro_nivel", nivelCorte);
+		rb.SetMeta("escombro_tam", new Vector3(radio, largo, radio));
+		rb.SetMeta("escombro_color", colMat);
 		rb.AddChild(new MeshInstance3D
 		{
 			Mesh = _mallaTroncoEscombro,
@@ -3856,7 +4157,7 @@ public partial class GestorDestruccion : Node3D
 		_escombros.Enqueue(new EscombroInfo { Cuerpo = rb, Edad = 0.0f, Dormido = false, HalfY = Mathf.Max(0.15f, largo * 0.5f) });
 	}
 
-	private void SpawnEscombroFollaje(Vector3 pos, float escala, Material mat, Vector3 velocidadInicial)
+	private void SpawnEscombroFollaje(Vector3 pos, float escala, Material mat, Vector3 velocidadInicial, int nivelCorte = 0)
 	{
 		while (_escombros.Count >= MaxEscombrosActivos)
 		{
@@ -3867,12 +4168,19 @@ public partial class GestorDestruccion : Node3D
 		var rb = new RigidBody3D
 		{
 			Position = pos,
-			Mass = 1.6f,
+			Mass = Mathf.Max(0.6f, 1.6f * escala),
 			LinearVelocity = velocidadInicial,
 			AngularVelocity = new Vector3((float)GD.RandRange(-4.0, 4.0), (float)GD.RandRange(-4.0, 4.0), (float)GD.RandRange(-4.0, 4.0)),
 			LinearDamp = 0.45f,
 			AngularDamp = 0.55f
 		};
+		Color colMat = mat is StandardMaterial3D sm ? sm.AlbedoColor : new Color(0.25f, 0.72f, 0.30f);
+		rb.SetMeta("es_escombro_interactivo", true);
+		rb.SetMeta("escombro_forma", "follaje");
+		rb.SetMeta("escombro_tipo", "follaje");
+		rb.SetMeta("escombro_nivel", nivelCorte);
+		rb.SetMeta("escombro_tam", new Vector3(escala, escala, escala));
+		rb.SetMeta("escombro_color", colMat);
 		rb.AddChild(new MeshInstance3D
 		{
 			Mesh = _mallaFollajeEscombro,
@@ -3886,6 +4194,275 @@ public partial class GestorDestruccion : Node3D
 		});
 		AddChild(rb);
 		_escombros.Enqueue(new EscombroInfo { Cuerpo = rb, Edad = 0.0f, Dormido = false, HalfY = Mathf.Max(0.20f, 0.28f * escala) });
+	}
+
+	/// <summary>
+	/// Re-golpear o re-cortar en el aire (o en el suelo) cualquier trozo/tronco/follaje/escombro desprendido:
+	/// - Con filo (Katana, Motosierra, Cuchillo): parte el pedazo en 2 sub-mitades reales que salen volando a los lados (o lo pulveriza si ya era sub-mitad).
+	/// - Con golpe contundente (Puños, Patadas, Palanca) o disparo: lo batea con impulso explosivo o lo hace estallar en partículas si es golpe pesado.
+	/// </summary>
+	public bool ProcesarImpactoEnEscombro(RigidBody3D rb, Vector3 hitPos, Vector3 dirGolpe, bool esCorte, bool esPesado, bool esDisparo, out bool fueAereo, out bool partido)
+	{
+		fueAereo = false;
+		partido = false;
+		if (rb == null || !IsInstanceValid(rb) || !rb.HasMeta("es_escombro_interactivo")) return false;
+		if (rb.HasMeta("escombro_cortado_ya")) return false;
+
+		Vector3 pos = rb.GlobalPosition;
+		float ySuelo = _mundo != null ? _mundo.ObtenerAlturaSuelo(pos.X, pos.Z) : 0.0f;
+		fueAereo = (pos.Y - ySuelo) > 0.34f || rb.LinearVelocity.LengthSquared() > 2.0f;
+
+		// Si golpeas/cortas una pila de madera apilada del concurso en el suelo, TODA la pila salta al aire en abanico!
+		if (rb.HasMeta("escombro_pila_concurso") && !fueAereo)
+		{
+			rb.RemoveMeta("escombro_pila_concurso");
+			Vector3 fwdPop = dirGolpe.LengthSquared() > 0.001f ? dirGolpe.Normalized() : Vector3.Forward;
+			Vector3 sidePop = fwdPop.Cross(Vector3.Up);
+			sidePop = sidePop.LengthSquared() > 0.001f ? sidePop.Normalized() : Vector3.Right;
+			int kPop = 0;
+			foreach (var otro in _escombros)
+			{
+				var orb = otro?.Cuerpo;
+				if (orb == null || !IsInstanceValid(orb) || orb == rb || !orb.HasMeta("escombro_pila_concurso")) continue;
+				if (orb.GlobalPosition.DistanceSquaredTo(pos) > 2.4f * 2.4f) continue;
+				orb.RemoveMeta("escombro_pila_concurso");
+				orb.Freeze = false;
+				orb.Sleeping = false;
+				otro.Dormido = false;
+				otro.Edad = 0.0f;
+				float lat = ((kPop % 2 == 0) ? 1.0f : -1.0f) * (0.65f + (kPop * 0.25f));
+				orb.LinearVelocity = Vector3.Up * (float)GD.RandRange(7.4, 9.5) + fwdPop * (float)GD.RandRange(0.6, 1.5) + sidePop * lat;
+				orb.AngularVelocity = new Vector3((float)GD.RandRange(-4.5, 4.5), (float)GD.RandRange(-3.5, 3.5), (float)GD.RandRange(-4.5, 4.5));
+				kPop++;
+			}
+		}
+
+		string forma = rb.HasMeta("escombro_forma") ? rb.GetMeta("escombro_forma").AsString() : "caja";
+		string tipo = rb.HasMeta("escombro_tipo") ? rb.GetMeta("escombro_tipo").AsString() : "concreto";
+		int nivel = rb.HasMeta("escombro_nivel") ? rb.GetMeta("escombro_nivel").AsInt32() : 0;
+		Vector3 tam = rb.HasMeta("escombro_tam") ? rb.GetMeta("escombro_tam").AsVector3() : new Vector3(0.4f, 0.4f, 0.4f);
+		Color colBase = rb.HasMeta("escombro_color") ? rb.GetMeta("escombro_color").AsColor() : new Color(0.55f, 0.54f, 0.52f);
+
+		Vector3 fwd = dirGolpe.LengthSquared() > 0.001f ? dirGolpe.Normalized() : Vector3.Forward;
+		Vector3 side = fwd.Cross(Vector3.Up);
+		side = side.LengthSquared() > 0.001f ? side.Normalized() : Vector3.Right;
+
+		bool esMetal = tipo == "metal";
+		bool esVidrio = tipo == "vidrio";
+		Color colVfx = esCorte && !esDisparo
+			? (esMetal ? new Color(1.0f, 0.88f, 0.30f, 0.95f) : new Color(colBase.R, colBase.G, colBase.B, 0.92f))
+			: new Color(colBase.R, colBase.G, colBase.B, 0.86f);
+
+		// Partir o pulverizar si es filo (Katana / Motosierra / Cuchillo) o golpe pesado sobre material frágil/madera/follaje
+		bool debePartir = esCorte || (esPesado && (tipo == "follaje" || tipo == "vidrio" || tipo == "madera" || tipo == "plastico"));
+
+		if (debePartir)
+		{
+			rb.SetMeta("escombro_cortado_ya", true);
+			Vector3 velBase = rb.LinearVelocity * 0.35f + fwd * (esPesado ? 6.8f : 4.8f) + Vector3.Up * (fueAereo ? 3.2f : 2.6f);
+
+			// Destello de corte y nube de astillas/pétalos/cristales
+			if (esCorte)
+			{
+				CrearPuffVfx(hitPos, Vector3.Up * 1.1f + fwd * 1.4f, 0.14f, 0.62f, 0.22f, new Color(0.32f, 1.0f, 0.64f, 0.95f), true);
+			}
+			int nPuffs = tipo == "follaje" ? 5 : 3;
+			for (int i = 0; i < nPuffs; i++)
+			{
+				Vector3 dP = (fwd * 0.5f + new Vector3((float)GD.RandRange(-1.0, 1.0), (float)GD.RandRange(0.2, 1.1), (float)GD.RandRange(-1.0, 1.0))).Normalized();
+				CrearPuffVfx(pos + dP * 0.12f, dP * (float)GD.RandRange(2.2, 5.2), 0.16f, 0.88f, 0.42f, colVfx, esMetal);
+			}
+
+			if (esVidrio) _audio?.ReproducirVidrioRoto(pos);
+			else if (esMetal) _audio?.ReproducirChispaElectrica(pos);
+			else _audio?.ReproducirImpacto();
+
+			// Si es nivel 0 y suficientemente grande: dividir en 2 mitades reales que salen despedidas!
+			bool puedeSubdividir = nivel == 0 && (forma == "follaje" ? tam.X >= 0.55f : (forma == "cilindro" ? tam.Y >= 0.48f : tam.Length() >= 0.42f));
+			if (puedeSubdividir)
+			{
+				partido = true;
+				Material matHijo = tipo == "madera" ? _matTroncoArbol : CrearMat(colBase, esMetal ? 0.45f : 0.90f);
+				for (int s = -1; s <= 1; s += 2)
+				{
+					Vector3 offset = side * (0.16f * s);
+					Vector3 velHijo = velBase + side * (s * (float)GD.RandRange(2.4, 4.4)) + Vector3.Up * (float)GD.RandRange(0.6, 1.8);
+					if (forma == "cilindro")
+					{
+						SpawnEscombroCilindro(pos + offset, tam.X * 0.88f, tam.Y * 0.52f, matHijo, velHijo, rb.Mass * 0.48f, nivelCorte: 1);
+					}
+					else if (forma == "follaje")
+					{
+						SpawnEscombroFollaje(pos + offset, tam.X * 0.58f, matHijo, velHijo, nivelCorte: 1);
+					}
+					else
+					{
+						Vector3 tamH = new Vector3(
+							Mathf.Max(0.12f, tam.X * 0.58f),
+							Mathf.Max(0.12f, tam.Y * 0.72f),
+							Mathf.Max(0.12f, tam.Z * 0.72f)
+						);
+						SpawnEscombroCaja(pos + offset, tamH, matHijo, velHijo, rb.Mass * 0.48f, nivelCorte: 1, tipoMaterial: tipo);
+					}
+				}
+			}
+
+			rb.QueueFree();
+			return true;
+		}
+		else
+		{
+			// Bateo contundente en el aire (puños, patadas ligeras, bala): sale disparado girando con estela!
+			rb.Freeze = false;
+			rb.Sleeping = false;
+			float fuerza = esDisparo ? 10.5f : (esPesado ? 14.5f : 9.8f);
+			Vector3 imp = (fwd * fuerza + Vector3.Up * (fueAereo ? 4.8f : 3.6f)) * Mathf.Clamp(rb.Mass, 1.0f, 8.0f);
+			rb.ApplyCentralImpulse(imp);
+			rb.ApplyTorqueImpulse(side * (fuerza * 0.8f));
+			CrearPuffVfx(hitPos, fwd * 2.4f + Vector3.Up * 1.1f, 0.14f, 0.58f, 0.28f, colVfx, esMetal);
+			if (esMetal) _audio?.ReproducirChispaElectrica(pos);
+			else _audio?.ReproducirImpacto();
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Genera una pila de troncos y tablones de madera apilados (Concurso de Corte Aéreo):
+	/// el primer golpe, corte o Patada Baja lanza toda la pila al aire en abanico para rebanarla en vuelo!
+	/// </summary>
+	public void SpawnPilaMaderaConcurso(Vector3 centro, int piezas = 6)
+	{
+		float yS = _mundo != null ? _mundo.ObtenerAlturaSuelo(centro.X, centro.Z) : centro.Y;
+		int count = Mathf.Clamp(piezas, 3, 8);
+		for (int i = 0; i < count; i++)
+		{
+			int fila = i < 3 ? 0 : (i < 5 ? 1 : 2);
+			int colIdx = fila == 0 ? (i - 1) : (fila == 1 ? (i - 3) : 0);
+			float xOff = fila == 0 ? (colIdx * 0.34f) : (fila == 1 ? (colIdx == 0 ? -0.17f : 0.17f) : 0.0f);
+			float yOff = 0.14f + fila * 0.24f;
+			Vector3 p = new Vector3(centro.X + xOff, yS + yOff, centro.Z + (float)GD.RandRange(-0.10, 0.10));
+
+			bool esTronco = (i % 2 == 0);
+			if (esTronco)
+			{
+				SpawnEscombroCilindro(p, 0.13f, 0.88f, _matTroncoArbol, new Vector3(0.0f, 0.2f, 0.0f), masa: 3.4f, nivelCorte: 0);
+			}
+			else
+			{
+				SpawnEscombroCaja(p, new Vector3(0.24f, 0.16f, 0.92f), _matEscombroMadera, new Vector3(0.0f, 0.2f, 0.0f), masa: 3.0f, nivelCorte: 0, tipoMaterial: "madera");
+			}
+			// Marcar la pieza recién creada como parte de la pila del concurso
+			EscombroInfo ultimo = null;
+			foreach (var e in _escombros) ultimo = e;
+			if (ultimo?.Cuerpo != null && IsInstanceValid(ultimo.Cuerpo))
+			{
+				ultimo.Cuerpo.SetMeta("escombro_pila_concurso", true);
+				ultimo.Cuerpo.Rotation = new Vector3(Mathf.Pi * 0.5f, (float)GD.RandRange(-0.18, 0.18), 0.0f);
+			}
+		}
+		CrearPuffVfx(new Vector3(centro.X, yS + 0.3f, centro.Z), Vector3.Up * 1.4f, 0.28f, 1.1f, 0.38f, new Color(0.86f, 0.70f, 0.42f, 0.72f), false);
+	}
+
+	/// <summary>
+	/// Patada Baja Lanzadora: levanta todos los escombros/troncos/madera apilada cerca del suelo frente al jugador
+	/// en un arco vertical limpio (+7.8 a +9.6 m/s) para cortarlos en pleno aire!
+	/// </summary>
+	public int LanzarEscombrosAlAireDesdePatada(Vector3 origen, Vector3 fwd, float radio = 3.8f)
+	{
+		Vector3 dirF = new Vector3(fwd.X, 0.0f, fwd.Z);
+		dirF = dirF.LengthSquared() > 0.001f ? dirF.Normalized() : Vector3.Forward;
+		Vector3 side = dirF.Cross(Vector3.Up);
+		side = side.LengthSquared() > 0.001f ? side.Normalized() : Vector3.Right;
+
+		float rSq = radio * radio;
+		int lanzados = 0;
+		foreach (var esc in _escombros)
+		{
+			var rb = esc?.Cuerpo;
+			if (rb == null || !IsInstanceValid(rb) || !rb.HasMeta("es_escombro_interactivo")) continue;
+			if (rb.HasMeta("escombro_cortado_ya")) continue;
+
+			Vector3 p = rb.GlobalPosition;
+			Vector3 d = p - origen;
+			float dXZSq = d.X * d.X + d.Z * d.Z;
+			if (dXZSq > rSq || Mathf.Abs(d.Y) > 2.2f) continue;
+
+			// Debe estar frente o muy cerca del pie (nunca detrás lejos)
+			if (dXZSq > 0.64f)
+			{
+				Vector2 dNorm = new Vector2(d.X, d.Z).Normalized();
+				if (dNorm.Dot(new Vector2(dirF.X, dirF.Z)) < -0.15f) continue;
+			}
+
+			rb.RemoveMeta("escombro_pila_concurso");
+			rb.Freeze = false;
+			rb.Sleeping = false;
+			esc.Dormido = false;
+			esc.Edad = 0.0f;
+
+			float abanico = ((lanzados % 2 == 0) ? 1.0f : -1.0f) * Mathf.Clamp(0.45f + lanzados * 0.22f, 0.45f, 1.85f);
+			rb.LinearVelocity = Vector3.Up * (float)GD.RandRange(7.8, 9.7) + dirF * (float)GD.RandRange(1.0, 2.0) + side * abanico;
+			rb.AngularVelocity = new Vector3((float)GD.RandRange(-5.0, 5.0), (float)GD.RandRange(-3.5, 3.5), (float)GD.RandRange(-5.0, 5.0));
+			lanzados++;
+		}
+
+		if (lanzados > 0)
+		{
+			CrearPuffVfx(origen + dirF * 1.15f + Vector3.Up * 0.25f, Vector3.Up * 2.8f + dirF * 1.6f, 0.28f, 1.25f, 0.36f, new Color(0.95f, 0.86f, 0.54f, 0.82f), false);
+			_audio?.ReproducirImpacto();
+		}
+		return lanzados;
+	}
+
+	/// <summary>
+	/// Combo Especial Slow-Mo ("TORMENTA DE CORTES"):
+	/// Onda de choque dorada/esmeralda + estelas luminosas ligeras que rebanan TODOS los escombros
+	/// y golpean enemigos en un radio de 8m simultáneamente.
+	/// </summary>
+	public int EjecutarTormentaDeCortesAereos(Vector3 centro, Vector3 fwd, float radio = 8.0f)
+	{
+		Vector3 dirF = fwd.LengthSquared() > 0.001f ? fwd.Normalized() : Vector3.Forward;
+		CrearOndaChoqueHorizontal(centro + Vector3.Up * 1.1f, radio * 1.15f, 0.65f);
+		CrearOndaChoqueHorizontal(centro + Vector3.Up * 1.9f, radio * 0.85f, 0.48f);
+		CrearFlashLuzTemporal(centro + Vector3.Up * 1.4f, radio * 1.5f, 5.5f, 0.35f);
+
+		// Estelas luminosas radiales optimizadas (6 puffs rápidos)
+		for (int k = 0; k < 6; k++)
+		{
+			float ang = k * (Mathf.Tau / 6.0f);
+			Vector3 dR = new Vector3(Mathf.Cos(ang), 0.22f, Mathf.Sin(ang));
+			CrearPuffVfx(centro + Vector3.Up * 1.15f + dR * 1.2f, dR * 6.5f, 0.24f, 1.25f, 0.42f,
+				(k % 2 == 0) ? new Color(0.24f, 1.0f, 0.68f, 0.96f) : new Color(1.0f, 0.88f, 0.22f, 0.96f), true);
+		}
+
+		// Snapshot de escombros en el radio para rebanarlos todos sin mutar la colección mientras iteramos
+		var objetivos = new List<RigidBody3D>();
+		float rSq = radio * radio;
+		foreach (var esc in _escombros)
+		{
+			var rb = esc?.Cuerpo;
+			if (rb == null || !IsInstanceValid(rb) || !rb.HasMeta("es_escombro_interactivo") || rb.HasMeta("escombro_cortado_ya")) continue;
+			if (rb.GlobalPosition.DistanceSquaredTo(centro) <= rSq)
+			{
+				objetivos.Add(rb);
+			}
+		}
+
+		int cortados = 0;
+		foreach (var rb in objetivos)
+		{
+			if (!IsInstanceValid(rb)) continue;
+			Vector3 dirObj = (rb.GlobalPosition - centro);
+			dirObj = dirObj.LengthSquared() > 0.01f ? dirObj.Normalized() : dirF;
+			if (ProcesarImpactoEnEscombro(rb, rb.GlobalPosition, dirObj, esCorte: true, esPesado: true, esDisparo: false, out _, out _))
+			{
+				cortados++;
+			}
+		}
+
+		// También rebana hostiles cercanos dentro de 6.5m!
+		_combate?.AplicarExplosionAEnemigos(centro + Vector3.Up * 1.0f, 6.5f, 140.0f, 10.0f);
+		return cortados;
 	}
 
 	public void CrearEscombrosPoste(Vector3 centro)
@@ -4343,6 +4920,12 @@ public partial class GestorDestruccion : Node3D
 			else
 			{
 				g.Velocidad += Vector3.Down * 18.5f * dt;
+			}
+			// Viento real empujando granadas/humo en vuelo (ignorado bajo techo)
+			if (_mundo?.Clima != null && !_mundo.Clima.PuntoBajoTechoEdificio(g.Posicion + Vector3.Up * 0.4f))
+			{
+				Vector3 vM = _mundo.Clima.ObtenerVectorVientoMundo();
+				if (vM.LengthSquared() > 1.0f) g.Velocidad += vM * (g.EsAntitanqueRkg3 ? 0.24f : 0.12f) * dt;
 			}
 
 			Vector3 sigPos = g.Posicion + g.Velocidad * dt;

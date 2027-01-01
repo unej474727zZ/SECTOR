@@ -2300,8 +2300,8 @@ public partial class EfectosCinematicosMision : CanvasLayer
 				? new Color(0.46f, 1.0f, 0.78f, 0.98f)
 				: new Color(0.54f, 0.95f, 1.0f, 0.92f);
 			string txtChip = locked
-				? $"🎯 AUTOFIRE 30mm · FIJADO: {_indPuma.BlancoAutoFire}"
-				: "🎯 AUTOFIRE 30mm · ESCANEANDO ENEMIGOS";
+				? $"🎯 AUTOFIRE 9 CAÑONES · FIJADO: {_indPuma.BlancoAutoFire}"
+				: "🎯 AUTOFIRE 9 CAÑONES · ESCANEANDO ENEMIGOS";
 			int fChip = Mathf.Max(11, Mathf.RoundToInt(12.5f * s));
 			Vector2 cSz = font.GetStringSize(txtChip, HorizontalAlignment.Left, -1, fChip);
 			float bw = cSz.X + 26.0f * s;

@@ -47,7 +47,24 @@ public partial class MiniMapaRadar : Control
 	private Control _rippleOverlay;
 
 	public bool MapaGrandeAbierto { get; private set; } = false;
+	public bool ModoSinRadar { get; private set; } = false;
 	public bool SenalRadarPerdida { get; set; } = false;
+
+	public void EstablecerModoSinRadar(bool sinRadar, bool ocultarBinoculares = false)
+	{
+		ModoSinRadar = sinRadar;
+		if (sinRadar)
+		{
+			MapaGrandeAbierto = false;
+			if (_bigMapPanel != null) _bigMapPanel.Visible = false;
+		}
+		if (_minimapPanel != null) _minimapPanel.Visible = !sinRadar;
+		if (_minimapCanvas != null) _minimapCanvas.Visible = !sinRadar;
+		if (_btnBinoculares != null) _btnBinoculares.Visible = !ocultarBinoculares;
+		if (_btnBinocCanvas != null) _btnBinocCanvas.Visible = !ocultarBinoculares;
+		_lastVpSize = Vector2.Zero;
+		SincronizarLayout();
+	}
 	public string TextoRadarMision { get; set; } = "";
 	public Vector3? ObjetivoMisionPos { get; set; }
 	public Color ObjetivoMisionColor { get; set; } = new Color(1.0f, 0.22f, 0.18f, 0.98f);
@@ -125,6 +142,7 @@ public partial class MiniMapaRadar : Control
 
 	public void AlternarMapaGrande(Vector2? posToque = null)
 	{
+		if (ModoSinRadar) return;
 		ulong nowMs = Time.GetTicksMsec();
 		if (nowMs - _ultimoToggleMs < 180) return;
 		_ultimoToggleMs = nowMs;
@@ -289,7 +307,9 @@ public partial class MiniMapaRadar : Control
 		if (_btnBinoculares != null)
 		{
 			Vector2 binSz = new Vector2(Mathf.Round(68.0f * s), Mathf.Round(48.0f * s));
-			_btnBinoculares.Position = new Vector2(vp.X - pad - side * 0.5f - binSz.X * 0.5f, Mathf.Round(12.0f * s) + side + Mathf.Round(4.0f * s));
+			float binY = ModoSinRadar ? Mathf.Round(14.0f * s) : (Mathf.Round(12.0f * s) + side + Mathf.Round(4.0f * s));
+			float binX = ModoSinRadar ? (vp.X - pad - binSz.X) : (vp.X - pad - side * 0.5f - binSz.X * 0.5f);
+			_btnBinoculares.Position = new Vector2(binX, binY);
 			_btnBinoculares.Size = binSz;
 			if (_btnBinocCanvas != null)
 			{
@@ -565,7 +585,8 @@ public partial class MiniMapaRadar : Control
 			// Centrado arriba para no pisar ni las etiquetas superiores izquierdas del HUD ni el minimapa derecho
 			int deg = Mathf.PosMod(Mathf.RoundToInt(Mathf.RadToDeg(pYaw)), 360);
 			string dirLbl = ObtenerEtiquetaRumbo(deg);
-			string hdrTxt = $"MAPA TÁCTICO LA COROMOTO  //  RUMBO {deg:D3}° {dirLbl}";
+			string sectorMapa = Mundo.ObtenerSectorEnPosicion(pPos).ToUpperInvariant();
+			string hdrTxt = $"MAPA TÁCTICO {sectorMapa}  //  RUMBO {deg:D3}° {dirLbl}";
 			float hdrW = font.GetStringSize(hdrTxt, HorizontalAlignment.Left, -1, fsHdr).X;
 			DibujarTextoContraste(_bigMapCanvas, font, new Vector2((sz.X - hdrW) * 0.5f, 20.0f * fsScale), hdrTxt, fsHdr, ColWhiteNeon, outHdr);
 
@@ -710,6 +731,80 @@ public partial class MiniMapaRadar : Control
 			}
 		}
 
+		// 4A. POIs Tácticos Clave: Hospitales (✚ verde), Talleres Compra de Autos ($ dorado, 1 por sector) y Concurso de Corte Aéreo (✂ cian)
+		var pois = _mundo.Tactico?.ObtenerPois();
+		if (pois != null && !SistemaMisiones.EnModoMision)
+		{
+			bool conduciendoAutoRobado = _jugador != null && _jugador.EnVehiculoUrbano && _jugador.VehiculoActual != null && !_jugador.VehiculoActual.EsAutobus;
+			Font fPoi = ThemeDB.FallbackFont;
+			SistemaTacticoMaracay.PoiEstado chopMasCercano = null;
+			float chopMejorSq = float.MaxValue;
+			if (conduciendoAutoRobado)
+			{
+				foreach (var poi in pois)
+				{
+					if (poi.Tipo != SistemaTacticoMaracay.TipoPoi.CompraAutos) continue;
+					float dSq = new Vector2(poi.Posicion.X - pPos.X, poi.Posicion.Z - pPos.Z).LengthSquared();
+					if (dSq < chopMejorSq) { chopMejorSq = dSq; chopMasCercano = poi; }
+				}
+			}
+
+			foreach (var poi in pois)
+			{
+				if (poi.Tipo != SistemaTacticoMaracay.TipoPoi.Medico &&
+					poi.Tipo != SistemaTacticoMaracay.TipoPoi.CompraAutos &&
+					poi.Tipo != SistemaTacticoMaracay.TipoPoi.ConcursoCorte) continue;
+				Vector2 pp = Xform(poi.Posicion.X, poi.Posicion.Z);
+				int distP = Mathf.RoundToInt(new Vector2(poi.Posicion.X - pPos.X, poi.Posicion.Z - pPos.Z).Length());
+				bool esCompra = poi.Tipo == SistemaTacticoMaracay.TipoPoi.CompraAutos;
+				bool esConcurso = poi.Tipo == SistemaTacticoMaracay.TipoPoi.ConcursoCorte;
+				Color colPoi = esCompra
+					? new Color(1.0f, 0.88f, 0.16f, 0.98f)
+					: (esConcurso ? new Color(0.24f, 0.96f, 1.0f, 0.98f) : new Color(0.22f, 1.0f, 0.52f, 0.98f));
+				string simPoi = esCompra ? "$" : (esConcurso ? "✂" : "+");
+
+				if (bounds.HasPoint(pp))
+				{
+					float rP = esGrande ? 7.0f : 4.8f;
+					if ((esCompra && conduciendoAutoRobado) || (!esCompra && !esConcurso && _jugador != null && _jugador.RequiereEnfermeria) || esConcurso)
+					{
+						canvas.DrawCircle(pp, rP * (1.85f + pulse * 0.65f), new Color(colPoi.R, colPoi.G, colPoi.B, 0.28f));
+					}
+					canvas.DrawCircle(pp, rP + 1.4f, ColOutlineSentinel);
+					canvas.DrawCircle(pp, rP, colPoi);
+					if (fPoi != null)
+					{
+						int fsSym = esGrande ? 12 : 9;
+						DibujarTextoContraste(canvas, fPoi, pp + new Vector2(-fsSym * 0.30f, fsSym * 0.35f), simPoi, fsSym, Colors.Black, 1);
+						if (esGrande)
+						{
+							DibujarTextoContraste(canvas, fPoi, pp + new Vector2(rP + 6, 4), $"{poi.NombreCorto} ({distP}m)", fsLbl, colPoi, 3);
+						}
+					}
+				}
+				else if (esCompra && conduciendoAutoRobado && poi == chopMasCercano)
+				{
+					// Puntero dorado en el borde del radar al Taller Clandestino MÁS CERCANO de tu sector!
+					Vector2 dirC = (pp - center);
+					if (dirC.LengthSquared() > 1.0f)
+					{
+						dirC = dirC.Normalized();
+						float padC = esGrande ? 24.0f : 8.0f;
+						float hxC = Mathf.Max(10.0f, bounds.Size.X * 0.5f - padC);
+						float hyC = Mathf.Max(10.0f, bounds.Size.Y * 0.5f - padC);
+						float txC = Mathf.Abs(dirC.X) > 1e-4f ? hxC / Mathf.Abs(dirC.X) : 1e6f;
+						float tyC = Mathf.Abs(dirC.Y) > 1e-4f ? hyC / Mathf.Abs(dirC.Y) : 1e6f;
+						Vector2 edgeC = center + dirC * Mathf.Min(txC, tyC);
+						canvas.DrawCircle(edgeC, (esGrande ? 9.0f : 5.5f) * (1.1f + pulse * 0.3f), new Color(1.0f, 0.88f, 0.16f, 0.32f));
+						if (fPoi != null)
+						{
+							DibujarTextoContraste(canvas, fPoi, edgeC + new Vector2(-4, 4), esGrande ? $"$ VENDER {distP}m" : "$", esGrande ? fsLbl : 11, colPoi, 3);
+						}
+					}
+				}
+			}
+		}
+
 		// 4B. Tanques T-72 (dorados) y Blindado Hostil (rojo pulsante) en La Coromoto
 		// En partida VPS, el T-72 está escondido -> NO aparece en el radar hasta que alguien lo encuentre/ocupe o esté a < 28m
 		bool ocultarT72Vps = _jugador != null && _jugador.EsPartidaVps;
@@ -735,7 +830,7 @@ public partial class MiniMapaRadar : Control
 				if (esGrande && font != null && !t.Ocupado)
 				{
 					int distM = Mathf.RoundToInt(new Vector2(t.GlobalPosition.X - pPos.X, t.GlobalPosition.Z - pPos.Z).Length());
-					string tag = t.EsHostil ? $"MBT HOSTIL ({distM}m)" : $"T-72 ({distM}m)";
+					string tag = t.EsHostil ? $"MBT HOSTIL ({distM}m)" : $"T-80BVM ({distM}m)";
 					DibujarTextoContraste(canvas, font, tp + new Vector2(10, 4), tag, fsLbl, colT, 3);
 				}
 			}

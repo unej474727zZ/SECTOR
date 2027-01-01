@@ -19,6 +19,227 @@ using System.Collections.Generic;
 ///    - Puerta peatonal blanca abatible hacia ADENTRO + interior sellado bajo demanda.
 /// 5) FETRARAGUA (#82, #34, cerco y valla real), Muro perimetral blanco "SE VENDE TERRENO" y Casa rosada esquina Iglesia (#908).
 /// </summary>
+/// <summary>
+/// NPC sólido e interactivo dentro de los hitos locales (Panadería, Carpintería, etc.):
+/// - Colisión real Jolt en capa 4 (bloquea al jugador para jamás atravesarlo).
+/// - Recibe golpes Kung Fu, Katana, cuchillo, palanca, balas, explosiones y corotos lanzados con HP real, empuje y derribo.
+/// </summary>
+public partial class NpcHitoInteractivo : CharacterBody3D
+{
+	public bool Muerto { get; private set; } = false;
+	public float Hp { get; private set; } = 55.0f;
+	public float HpMax { get; private set; } = 55.0f;
+	public bool EsTrabajador { get; private set; }
+	public float Fase { get; private set; }
+	public float VelAnim { get; private set; }
+
+	private Mundo _mundo;
+	private Node3D _cuerpo;
+	private Node3D _brazoIzq;
+	private Node3D _brazoDer;
+	private Node3D _cabeza;
+	private MeshInstance3D _barraHpBg;
+	private MeshInstance3D _barraHp;
+	private float _gravedad = 18.0f;
+	private float _timerStagger = 0.0f;
+	private Vector3 _rotCaidaObjetivo = Vector3.Zero;
+	private bool _activoColision = false;
+
+	public void Inicializar(
+		Mundo mundo,
+		Vector3 posLocal,
+		float yawRad,
+		Color colCamisa,
+		Color colPant,
+		Color colPiel,
+		Color? colDelantal,
+		bool gorroBlanco,
+		bool esTrabajador,
+		float fase)
+	{
+		_mundo = mundo;
+		EsTrabajador = esTrabajador;
+		Fase = fase;
+		VelAnim = esTrabajador ? 3.4f : 1.7f;
+		_gravedad = ProjectSettings.GetSetting("physics/3d/default_gravity").AsSingle();
+		if (_gravedad < 5.0f) _gravedad = 18.0f;
+
+		Position = posLocal;
+		Rotation = new Vector3(0.0f, yawRad, 0.0f);
+		CollisionLayer = 0; // Se activa junto al interior en EstablecerColisionInterior
+		CollisionMask = 0;
+		FloorMaxAngle = Mathf.DegToRad(50.0f);
+
+		_cuerpo = new Node3D { Name = "VisualNpcHito" };
+		AddChild(_cuerpo);
+
+		var matCam = new StandardMaterial3D { AlbedoColor = colCamisa, Roughness = 0.85f };
+		var matPan = new StandardMaterial3D { AlbedoColor = colPant, Roughness = 0.88f };
+		var matPiel = new StandardMaterial3D { AlbedoColor = colPiel, Roughness = 0.78f };
+		var matPelo = new StandardMaterial3D { AlbedoColor = new Color(0.11f, 0.09f, 0.08f), Roughness = 0.90f };
+
+		_cuerpo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.78f, 0.17f) }, Position = new Vector3(-0.11f, 0.39f, 0.0f), MaterialOverride = matPan, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_cuerpo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.78f, 0.17f) }, Position = new Vector3(0.11f, 0.39f, 0.0f), MaterialOverride = matPan, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_cuerpo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.56f, 0.24f) }, Position = new Vector3(0.0f, 1.06f, 0.0f), MaterialOverride = matCam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+
+		if (colDelantal.HasValue)
+		{
+			_cuerpo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.38f, 0.62f, 0.05f) }, Position = new Vector3(0.0f, 0.86f, 0.13f), MaterialOverride = new StandardMaterial3D { AlbedoColor = colDelantal.Value, Roughness = 0.82f }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		}
+
+		_cabeza = new Node3D { Position = new Vector3(0.0f, 1.38f, 0.0f) };
+		_cuerpo.AddChild(_cabeza);
+		_cabeza.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.24f, 0.26f, 0.24f) }, Position = new Vector3(0.0f, 0.13f, 0.0f), MaterialOverride = matPiel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_cabeza.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.26f, 0.10f, 0.26f) }, Position = new Vector3(0.0f, 0.25f, 0.0f), MaterialOverride = gorroBlanco ? new StandardMaterial3D { AlbedoColor = new Color(0.97f, 0.97f, 0.96f), Roughness = 0.78f } : matPelo, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+
+		_brazoIzq = new Node3D { Position = new Vector3(-0.27f, 1.28f, 0.0f) };
+		_brazoIzq.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.12f, 0.52f, 0.13f) }, Position = new Vector3(0.0f, -0.24f, 0.0f), MaterialOverride = matCam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_cuerpo.AddChild(_brazoIzq);
+
+		_brazoDer = new Node3D { Position = new Vector3(0.27f, 1.28f, 0.0f) };
+		_brazoDer.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.12f, 0.52f, 0.13f) }, Position = new Vector3(0.0f, -0.24f, 0.0f), MaterialOverride = matCam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+		_cuerpo.AddChild(_brazoDer);
+
+		_barraHpBg = new MeshInstance3D
+		{
+			Mesh = new BoxMesh { Size = new Vector3(0.56f, 0.06f, 0.02f) },
+			Position = new Vector3(0.0f, 1.86f, 0.0f),
+			MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.08f, 0.08f, 0.10f, 0.82f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			Visible = false
+		};
+		_cuerpo.AddChild(_barraHpBg);
+		_barraHp = new MeshInstance3D
+		{
+			Mesh = new BoxMesh { Size = new Vector3(0.52f, 0.045f, 0.024f) },
+			Position = new Vector3(0.0f, 1.86f, 0.01f),
+			MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.96f, 0.24f, 0.18f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			Visible = false
+		};
+		_cuerpo.AddChild(_barraHp);
+
+		AddChild(new CollisionShape3D
+		{
+			Position = new Vector3(0.0f, 0.86f, 0.0f),
+			Shape = new CapsuleShape3D { Radius = 0.32f, Height = 1.72f }
+		});
+		SetPhysicsProcess(false);
+	}
+
+	public void EstablecerActivoColision(bool activo)
+	{
+		_activoColision = activo;
+		CollisionLayer = (activo && !Muerto) ? 4u : 0u;
+		CollisionMask = activo ? (1u | 4u) : 0u;
+		if (!activo) SetPhysicsProcess(false);
+		else if (Muerto || _timerStagger > 0.0f) SetPhysicsProcess(true);
+	}
+
+	public void AnimarIdle(float t)
+	{
+		if (Muerto || _timerStagger > 0.0f) return;
+		float s = Mathf.Sin(t * VelAnim + Fase);
+		if (EsTrabajador)
+		{
+			if (_brazoDer != null) _brazoDer.Rotation = new Vector3(-0.65f + s * 0.35f, 0.0f, 0.0f);
+			if (_brazoIzq != null) _brazoIzq.Rotation = new Vector3(-0.45f - s * 0.20f, 0.0f, 0.0f);
+		}
+		else
+		{
+			if (_brazoDer != null) _brazoDer.Rotation = new Vector3(-0.18f + s * 0.14f, 0.0f, 0.0f);
+		}
+		if (_cabeza != null) _cabeza.Rotation = new Vector3(0.0f, Mathf.Sin(t * 0.9f + Fase) * 0.24f, 0.0f);
+	}
+
+	public bool RecibirDano(float dano, Vector3 puntoImpacto, Vector3 impulso, bool esExplosion = false)
+	{
+		if (Muerto) return false;
+		bool headshot = !esExplosion && (puntoImpacto.Y >= GlobalPosition.Y + 1.32f);
+		float danoFinal = headshot ? dano * 2.2f : dano;
+		Hp -= danoFinal;
+
+		_mundo?.Gestor?.Audio?.ReproducirPanicoMultitud(0.88f, GlobalPosition);
+		_mundo?.Gestor?.CrearPuffVfx(puntoImpacto, Vector3.Up * 1.1f + (impulso.LengthSquared() > 0.05f ? impulso.Normalized() * 1.4f : Vector3.Zero), 0.14f, 0.48f, 0.24f, new Color(0.88f, 0.12f, 0.10f, 0.90f), false);
+
+		SetPhysicsProcess(true);
+		if (Hp > 0.0f)
+		{
+			_timerStagger = 0.55f;
+			if (_barraHpBg != null) _barraHpBg.Visible = true;
+			if (_barraHp != null)
+			{
+				_barraHp.Visible = true;
+				float frac = Mathf.Clamp(Hp / Mathf.Max(1.0f, HpMax), 0.06f, 1.0f);
+				_barraHp.Scale = new Vector3(frac, 1.0f, 1.0f);
+			}
+			if (impulso.LengthSquared() > 0.05f)
+			{
+				Vector3 impClamped = impulso.LimitLength(8.5f);
+				Velocity = new Vector3(impClamped.X, Mathf.Max(Velocity.Y, Mathf.Clamp(impClamped.Y * 0.45f, 0.5f, 3.2f)), impClamped.Z);
+			}
+			if (_brazoIzq != null) _brazoIzq.Rotation = new Vector3(-2.3f, 0.0f, 0.35f);
+			if (_brazoDer != null) _brazoDer.Rotation = new Vector3(-2.3f, 0.0f, -0.35f);
+			return false;
+		}
+
+		Muerto = true;
+		CollisionLayer = 0;
+		if (_barraHpBg != null) _barraHpBg.Visible = false;
+		if (_barraHp != null) _barraHp.Visible = false;
+		Vector3 impM = impulso.LengthSquared() > 0.05f ? impulso.LimitLength(esExplosion ? 13.0f : 7.5f) : (GlobalTransform.Basis.Z * 2.4f);
+		Velocity = new Vector3(impM.X * 0.55f, esExplosion ? 3.8f : 1.6f, impM.Z * 0.55f);
+		float signo = GD.Randf() > 0.5f ? 1.0f : -1.0f;
+		_rotCaidaObjetivo = new Vector3(signo * Mathf.DegToRad(86.0f), 0.0f, (float)GD.RandRange(-0.22, 0.22));
+		_mundo?.Gestor?.Audio?.ReproducirGolpeNpcSuelo(GlobalPosition, retrasoSeg: 0.18f);
+		return true;
+	}
+
+	public override void _PhysicsProcess(double delta)
+	{
+		if (!_activoColision) return;
+		float dt = (float)delta;
+		Vector3 v = Velocity;
+		if (!IsOnFloor()) v.Y -= _gravedad * dt;
+		else
+		{
+			v.Y = -0.25f;
+			v.X = Mathf.MoveToward(v.X, 0.0f, 14.0f * dt);
+			v.Z = Mathf.MoveToward(v.Z, 0.0f, 14.0f * dt);
+		}
+		Velocity = v;
+		MoveAndSlide();
+
+		if (!Muerto && IsOnFloor() && (v.X * v.X + v.Z * v.Z) > 0.16f)
+		{
+			_mundo?.Clima?.Nieve?.RegistrarPasoNieve(GetInstanceId(), GlobalPosition, new Vector3(v.X, 0.0f, v.Z), esProne: false);
+		}
+
+		if (Muerto)
+		{
+			if (_cuerpo != null)
+			{
+				_cuerpo.Rotation = _cuerpo.Rotation.Lerp(_rotCaidaObjetivo, Mathf.Clamp(dt * 11.0f, 0.0f, 1.0f));
+				_cuerpo.Position = _cuerpo.Position.Lerp(new Vector3(0.0f, 0.14f, 0.0f), Mathf.Clamp(dt * 11.0f, 0.0f, 1.0f));
+			}
+			if (IsOnFloor() && Velocity.LengthSquared() < 0.04f && _cuerpo != null && _cuerpo.Rotation.DistanceTo(_rotCaidaObjetivo) < 0.03f)
+			{
+				SetPhysicsProcess(false);
+			}
+			return;
+		}
+
+		if (_timerStagger > 0.0f)
+		{
+			_timerStagger = Mathf.Max(0.0f, _timerStagger - dt);
+			if (_timerStagger <= 0.0f && IsOnFloor() && Velocity.LengthSquared() < 0.04f)
+			{
+				SetPhysicsProcess(false);
+			}
+		}
+	}
+}
+
 public partial class HitosCoromotoManager : Node3D
 {
 	private Mundo _mundo;
@@ -54,6 +275,7 @@ public partial class HitosCoromotoManager : Node3D
 		public string EtiquetaAbrir;
 		public string EtiquetaCerrar;
 		public bool Abierta;
+		public bool CerradaConLlave;
 		public bool OverrideManualHorario;
 		public float Progreso;
 		public float Objetivo;
@@ -82,23 +304,11 @@ public partial class HitosCoromotoManager : Node3D
 
 	private readonly List<AccesoHito> _accesos = new();
 
-	// NPCs articulados ultra-ligeros (solo se mueven cuando su edificio está hidratado bajo demanda!)
-	private sealed class NpcHitoLigero
-	{
-		public Node3D Raiz;
-		public Node3D BrazoIzq;
-		public Node3D BrazoDer;
-		public Node3D Cabeza;
-		public float Fase;
-		public float VelAnim;
-		public bool EsTrabajador;
-	}
-
 	// Estado bajo demanda: Panadería (#517)
 	private Mundo.EdificioRegistro _regPanaderia;
 	private Vector2 _centroPanaderiaXZ;
 	private Node3D _interiorPanaderia;
-	private readonly List<NpcHitoLigero> _npcsPanaderia = new();
+	private readonly List<NpcHitoInteractivo> _npcsPanaderia = new();
 	private bool _panaderiaActiva = false;
 	private bool _panaderiaPuertaAbierta = false;
 
@@ -108,7 +318,7 @@ public partial class HitosCoromotoManager : Node3D
 	private Node3D _interiorCasa519;
 	private Node3D _exhibicionAceraCarpinteria;
 	private Node3D _nodoCarpinteros;
-	private readonly List<NpcHitoLigero> _npcsCarpinteria = new();
+	private readonly List<NpcHitoInteractivo> _npcsCarpinteria = new();
 	private AccesoHito _santaCarpinteria;
 	private bool _casa519Activa = false;
 	private bool _casa519PuertaAbierta = false;
@@ -167,15 +377,63 @@ public partial class HitosCoromotoManager : Node3D
 		return null;
 	}
 
+	public bool AccesoRequierePalanca(Node col)
+	{
+		var acc = ResolverAcceso(col);
+		return acc != null && acc.CerradaConLlave && !acc.Abierta;
+	}
+
+	public bool ForzarAccesoConPalanca(Node col, out string mensajeHud)
+	{
+		mensajeHud = "";
+		var acc = ResolverAcceso(col);
+		if (acc == null) return false;
+		acc.CerradaConLlave = false;
+		acc.Abierta = true;
+		acc.Objetivo = 1.0f;
+		acc.AlAbrir?.Invoke();
+		mensajeHud = $"🔧 FORZADO CON PALANCA: {acc.EtiquetaAbrir}";
+		return true;
+	}
+
 	public bool IntentarObtenerEtiquetaCollider(Node col, out string etiquetaLarga, out string botonCorto)
 	{
 		etiquetaLarga = "";
 		botonCorto = "";
 		var acc = ResolverAcceso(col);
 		if (acc == null) return false;
+		if (acc.CerradaConLlave && !acc.Abierta)
+		{
+			etiquetaLarga = $"🔒 FORZAR CON PALANCA · {acc.EtiquetaAbrir}";
+			botonCorto = "FORZAR";
+			return true;
+		}
 		etiquetaLarga = acc.Abierta ? acc.EtiquetaCerrar : acc.EtiquetaAbrir;
 		botonCorto = acc.Abierta ? "CERRAR" : "ABRIR";
 		return true;
+	}
+
+	public void NotificarExplosion(Vector3 centro, float radio)
+	{
+		void AplicarALista(List<NpcHitoInteractivo> lista, bool activa)
+		{
+			if (!activa) return;
+			for (int i = 0; i < lista.Count; i++)
+			{
+				var npc = lista[i];
+				if (npc == null || !IsInstanceValid(npc) || npc.Muerto) continue;
+				Vector3 delta = npc.GlobalPosition - centro;
+				float dist = delta.Length();
+				if (dist <= Mathf.Max(4.5f, radio * 1.15f))
+				{
+					float falloff = Mathf.Clamp(1.0f - dist / Mathf.Max(5.0f, radio * 1.25f), 0.25f, 1.0f);
+					Vector3 imp = (delta.LengthSquared() > 0.05f ? delta.Normalized() : Vector3.Up) * (12.0f * falloff) + Vector3.Up * 3.8f;
+					npc.RecibirDano(120.0f * falloff, centro, imp, esExplosion: true);
+				}
+			}
+		}
+		AplicarALista(_npcsPanaderia, _panaderiaActiva);
+		AplicarALista(_npcsCarpinteria, _casa519Activa && _carpinteriaHorarioAbierto);
 	}
 
 	public bool IntentarInteractuarCollider(Node col, out string mensajeHud)
@@ -309,7 +567,11 @@ public partial class HitosCoromotoManager : Node3D
 					_exhibicionAceraCarpinteria.Visible = verCarpSync;
 					EstablecerColisionInterior(_exhibicionAceraCarpinteria, verCarpSync);
 				}
-				if (_nodoCarpinteros != null) _nodoCarpinteros.Visible = verCarpSync;
+				if (_nodoCarpinteros != null)
+				{
+					_nodoCarpinteros.Visible = verCarpSync;
+					EstablecerColisionInterior(_nodoCarpinteros, verCarpSync);
+				}
 			}
 
 			bool verCarpinteriaAbierta = _casa519Activa && _carpinteriaHorarioAbierto;
@@ -319,7 +581,10 @@ public partial class HitosCoromotoManager : Node3D
 				EstablecerColisionInterior(_exhibicionAceraCarpinteria, verCarpinteriaAbierta);
 			}
 			if (_nodoCarpinteros != null && _nodoCarpinteros.Visible != verCarpinteriaAbierta)
+			{
 				_nodoCarpinteros.Visible = verCarpinteriaAbierta;
+				EstablecerColisionInterior(_nodoCarpinteros, verCarpinteriaAbierta);
+			}
 		}
 
 		// 2C. Activación bajo demanda: CASA MURO VERDE MENTA (#521)
@@ -348,6 +613,18 @@ public partial class HitosCoromotoManager : Node3D
 		uint mask = activa ? 1u : 0u;
 		void Recorrer(Node n)
 		{
+			if (n is NpcHitoInteractivo npc)
+			{
+				npc.EstablecerActivoColision(activa);
+				return;
+			}
+			if (n is CorotoReactivo cor)
+			{
+				if (cor.Destruido || cor.CargadoPorJugador) return;
+				cor.CollisionLayer = mask;
+				cor.CollisionMask = mask;
+				return;
+			}
 			if (n is CollisionObject3D co)
 			{
 				co.CollisionLayer = mask;
@@ -429,23 +706,13 @@ public partial class HitosCoromotoManager : Node3D
 		}
 	}
 
-	private static void AnimarListaNpcs(List<NpcHitoLigero> lista, float t)
+	private static void AnimarListaNpcs(List<NpcHitoInteractivo> lista, float t)
 	{
 		for (int i = 0; i < lista.Count; i++)
 		{
 			var n = lista[i];
-			if (n.Raiz == null) continue;
-			float s = Mathf.Sin(t * n.VelAnim + n.Fase);
-			if (n.EsTrabajador)
-			{
-				if (n.BrazoDer != null) n.BrazoDer.Rotation = new Vector3(-0.65f + s * 0.35f, 0.0f, 0.0f);
-				if (n.BrazoIzq != null) n.BrazoIzq.Rotation = new Vector3(-0.45f - s * 0.20f, 0.0f, 0.0f);
-			}
-			else
-			{
-				if (n.BrazoDer != null) n.BrazoDer.Rotation = new Vector3(-0.18f + s * 0.14f, 0.0f, 0.0f);
-			}
-			if (n.Cabeza != null) n.Cabeza.Rotation = new Vector3(0.0f, Mathf.Sin(t * 0.9f + n.Fase) * 0.24f, 0.0f);
+			if (n == null || !IsInstanceValid(n)) continue;
+			n.AnimarIdle(t);
 		}
 	}
 
@@ -636,38 +903,22 @@ public partial class HitosCoromotoManager : Node3D
 		}
 	}
 
-	private NpcHitoLigero CrearNpcLigero(Node3D padre, Vector3 pos, float yawRad, Color colCamisa, Color colPant, Color colPiel, Color? colDelantal, bool gorroBlanco, bool esTrabajador, float fase)
+	private NpcHitoInteractivo CrearNpcLigero(Node3D padre, Vector3 pos, float yawRad, Color colCamisa, Color colPant, Color colPiel, Color? colDelantal, bool gorroBlanco, bool esTrabajador, float fase)
 	{
-		var raiz = new Node3D { Position = pos, Rotation = new Vector3(0.0f, yawRad, 0.0f) };
-		padre.AddChild(raiz);
-		var matCam = CrearMatColor(colCamisa, 0.85f);
-		var matPan = CrearMatColor(colPant, 0.88f);
-		var matPiel = CrearMatColor(colPiel, 0.78f);
-		var matPelo = CrearMatColor(new Color(0.11f, 0.09f, 0.08f), 0.90f);
+		var npc = new NpcHitoInteractivo { Name = $"NpcHito_{padre.Name}_{padre.GetChildCount()}" };
+		padre.AddChild(npc);
+		npc.Inicializar(_mundo, pos, yawRad, colCamisa, colPant, colPiel, colDelantal, gorroBlanco, esTrabajador, fase);
+		return npc;
+	}
 
-		raiz.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.78f, 0.17f) }, Position = new Vector3(-0.11f, 0.39f, 0.0f), MaterialOverride = matPan, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		raiz.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.78f, 0.17f) }, Position = new Vector3(0.11f, 0.39f, 0.0f), MaterialOverride = matPan, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		raiz.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.42f, 0.56f, 0.24f) }, Position = new Vector3(0.0f, 1.06f, 0.0f), MaterialOverride = matCam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-
-		if (colDelantal.HasValue)
-		{
-			raiz.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.38f, 0.62f, 0.05f) }, Position = new Vector3(0.0f, 0.86f, 0.13f), MaterialOverride = CrearMatColor(colDelantal.Value, 0.82f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		}
-
-		var pivCab = new Node3D { Position = new Vector3(0.0f, 1.38f, 0.0f) };
-		raiz.AddChild(pivCab);
-		pivCab.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.24f, 0.26f, 0.24f) }, Position = new Vector3(0.0f, 0.13f, 0.0f), MaterialOverride = matPiel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		pivCab.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.26f, 0.10f, 0.26f) }, Position = new Vector3(0.0f, 0.25f, 0.0f), MaterialOverride = gorroBlanco ? CrearMatColor(new Color(0.97f, 0.97f, 0.96f), 0.78f) : matPelo, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-
-		var bIzq = new Node3D { Position = new Vector3(-0.27f, 1.28f, 0.0f) };
-		bIzq.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.12f, 0.52f, 0.13f) }, Position = new Vector3(0.0f, -0.24f, 0.0f), MaterialOverride = matCam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		raiz.AddChild(bIzq);
-
-		var bDer = new Node3D { Position = new Vector3(0.27f, 1.28f, 0.0f) };
-		bDer.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.12f, 0.52f, 0.13f) }, Position = new Vector3(0.0f, -0.24f, 0.0f), MaterialOverride = matCam, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-		raiz.AddChild(bDer);
-
-		return new NpcHitoLigero { Raiz = raiz, BrazoIzq = bIzq, BrazoDer = bDer, Cabeza = pivCab, Fase = fase, VelAnim = esTrabajador ? 3.4f : 1.7f, EsTrabajador = esTrabajador };
+	private CorotoReactivo ColocarCorotoMaderaHito(
+		Node3D padre, string nombreDisplay, string rutaGlb, Vector3 posBaseLocal, float yawRad,
+		Vector3 tamObjetivo, float masaKg, float hpMax, Material matOverride = null, int edificioId = 517)
+	{
+		var cor = new CorotoReactivo();
+		padre.AddChild(cor);
+		cor.Inicializar(edificioId, 0, TipoCoroto.MuebleMadera, nombreDisplay, rutaGlb ?? "", posBaseLocal, yawRad, tamObjetivo, masaKg, hpMax, _mundo?.Gestor, -1, matOverride);
+		return cor;
 	}
 
 	private static void AplicarMaterialRecursivo(Node nodo, Material mat)
@@ -892,6 +1143,8 @@ public partial class HitosCoromotoManager : Node3D
 			var nodoSalon = new Node3D { Name = "Hito_Fetraragua_SalonEventos" };
 			AddChild(nodoSalon);
 			_vinculosEdificio.Add((regSalon, nodoSalon));
+			var colSalon = new StaticBody3D { Name = "Col_FetraraguaSalon", CollisionLayer = 1, CollisionMask = 1 };
+			nodoSalon.AddChild(colSalon);
 
 			Vector2 mid = (fIzq + fDer) * 0.5f;
 			Vector3 outN = new Vector3(fOutN2.X, 0.0f, fOutN2.Y).Normalized();
@@ -912,14 +1165,18 @@ public partial class HitosCoromotoManager : Node3D
 				float u = -0.45f + (k / 11.0f) * 0.90f;
 				CrearPanelMuro(nodoSalon, $"Salon_Rayas_{k}", new Vector3(mid.X, yS + 3.22f, mid.Y) + outN * 0.21f + right * (u * fAncho), outN, 1.15f, 2.16f, matBlanco, _visDetalle);
 			}
-			CrearCaja(nodoSalon, "ToldoBlancoEventos", new Vector3(mid.X, yS + 3.25f, mid.Y) + outN * 1.85f, basis, new Vector3(7.4f, 0.85f, 3.6f), matBlanco, _visDetalle);
-			CrearCaja(nodoSalon, "BarandaCelesteAcceso", new Vector3(mid.X, yS + 0.65f, mid.Y) + outN * 8.5f - right * 4.0f, basis, new Vector3(0.14f, 1.15f, 10.5f), matCeleste, _visDetalle);
+			CrearCaja(nodoSalon, "ToldoBlancoEventos", new Vector3(mid.X, yS + 3.25f, mid.Y) + outN * 1.85f, basis, new Vector3(7.4f, 0.85f, 3.6f), matBlanco, _visDetalle, true, colSalon);
+			CrearCaja(nodoSalon, "BarandaCelesteAcceso", new Vector3(mid.X, yS + 0.65f, mid.Y) + outN * 8.5f - right * 4.0f, basis, new Vector3(0.14f, 1.15f, 10.5f), matCeleste, _visDetalle, true, colSalon);
 		}
 
 		var nodoCercoF = new Node3D { Name = "Hito_Fetraragua_VallaYCerco" };
 		AddChild(nodoCercoF);
 		var colCercoF = new StaticBody3D { Name = "Col_FetraraguaCerco", CollisionLayer = 1, CollisionMask = 1 };
 		nodoCercoF.AddChild(colCercoF);
+		// Malla ciclón de alambre: detiene personas/motos/carros (capa 1) PERO deja pasar disparos limpiamente!
+		var colMallaFetra = new StaticBody3D { Name = "Col_FetraraguaMalla", CollisionLayer = 1, CollisionMask = 1 };
+		colMallaFetra.SetMeta("es_malla_permeable_balas", true);
+		nodoCercoF.AddChild(colMallaFetra);
 
 		static float XCercoFetra(float z) => -162.9f + (z + 372.5f) * (11.4f / 149.7f) + 6.8f;
 		Vector2 pfN = new Vector2(XCercoFetra(-322.0f), -322.0f), pfS = new Vector2(XCercoFetra(-252.0f), -252.0f);
@@ -935,18 +1192,18 @@ public partial class HitosCoromotoManager : Node3D
 		CrearCaja(nodoCercoF, "VallaFetra_Marco", new Vector3(xValla, yValla + 3.05f, zValla) - fOut * 0.06f, basisCerco, new Vector3(4.95f, 2.50f, 0.10f), CrearMatColor(new Color(0.75f, 0.77f, 0.79f), 0.75f, 0.25f), _visHito, true, colCercoF);
 		CrearPanelMuro(nodoCercoF, "VallaFetra_ArteReal", new Vector3(xValla, yValla + 1.82f, zValla) + fOut * 0.01f, fOut, 4.88f, 2.44f, CrearMatTextura("fetraragua_valla.jpg", 0.42f), _visHito);
 		foreach (float sx in new[] { -1.85f, 1.85f })
-			CrearCaja(nodoCercoF, sx < 0 ? "VallaPosteIzq" : "VallaPosteDer", new Vector3(xValla, yValla + 1.80f, zValla) + fRight * sx - fOut * 0.08f, basisCerco, new Vector3(0.12f, 3.60f, 0.12f), matPoste, _visDetalle);
+			CrearCaja(nodoCercoF, sx < 0 ? "VallaPosteIzq" : "VallaPosteDer", new Vector3(xValla, yValla + 1.80f, zValla) + fRight * sx - fOut * 0.08f, basisCerco, new Vector3(0.12f, 3.60f, 0.12f), matPoste, _visDetalle, true, colCercoF);
 
 		foreach (var (zA, zB) in new (float, float)[] { (-322.0f, -301.0f), (-293.0f, -252.0f) })
 		{
 			float len = zB - zA, zM = (zA + zB) * 0.5f, xM = XCercoFetra(zM), yM = Suelo(xM, zM);
 			CrearCaja(nodoCercoF, $"CercoFetraTubo_{zA:F0}", new Vector3(xM, yM + 2.15f, zM), basisCerco, new Vector3(len, 0.08f, 0.08f), matPoste, _visDetalle);
-			CrearCaja(nodoCercoF, $"CercoFetraMalla_{zA:F0}", new Vector3(xM, yM + 1.08f, zM), basisCerco, new Vector3(len, 2.12f, 0.06f), matMalla, _visDetalle * 0.85f, true, colCercoF);
+			CrearCaja(nodoCercoF, $"CercoFetraMalla_{zA:F0}", new Vector3(xM, yM + 1.08f, zM), basisCerco, new Vector3(len, 2.12f, 0.06f), matMalla, _visDetalle * 0.85f, true, colMallaFetra);
 			int nP = Math.Max(2, Mathf.RoundToInt(len / 4.8f) + 1);
 			for (int k = 0; k < nP; k++)
 			{
 				float zp = Mathf.Lerp(zA, zB, k / (float)(nP - 1)), xp = XCercoFetra(zp);
-				CrearCaja(nodoCercoF, $"PosteFetra_{zA:F0}_{k}", new Vector3(xp, Suelo(xp, zp) + 1.10f, zp), basisCerco, new Vector3(0.09f, 2.20f, 0.09f), matPoste, _visDetalle);
+				CrearCaja(nodoCercoF, $"PosteFetra_{zA:F0}_{k}", new Vector3(xp, Suelo(xp, zp) + 1.10f, zp), basisCerco, new Vector3(0.09f, 2.20f, 0.09f), matPoste, _visDetalle, true, colCercoF);
 			}
 		}
 	}
@@ -995,31 +1252,34 @@ public partial class HitosCoromotoManager : Node3D
 		float yS = Suelo(midS.X, midS.Y);
 		Vector3 esqSW = new Vector3(pIzq.X, yS, pIzq.Y);
 
-		// 1) TECHO / MARQUESINA DE 3 CARAS UNIDAS EN CHAFLÁN 45° (Oeste + Diagonal 45° + Sur — CERO HUECOS!)
-		float yBotT = yS + 2.78f;
-		float yTopT = yS + 4.78f;
-		float saliente = 1.24f;
-		float cutChaflan = 1.85f;
+		// 1) TECHO / MARQUESINA ENVOLVENTE DE 3 CARAS UNIDAS EN CHAFLÁN 45° 100% POR FUERA DE LA ESQUINA DEL EDIFICIO
+		// (Cero columnas/muros atravesando el letrero CHARCUTERIA / TRIGO IV c.a. / RIF J 31293164-7!)
+		float yBotT = yS + 2.86f;
+		float yTopT = yS + 4.54f;
+		float salTop = 1.12f;
+		float salBot = 1.96f;
+		const float Sqrt2 = 1.41421356f;
+		float kTop = 0.56f * Sqrt2; // 0.792m -> centro diagonal a +0.56m POR FUERA de la esquina 90°!
+		float kBot = 1.32f * Sqrt2; // 1.867m -> pendiente uniforme de ~25° en las 3 caras sin huecos!
 
-		Vector3 nDiag = (nW + nS).Normalized();
-		float invCos225 = 1.0f / Mathf.Cos(Mathf.DegToRad(22.5f));
-		Vector3 b1 = (nW + nDiag).Normalized() * invCos225;
-		Vector3 b2 = (nDiag + nS).Normalized() * invCos225;
+		Vector3 t0 = esqSW + uWNorth * 8.20f + nW * salTop; t0.Y = yTopT;
+		Vector3 t1 = esqSW + uWNorth * (salTop - kTop) + nW * salTop; t1.Y = yTopT;
+		Vector3 t2 = esqSW + uS * (salTop - kTop) + nS * salTop; t2.Y = yTopT;
+		Vector3 t3 = esqSW + uS * (anchoPan + 0.15f) + nS * salTop; t3.Y = yTopT;
 
-		Vector3 t0 = esqSW + uWNorth * 8.20f + nW * 0.10f; t0.Y = yTopT;
-		Vector3 t1 = esqSW + uWNorth * cutChaflan + nW * 0.10f; t1.Y = yTopT;
-		Vector3 t2 = esqSW + uS * cutChaflan + nS * 0.10f; t2.Y = yTopT;
-		Vector3 t3 = esqSW + uS * (anchoPan + 0.15f) + nS * 0.10f; t3.Y = yTopT;
+		Vector3 bot0 = esqSW + uWNorth * 8.20f + nW * salBot; bot0.Y = yBotT;
+		Vector3 bot1 = esqSW + uWNorth * (salBot - kBot) + nW * salBot; bot1.Y = yBotT;
+		Vector3 bot2 = esqSW + uS * (salBot - kBot) + nS * salBot; bot2.Y = yBotT;
+		Vector3 bot3 = esqSW + uS * (anchoPan + 0.15f) + nS * salBot; bot3.Y = yBotT;
 
-		Vector3 bot0 = new Vector3(t0.X, yBotT, t0.Z) + nW * saliente;
-		Vector3 bot1 = new Vector3(t1.X, yBotT, t1.Z) + b1 * saliente;
-		Vector3 bot2 = new Vector3(t2.X, yBotT, t2.Z) + b2 * saliente;
-		Vector3 bot3 = new Vector3(t3.X, yBotT, t3.Z) + nS * saliente;
+		// Respaldo pegado al muro para cerrar herméticamente techo superior y plafón inferior
+		Vector3 wt0 = esqSW + uWNorth * 8.20f - nW * 0.12f; wt0.Y = yTopT;
+		Vector3 wtC = esqSW - nW * 0.12f - nS * 0.12f; wtC.Y = yTopT;
+		Vector3 wt3 = esqSW + uS * (anchoPan + 0.15f) - nS * 0.12f; wt3.Y = yTopT;
 
-		Vector3 w0 = new Vector3(t0.X, yBotT, t0.Z) - nW * 0.25f;
-		Vector3 w1 = new Vector3(t1.X, yBotT, t1.Z) - nW * 0.25f;
-		Vector3 w2 = new Vector3(t2.X, yBotT, t2.Z) - nS * 0.25f;
-		Vector3 w3 = new Vector3(t3.X, yBotT, t3.Z) - nS * 0.25f;
+		Vector3 w0 = new Vector3(wt0.X, yBotT, wt0.Z);
+		Vector3 wC = new Vector3(wtC.X, yBotT, wtC.Z);
+		Vector3 w3 = new Vector3(wt3.X, yBotT, wt3.Z);
 
 		MeshInstance3D CrearCaraMarquesina(string nm, Vector3 tl, Vector3 tr, Vector3 br, Vector3 bl, Material mat)
 		{
@@ -1039,15 +1299,22 @@ public partial class HitosCoromotoManager : Node3D
 		var matTejaRoja = CrearMatColor(new Color(0.56f, 0.19f, 0.12f), 0.82f, doubleSided: true);
 		var stSof = new SurfaceTool();
 		stSof.Begin(Mesh.PrimitiveType.Triangles);
-		AddQuadToSurfaceTool(stSof, bot0, bot1, w1, w0);
-		AddQuadToSurfaceTool(stSof, bot1, bot2, w2, w1);
-		AddQuadToSurfaceTool(stSof, bot2, bot3, w3, w2);
+		AddQuadToSurfaceTool(stSof, bot0, bot1, wC, w0);
+		AddQuadToSurfaceTool(stSof, bot1, bot2, wC, wC);
+		AddQuadToSurfaceTool(stSof, bot2, bot3, w3, wC);
 		nodoPan.AddChild(new MeshInstance3D { Name = "Marquesina_PlafonInferior", Mesh = stSof.Commit(), MaterialOverride = matSoffit, VisibilityRangeEnd = _visHito, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+
+		var stTechoTop = new SurfaceTool();
+		stTechoTop.Begin(Mesh.PrimitiveType.Triangles);
+		AddQuadToSurfaceTool(stTechoTop, wt0, wtC, t1, t0);
+		AddQuadToSurfaceTool(stTechoTop, t1, t2, wtC, wtC);
+		AddQuadToSurfaceTool(stTechoTop, wtC, wt3, t3, t2);
+		nodoPan.AddChild(new MeshInstance3D { Name = "Marquesina_TechoSuperior", Mesh = stTechoTop.Commit(), MaterialOverride = matTejaRoja, VisibilityRangeEnd = _visHito, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
 		var stTapas = new SurfaceTool();
 		stTapas.Begin(Mesh.PrimitiveType.Triangles);
-		AddQuadToSurfaceTool(stTapas, t0, new Vector3(t0.X, yTopT, t0.Z) - nW * 0.25f, w0, bot0);
-		AddQuadToSurfaceTool(stTapas, new Vector3(t3.X, yTopT, t3.Z) - nS * 0.25f, t3, bot3, w3);
+		AddQuadToSurfaceTool(stTapas, t0, wt0, w0, bot0);
+		AddQuadToSurfaceTool(stTapas, wt3, t3, bot3, w3);
 		nodoPan.AddChild(new MeshInstance3D { Name = "Marquesina_Tapas", Mesh = stTapas.Commit(), MaterialOverride = matTejaRoja, VisibilityRangeEnd = _visHito, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
 		// 2) FACHADA FRONTAL CON VIDRIOS TRANSPARENTES + 2 PUERTAS DE VIDRIO TRANSPARENTES + PILARES PIEDRA LAJA
@@ -1060,17 +1327,17 @@ public partial class HitosCoromotoManager : Node3D
 		foreach (float u in new[] { -0.46f, -0.16f, 0.16f, 0.46f })
 		{
 			CrearCaja(nodoPan, $"PilarPiedra_{u:F2}",
-				new Vector3(midS.X, yS + 1.45f, midS.Y) + nS * 0.14f + uS * (u * anchoPan),
-				basisSur, new Vector3(0.58f, 3.20f, 0.32f), matPiedra, _visHito, true, colPan);
+				new Vector3(midS.X, yS + 1.42f, midS.Y) + nS * 0.14f + uS * (u * anchoPan),
+				basisSur, new Vector3(0.58f, 2.84f, 0.32f), matPiedra, _visHito, true, colPan);
 		}
 		float anchoCentro = anchoPan * 0.27f;
 		CrearCaja(nodoPan, "ZocaloCentroPiedra", new Vector3(midS.X, yS + 0.36f, midS.Y) + nS * 0.12f, basisSur, new Vector3(anchoCentro, 0.76f, 0.24f), matPiedra, _visDetalle, true, colPan);
 		CrearPanelMuro(nodoPan, "VidrioCentroTransp", new Vector3(midS.X, yS + 0.72f, midS.Y) + nS * 0.12f, nS, anchoCentro, 2.02f, matVidrioTransp, _visHito);
 		CrearPanelMuro(nodoPan, "BannerPanDeJamon", new Vector3(midS.X, yS + 0.82f, midS.Y) + nS * 0.18f, nS, Mathf.Min(2.05f, anchoCentro * 0.92f), 1.65f, matBannerJamon, _visDetalle);
 
-		// Dintel verde + cierre superior sólido hasta TechoPan (sella por completo el frente sin grieta superior!)
-		CrearCaja(nodoPan, "DintelVerdePanaderia", new Vector3(midS.X, yS + 2.74f, midS.Y) + nS * 0.14f, basisSur, new Vector3(anchoPan + 0.20f, 0.16f, 0.28f), matVerdeMarco, _visDetalle, true, colPan);
-		CrearCaja(nodoPan, "DintelSuperiorPanaderia", new Vector3(midS.X, yS + 3.28f, midS.Y) + nS * 0.12f, basisSur, new Vector3(anchoPan + 0.24f, 0.98f, 0.30f), matFrisoBlanco, _visHito, true, colPan);
+		// Dintel verde + cierre superior sólido hasta TechoPan (alineado al ras sin sobresalir hacia la esquina del letrero!)
+		CrearCaja(nodoPan, "DintelVerdePanaderia", new Vector3(midS.X, yS + 2.74f, midS.Y) + nS * 0.14f, basisSur, new Vector3(anchoPan, 0.16f, 0.28f), matVerdeMarco, _visDetalle, true, colPan);
+		CrearCaja(nodoPan, "DintelSuperiorPanaderia", new Vector3(midS.X, yS + 3.28f, midS.Y) + nS * 0.10f, basisSur, new Vector3(anchoPan, 0.98f, 0.26f), matFrisoBlanco, _visHito, true, colPan);
 
 		// 2 PUERTAS DE VIDRIO TRANSPARENTES OPERABLES CON [E] (AnimatableBody3D directo bajo nodoPan!)
 		void CrearVanoVidrioConPuerta(string sufijo, float uCentro, float dirApertura)
@@ -1136,11 +1403,11 @@ public partial class HitosCoromotoManager : Node3D
 		CrearVanoVidrioConPuerta("Izq", -0.31f, 1.0f);
 		CrearVanoVidrioConPuerta("Der", 0.31f, -1.0f);
 
-		// Pared lateral Oeste de la Panadería + Rigo Licorería (#25)
+		// Pared lateral Oeste de la Panadería (CON COLISIÓN SÓLIDA!) + Rigo Licorería (#25)
 		Vector3 midParedW = esqSW + uWNorth * 4.9f;
 		float yW = Suelo(midParedW.X, midParedW.Z);
-		CrearCaja(nodoPan, "ParedOesteZocaloPiedra", new Vector3(midParedW.X, yW + 0.55f, midParedW.Z) + nW * 0.14f, basisOeste, new Vector3(6.6f, 1.10f, 0.22f), matPiedra, _visHito);
-		CrearCaja(nodoPan, "ParedOesteFrisoBlanco", new Vector3(midParedW.X, yW + 1.95f, midParedW.Z) + nW * 0.13f, basisOeste, new Vector3(6.6f, 1.72f, 0.20f), matFrisoBlanco, _visHito);
+		CrearCaja(nodoPan, "ParedOesteZocaloPiedra", new Vector3(midParedW.X, yW + 0.55f, midParedW.Z) + nW * 0.14f, basisOeste, new Vector3(6.6f, 1.10f, 0.22f), matPiedra, _visHito, true, colPan);
+		CrearCaja(nodoPan, "ParedOesteFrisoBlanco", new Vector3(midParedW.X, yW + 1.95f, midParedW.Z) + nW * 0.13f, basisOeste, new Vector3(6.6f, 1.72f, 0.20f), matFrisoBlanco, _visHito, true, colPan);
 
 		Vector3 posRigo = esqSW + uWNorth * 24.5f;
 		float yR = Suelo(posRigo.X, posRigo.Z);
@@ -1192,7 +1459,8 @@ public partial class HitosCoromotoManager : Node3D
 
 		foreach (float xVit in new[] { -2.05f, 1.85f })
 		{
-			CrearCaja(_interiorPanaderia, $"MostradorBase_{xVit:F1}", new Vector3(xVit, 0.50f, -4.8f), Basis.Identity, new Vector3(3.15f, 0.96f, 0.95f), matMostrador, _visDetalle, true, colIntPan);
+			// Mostradores de madera cortables con espada/katana y destructibles por golpes/disparos!
+			ColocarCorotoMaderaHito(_interiorPanaderia, "MOSTRADOR DE MADERA", "", new Vector3(xVit, 0.02f, -4.8f), 0.0f, new Vector3(3.15f, 0.96f, 0.95f), 45.0f, 65.0f, matMostrador, 517);
 			CrearCaja(_interiorPanaderia, $"VitrinaVidrio_{xVit:F1}", new Vector3(xVit, 1.22f, -4.78f), Basis.Identity, new Vector3(3.10f, 0.52f, 0.86f), matVidrioVitrina, _visDetalle);
 			for (int k = -2; k <= 2; k++)
 			{
@@ -1211,20 +1479,21 @@ public partial class HitosCoromotoManager : Node3D
 		}
 
 		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/corotos/caja_registradora.glb", new Vector3(-0.05f, 1.00f, -4.75f), 0.0f, new Vector3(0.55f, 0.48f, 0.50f));
-		CrearCaja(_interiorPanaderia, "MesonCaja", new Vector3(-0.05f, 0.50f, -4.80f), Basis.Identity, new Vector3(0.95f, 0.96f, 0.95f), matMostrador, _visDetalle, true, colIntPan);
+		ColocarCorotoMaderaHito(_interiorPanaderia, "MESÓN DE CAJA", "", new Vector3(-0.05f, 0.02f, -4.80f), 0.0f, new Vector3(0.95f, 0.96f, 0.95f), 32.0f, 52.0f, matMostrador, 517);
 		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/nevera_industrial.glb", new Vector3(-3.25f, 0.05f, -8.4f), 0.0f, new Vector3(1.25f, 2.15f, 0.90f), null, colIntPan);
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-0.2f, 0.05f, -9.2f), 0.0f, new Vector3(2.8f, 2.25f, 0.65f), matMaderaPan, colIntPan);
+		// Estante de pan, mesa y sillas de madera -> CorotoReactivo cortables en pedazos con la espada/katana!
+		ColocarCorotoMaderaHito(_interiorPanaderia, "ESTANTE DE MADERA", "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-0.2f, 0.05f, -9.2f), 0.0f, new Vector3(2.8f, 2.25f, 0.65f), 26.0f, 45.0f, matMaderaPan, 517);
 		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/estufa_industrial.glb", new Vector3(2.75f, 0.05f, -9.0f), 0.0f, new Vector3(1.65f, 1.25f, 0.95f), null, colIntPan);
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/mesa_restaurante.glb", new Vector3(-2.65f, 0.05f, -2.35f), 0.0f, new Vector3(0.95f, 0.78f, 0.95f), matMaderaPan, colIntPan);
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/silla_restaurante.glb", new Vector3(-2.65f, 0.05f, -1.65f), Mathf.Pi, new Vector3(0.52f, 0.85f, 0.52f), matMaderaPan);
-		ColocarModeloGlb(_interiorPanaderia, "res://modelos/interiores/restaurante/silla_restaurante.glb", new Vector3(-2.65f, 0.05f, -3.05f), 0.0f, new Vector3(0.52f, 0.85f, 0.52f), matMaderaPan);
+		ColocarCorotoMaderaHito(_interiorPanaderia, "MESA DE MADERA", "res://modelos/interiores/restaurante/mesa_restaurante.glb", new Vector3(-2.65f, 0.05f, -2.35f), 0.0f, new Vector3(0.95f, 0.78f, 0.95f), 16.0f, 34.0f, matMaderaPan, 517);
+		ColocarCorotoMaderaHito(_interiorPanaderia, "SILLA DE MADERA", "res://modelos/interiores/restaurante/silla_restaurante.glb", new Vector3(-2.65f, 0.05f, -1.65f), Mathf.Pi, new Vector3(0.52f, 0.85f, 0.52f), 5.5f, 22.0f, matMaderaPan, 517);
+		ColocarCorotoMaderaHito(_interiorPanaderia, "SILLA DE MADERA", "res://modelos/interiores/restaurante/silla_restaurante.glb", new Vector3(-2.65f, 0.05f, -3.05f), 0.0f, new Vector3(0.52f, 0.85f, 0.52f), 5.5f, 22.0f, matMaderaPan, 517);
 
 		_interiorPanaderia.AddChild(new Label3D
 		{
 			Text = "LA NUEVA MANSIÓN DEL TRIGO IV\nPAN CANILLA · PAN DE JAMÓN · CAFÉ · CHARCUTERÍA",
-			Position = new Vector3(0.0f, 2.65f, -9.6f),
-			FontSize = 26,
-			PixelSize = 0.0085f,
+			Position = new Vector3(0.0f, 2.75f, -dInt + 0.16f),
+			FontSize = 22,
+			PixelSize = 0.0056f,
 			Modulate = new Color(1.0f, 0.88f, 0.38f),
 			OutlineSize = 6
 		});
@@ -1483,11 +1752,8 @@ public partial class HitosCoromotoManager : Node3D
 			CrearCaja(_interiorCasa519, $"PlafonCasa_{lz:F0}", new Vector3(2.10f, h519 - 0.08f, lz), Basis.Identity, new Vector3(1.15f, 0.05f, 0.38f), BibliotecaInteriores.MatLuzTechoOn, _visDetalle);
 		}
 
-		// --- PACK DE CARPINTERÍA DENTRO DEL LOCAL (X en [-4.20 .. -0.34]) ---
-		CrearCaja(_interiorCasa519, "BancoCarpinteroTop", new Vector3(-2.55f, 0.88f, -5.8f), Basis.Identity, new Vector3(2.25f, 0.12f, 0.90f), matMaderaPino, _visDetalle, true, colInt519);
-		foreach (float lx in new[] { -3.52f, -1.58f })
-			foreach (float lz in new[] { -6.15f, -5.45f })
-				CrearCaja(_interiorCasa519, $"PataBanco_{lx:F1}_{lz:F1}", new Vector3(lx, 0.44f, lz), Basis.Identity, new Vector3(0.12f, 0.84f, 0.12f), matMaderaCedro, _visDetalle);
+		// --- PACK DE CARPINTERÍA DENTRO DEL LOCAL (X en [-4.20 .. -0.34]) — TODA LA MADERA CORTABLE CON ESPADA/KATANA! ---
+		ColocarCorotoMaderaHito(_interiorCasa519, "BANCO DE CARPINTERO", "", new Vector3(-2.55f, 0.05f, -5.8f), 0.0f, new Vector3(2.25f, 0.88f, 0.90f), 38.0f, 52.0f, matMaderaPino, 519);
 		CrearCaja(_interiorCasa519, "PrensaMetal", new Vector3(-1.45f, 0.82f, -5.45f), Basis.Identity, new Vector3(0.26f, 0.16f, 0.22f), matAceroSierra, _visDetalle);
 
 		// Sierra circular de mesa (con paso amplio alrededor!)
@@ -1497,16 +1763,16 @@ public partial class HitosCoromotoManager : Node3D
 
 		for (int t = 0; t < 5; t++)
 		{
-			CrearCaja(_interiorCasa519, $"TablonApilado_{t}", new Vector3(-3.75f, 0.10f + t * 0.09f, -9.2f), Basis.Identity, new Vector3(0.58f, 0.07f, 3.20f), t % 2 == 0 ? matMaderaPino : matMaderaCedro, _visDetalle);
+			ColocarCorotoMaderaHito(_interiorCasa519, "TABLÓN DE MADERA", "", new Vector3(-3.75f, 0.06f + t * 0.09f, -9.2f), 0.0f, new Vector3(0.58f, 0.08f, 3.20f), 8.5f, 20.0f, t % 2 == 0 ? matMaderaPino : matMaderaCedro, 519);
 		}
 		CrearCaja(_interiorCasa519, "AserrinPiso", new Vector3(-2.45f, 0.06f, -4.45f), Basis.Identity, new Vector3(1.65f, 0.02f, 1.45f), matAserrin, _visDetalle);
 		foreach (float bx in new[] { -3.25f, -2.96f })
 			_interiorCasa519.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.09f, BottomRadius = 0.09f, Height = 0.22f, RadialSegments = 10 }, Position = new Vector3(bx, 1.05f, -5.95f), MaterialOverride = CrearMatColor(new Color(0.85f, 0.62f, 0.14f), 0.35f, 0.45f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 
-		// Muebles del taller pintados en madera real + colisiones (sin atravesar el tabique divisor ni al avatar!)
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(-1.55f, 0.05f, -10.5f), 0.0f, new Vector3(1.45f, 0.85f, 0.78f), matMaderaRoble, colInt519);
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-0.68f, 0.05f, -6.4f), -Mathf.Pi * 0.5f, new Vector3(2.10f, 2.05f, 0.48f), matMaderaNogal, colInt519);
-		ColocarModeloGlb(_interiorCasa519, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(-1.65f, 0.05f, -9.4f), 0.4f, new Vector3(0.52f, 0.88f, 0.52f), matMaderaCedro, colInt519);
+		// Muebles del taller pintados en madera real + CorotoReactivo cortables con espada/katana!
+		ColocarCorotoMaderaHito(_interiorCasa519, "ESCRITORIO DE ROBLE", "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(-1.55f, 0.05f, -10.5f), 0.0f, new Vector3(1.45f, 0.85f, 0.78f), 22.0f, 38.0f, matMaderaRoble, 519);
+		ColocarCorotoMaderaHito(_interiorCasa519, "ESTANTE DE NOGAL", "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-0.68f, 0.05f, -6.4f), -Mathf.Pi * 0.5f, new Vector3(2.10f, 2.05f, 0.48f), 24.0f, 42.0f, matMaderaNogal, 519);
+		ColocarCorotoMaderaHito(_interiorCasa519, "SILLA DE CEDRO", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(-1.65f, 0.05f, -9.4f), 0.4f, new Vector3(0.52f, 0.88f, 0.52f), 5.5f, 22.0f, matMaderaCedro, 519);
 
 		_interiorCasa519.AddChild(new Label3D
 		{
@@ -1521,15 +1787,13 @@ public partial class HitosCoromotoManager : Node3D
 		// --- MUEBLES DE MADERA BARNIZADA EXHIBIDOS EN LA ACERA (FLANQUEANDO LOS PILARES -> 2.10m DE ENTRADA 100% LIBRE!) ---
 		_exhibicionAceraCarpinteria = new Node3D { Name = "ExhibicionMuebles_Acera" };
 		_interiorCasa519.AddChild(_exhibicionAceraCarpinteria);
-		var colAceraCarp = new StaticBody3D { Name = "Col_AceraCarpinteria", CollisionLayer = 0, CollisionMask = 0 };
-		_exhibicionAceraCarpinteria.AddChild(colAceraCarp);
 
 		// Lado izquierdo contra PilarIzq519 (x ∈ [-4.22 .. -3.44])
-		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/mesa_comedor.glb", new Vector3(-3.84f, 0.04f, 0.92f), Mathf.Pi * 0.5f, new Vector3(1.08f, 0.78f, 0.74f), matMaderaRoble, colAceraCarp);
-		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(-3.82f, 0.04f, 1.66f), 0.25f, new Vector3(0.48f, 0.86f, 0.48f), matMaderaCedro, colAceraCarp);
+		ColocarCorotoMaderaHito(_exhibicionAceraCarpinteria, "MESA DE ROBLE", "res://modelos/interiores/corotos/mesa_comedor.glb", new Vector3(-3.84f, 0.04f, 0.92f), Mathf.Pi * 0.5f, new Vector3(1.08f, 0.78f, 0.74f), 18.0f, 34.0f, matMaderaRoble, 519);
+		ColocarCorotoMaderaHito(_exhibicionAceraCarpinteria, "SILLA DE CEDRO", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(-3.82f, 0.04f, 1.66f), 0.25f, new Vector3(0.48f, 0.86f, 0.48f), 5.0f, 22.0f, matMaderaCedro, 519);
 		// Lado derecho contra PilarCentro519 (x ∈ [-1.25 .. -0.25]) -> deja centro [-3.40 .. -1.25] = 2.15m LIBRE!
-		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/corotos/escaparate_closet.glb", new Vector3(-0.62f, 0.04f, 0.62f), 0.0f, new Vector3(0.76f, 1.82f, 0.46f), matMaderaNogal, colAceraCarp);
-		ColocarModeloGlb(_exhibicionAceraCarpinteria, "res://modelos/interiores/restaurante/taburete_barra.glb", new Vector3(-1.14f, 0.04f, 0.98f), 0.0f, new Vector3(0.42f, 0.72f, 0.42f), matMaderaPino, colAceraCarp);
+		ColocarCorotoMaderaHito(_exhibicionAceraCarpinteria, "ESCAPARATE DE NOGAL", "res://modelos/interiores/corotos/escaparate_closet.glb", new Vector3(-0.62f, 0.04f, 0.62f), 0.0f, new Vector3(0.76f, 1.82f, 0.46f), 26.0f, 42.0f, matMaderaNogal, 519);
+		ColocarCorotoMaderaHito(_exhibicionAceraCarpinteria, "TABURETE DE PINO", "res://modelos/interiores/restaurante/taburete_barra.glb", new Vector3(-1.14f, 0.04f, 0.98f), 0.0f, new Vector3(0.42f, 0.72f, 0.42f), 4.0f, 18.0f, matMaderaPino, 519);
 
 		// --- EXACTAMENTE 3 CARPINTEROS ATENDIENDO (solo activos 8:00 AM – 2:00 AM y cerca!) ---
 		_nodoCarpinteros = new Node3D { Name = "Carpinteros_3Personas" };
@@ -1617,8 +1881,9 @@ public partial class HitosCoromotoManager : Node3D
 		alfNodo.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.96f, 0.018f, 2.06f) }, MaterialOverride = matAlfombra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
 		salaRoot.AddChild(alfNodo);
 
-		// 4. Mesita de centro + control remoto 3D encima
+		// 4. Mesita de centro + control remoto 3D encima (etiquetada mueble_bajo_tv para no cortar señal del TV al sentarse!)
 		var mesaNode = new StaticBody3D { Name = "MesitaCentroCasa70", Position = new Vector3(cx, yPiso + 0.015f, -11.08f) };
+		mesaNode.SetMeta("mueble_bajo_tv", true);
 		var visMesa = BibliotecaInteriores.InstanciarNormalizado("res://modelos/interiores/corotos/mesita_centro.glb", new Vector3(1.02f, 0.44f, 0.60f));
 		if (visMesa != null) { AplicarMaterialRecursivo(visMesa, matRoble); mesaNode.AddChild(visMesa); }
 		mesaNode.AddChild(new CollisionShape3D { Position = new Vector3(0.0f, 0.22f, 0.0f), Shape = new BoxShape3D { Size = new Vector3(1.02f, 0.44f, 0.60f) } });
@@ -1675,8 +1940,8 @@ public partial class HitosCoromotoManager : Node3D
 		salaRoot.AddChild(lampNode);
 
 		// 8. Las demás cosas de Tu Casa #70 (estudio + cocina completa a los lados dejando pasillo central amplio de 1.9m!)
-		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(0.56f, yPiso, -6.30f), Mathf.Pi * 0.5f, new Vector3(1.38f, 0.82f, 0.74f), matNogal, colInt);
-		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(1.16f, yPiso, -6.30f), -Mathf.Pi * 0.5f, new Vector3(0.50f, 0.86f, 0.50f), matCedro, colInt);
+		ColocarCorotoMaderaHito(salaRoot, "ESCRITORIO DE ESTUDIO", "res://modelos/interiores/corotos/escritorio_estudio.glb", new Vector3(0.56f, yPiso, -6.30f), Mathf.Pi * 0.5f, new Vector3(1.38f, 0.82f, 0.74f), 20.0f, 36.0f, matNogal, 519);
+		ColocarCorotoMaderaHito(salaRoot, "SILLA DE ESTUDIO", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(1.16f, yPiso, -6.30f), -Mathf.Pi * 0.5f, new Vector3(0.50f, 0.86f, 0.50f), 5.0f, 22.0f, matCedro, 519);
 		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/nevera_cocina.glb", new Vector3(3.72f, yPiso, -5.50f), -Mathf.Pi * 0.5f, new Vector3(0.84f, 1.88f, 0.76f), null, colInt);
 		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/cocina_4hornillas.glb", new Vector3(3.72f, yPiso, -6.55f), -Mathf.Pi * 0.5f, new Vector3(0.82f, 0.92f, 0.74f), null, colInt);
 		ColocarModeloGlb(salaRoot, "res://modelos/interiores/corotos/fregadero_meson.glb", new Vector3(3.72f, yPiso, -7.65f), -Mathf.Pi * 0.5f, new Vector3(1.10f, 0.90f, 0.72f), null, colInt);
@@ -1701,7 +1966,11 @@ public partial class HitosCoromotoManager : Node3D
 				_exhibicionAceraCarpinteria.Visible = verCarp;
 				EstablecerColisionInterior(_exhibicionAceraCarpinteria, verCarp);
 			}
-			if (_nodoCarpinteros != null) _nodoCarpinteros.Visible = verCarp;
+			if (_nodoCarpinteros != null)
+			{
+				_nodoCarpinteros.Visible = verCarp;
+				EstablecerColisionInterior(_nodoCarpinteros, verCarp);
+			}
 		}
 	}
 
@@ -1801,6 +2070,7 @@ public partial class HitosCoromotoManager : Node3D
 			Tipo = TipoAccesoHito.PortonBlancoCorredizo521,
 			EtiquetaAbrir = "ABRIR PORTÓN BLANCO CORREDIZO",
 			EtiquetaCerrar = "CERRAR PORTÓN BLANCO CORREDIZO",
+			CerradaConLlave = !SistemaMisiones.EnModoMision && !SistemaMisiones.EnModoCarreras,
 			BodyA = bodyPorton521,
 			BaseTransformA = basePorton521,
 			SlideDistX = 2.76f, // +X local = DERECHA mirándolo de frente -> se oculta limpio detrás de MuroCentro521!
@@ -1830,6 +2100,7 @@ public partial class HitosCoromotoManager : Node3D
 			Tipo = TipoAccesoHito.PuertaBlancaAdentro521,
 			EtiquetaAbrir = "ABRIR PUERTA BLANCA",
 			EtiquetaCerrar = "CERRAR PUERTA BLANCA",
+			CerradaConLlave = !SistemaMisiones.EnModoMision && !SistemaMisiones.EnModoCarreras,
 			BodyA = bodyPuerta521,
 			BaseTransformA = basePuerta521,
 			AngA = Mathf.DegToRad(95.0f), // Bisagra izquierda, hoja +X -> +95° abre hacia ADENTRO (-Z)!
@@ -1872,11 +2143,11 @@ public partial class HitosCoromotoManager : Node3D
 				CrearCaja(_interiorCasa521, $"Plafon521_{lx:F0}_{lz:F0}", new Vector3(lx, h521 - 0.07f, lz), Basis.Identity, new Vector3(1.10f, 0.05f, 0.36f), BibliotecaInteriores.MatLuzTechoOn, _visDetalle);
 
 		// Garaje abierto a la izquierda (detrás del portón blanco corredizo, completamente despejado para entrar!) + Sala/Comedor a la derecha
-		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-2.65f, 0.05f, -10.8f), 0.0f, new Vector3(2.15f, 2.00f, 0.52f), matMadera521, colInt521);
+		ColocarCorotoMaderaHito(_interiorCasa521, "ESTANTE DE MADERA", "res://modelos/interiores/corotos/estante_mercancia.glb", new Vector3(-2.65f, 0.05f, -10.8f), 0.0f, new Vector3(2.15f, 2.00f, 0.52f), 24.0f, 40.0f, matMadera521, 521);
 		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/sofa_3puestos.glb", new Vector3(2.20f, 0.05f, -5.2f), 0.0f, new Vector3(2.00f, 0.88f, 0.86f), null, colInt521);
-		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/mesa_comedor.glb", new Vector3(2.20f, 0.05f, -8.5f), 0.0f, new Vector3(1.50f, 0.80f, 0.90f), matMadera521, colInt521);
-		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(2.20f, 0.05f, -7.7f), Mathf.Pi, new Vector3(0.50f, 0.86f, 0.50f), matMadera521, colInt521);
-		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(2.20f, 0.05f, -9.3f), 0.0f, new Vector3(0.50f, 0.86f, 0.50f), matMadera521, colInt521);
+		ColocarCorotoMaderaHito(_interiorCasa521, "MESA DE COMEDOR", "res://modelos/interiores/corotos/mesa_comedor.glb", new Vector3(2.20f, 0.05f, -8.5f), 0.0f, new Vector3(1.50f, 0.80f, 0.90f), 20.0f, 36.0f, matMadera521, 521);
+		ColocarCorotoMaderaHito(_interiorCasa521, "SILLA DE MADERA", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(2.20f, 0.05f, -7.7f), Mathf.Pi, new Vector3(0.50f, 0.86f, 0.50f), 5.0f, 22.0f, matMadera521, 521);
+		ColocarCorotoMaderaHito(_interiorCasa521, "SILLA DE MADERA", "res://modelos/interiores/corotos/silla_comedor.glb", new Vector3(2.20f, 0.05f, -9.3f), 0.0f, new Vector3(0.50f, 0.86f, 0.50f), 5.0f, 22.0f, matMadera521, 521);
 		ColocarModeloGlb(_interiorCasa521, "res://modelos/interiores/corotos/nevera_cocina.glb", new Vector3(3.68f, 0.05f, -10.6f), 0.0f, new Vector3(0.84f, 1.88f, 0.76f), null, colInt521);
 
 		EstablecerColisionInterior(_interiorCasa521, false);

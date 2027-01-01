@@ -306,6 +306,7 @@ public partial class AvatarRigController : Node3D
 	public bool ModoKatanaFight { get; private set; } = false;
 	public bool BloqueandoKungFu { get; set; } = false;
 	public bool EnAccionKungFu => _timerKfAccion > 0.0f;
+	public bool EnAccionParkour => _timerKfAccion > 0.0f && _kfAccionActual.StartsWith("pk_", StringComparison.Ordinal);
 	public bool EnClimb1m => _timerClimb1m > 0.0f;
 	private float _timerKfAccion = 0.0f;
 	private float _durKfAccion = 0.0f;
@@ -412,13 +413,19 @@ public partial class AvatarRigController : Node3D
 	{
 		_modoPreview = modoPreview;
 		AvatarId = Mathf.Clamp(avatarId, 0, AvatarCatalog.Avatares.Count - 1);
+		var info = AvatarCatalog.Obtener(AvatarId);
+		return CargarAvatarDesdeRuta(info.RutaGlb, modoPreview, cargarArmas, info.Codigo);
+	}
+
+	public bool CargarAvatarDesdeRuta(string rutaGlb, bool modoPreview = false, bool cargarArmas = false, string etiqueta = "")
+	{
+		_modoPreview = modoPreview;
 		LimpiarActual();
 
-		var info = AvatarCatalog.Obtener(AvatarId);
-		var scene = ResourceLoader.Load<PackedScene>(info.RutaGlb);
+		var scene = ResourceLoader.Load<PackedScene>(rutaGlb);
 		if (scene == null)
 		{
-			GD.PushError($"[AVATAR_RIG] No se pudo cargar {info.RutaGlb}");
+			GD.PushError($"[AVATAR_RIG] No se pudo cargar {rutaGlb}");
 			return false;
 		}
 
@@ -431,9 +438,11 @@ public partial class AvatarRigController : Node3D
 		_skeleton = BuscarSkeleton(_modeloRaiz);
 		if (_skeleton == null)
 		{
-			GD.PushError($"[AVATAR_RIG] {info.Codigo} no tiene Skeleton3D.");
+			GD.PushError($"[AVATAR_RIG] {(string.IsNullOrEmpty(etiqueta) ? rutaGlb : etiqueta)} no tiene Skeleton3D.");
 			return false;
 		}
+		// Garantizar compatibilidad con los Animation tracks 'Skeleton3D:BoneName' incluso tras retargeting (GeneralSkeleton)
+		_skeleton.Name = "Skeleton3D";
 
 		ResolverHuesos();
 		RecopilarMallas(_modeloRaiz);
@@ -483,6 +492,11 @@ public partial class AvatarRigController : Node3D
 
 		EquiparArma(_armaActual);
 		EstablecerModoPrimeraPersona(EnPrimeraPersona);
+		if (cargarArmas || _modoPreview)
+		{
+			AplicarPersonalizacionAvatar(AvatarCatalog.PerfilActual?.Custom);
+			if (cargarArmas) AplicarAccesoriosArmasGuardados();
+		}
 		AlActualizarEsqueleto();
 		return true;
 	}
@@ -512,11 +526,9 @@ public partial class AvatarRigController : Node3D
 
 		if (_boneHipsIdx >= 0)
 		{
-			HipsRestY = Mathf.Clamp(_skeleton.GetBoneGlobalRest(_boneHipsIdx).Origin.Y, 0.80f, 1.25f);
-			// Normalizar MotionScale de Skeleton3D a la altura real de cadera de cada avatar (avatar_01..07):
-			// evita que avatares más bajos (avatar_02, 06, 07: Hips ~0.93m) floten +5..7 cm en el aire
-			// o que los más altos (avatar_01, 05: Hips ~1.026m) hundan las botas -3 cm en el asfalto.
-			_skeleton.MotionScale = Mathf.Clamp(HipsRestY / 0.992f, 0.85f, 1.15f);
+			HipsRestY = Mathf.Clamp(_skeleton.GetBoneGlobalRest(_boneHipsIdx).Origin.Y, 0.72f, 1.25f);
+			// Normalizar MotionScale de Skeleton3D a la altura real de cadera de cada avatar (incluye modular_creative 0.793m):
+			_skeleton.MotionScale = Mathf.Clamp(HipsRestY / 0.992f, 0.75f, 1.15f);
 		}
 		if (_boneLeftUpperArmIdx >= 0 && _boneRightUpperArmIdx >= 0)
 		{
@@ -592,6 +604,16 @@ public partial class AvatarRigController : Node3D
 		_animTree = null;
 		_manoDerecha = null;
 		_caderaSocket = null;
+		_headSocket = null;
+		_chestSocket = null;
+		_shoulderLSocket = null;
+		_shoulderRSocket = null;
+		_kneeLSocket = null;
+		_kneeRSocket = null;
+		_gearAttachNodes.Clear();
+		_zoneMaterials.Clear();
+		_mallasZonaBindings.Clear();
+		_ultimaFirmaMorfologia = "";
 		_aimPivot = null;
 		_propDualDeagleIzq = null;
 		_propDualSmgIzq = null;
@@ -702,6 +724,22 @@ public partial class AvatarRigController : Node3D
 		bsProneCrawl.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl_left", clipProneFwd) }, new Vector2(-1.0f, 0.0f), -1, "crawl_l");
 		bsProneCrawl.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("prone_crawl_right", clipProneFwd) }, new Vector2(1.0f, 0.0f), -1, "crawl_r");
 
+		// 1D. BlendSpace2D de Artes Marciales sin armas (caminar en guardia ma_walk_f / ma_walk_b + trote/carrera)
+		var bsFightMove = new AnimationNodeBlendSpace2D
+		{
+			BlendMode = AnimationNodeBlendSpace2D.BlendModeEnum.Interpolated,
+			SyncMode = AnimationNodeBlendSpace2D.SyncModeEnum.Independent,
+			MinSpace = new Vector2(-1.1f, -1.1f),
+			MaxSpace = new Vector2(1.1f, 1.1f)
+		};
+		bsFightMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("ma_walk_f", ClipLoc("loco_walk", "walk")) }, new Vector2(0.0f, 0.42f), -1, "fw_fwd");
+		bsFightMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("loco_jog", "walk") }, new Vector2(0.0f, 0.72f), -1, "fw_jog");
+		bsFightMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("loco_run_fast", "rifle_run") }, new Vector2(0.0f, 1.0f), -1, "fw_run");
+		bsFightMove.AddBlendPoint(new AnimationNodeAnimation { Animation = ClipLoc("ma_walk_b", "rifle_walk_back") }, new Vector2(0.0f, -0.45f), -1, "fw_back");
+		bsFightMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_run_back" }, new Vector2(0.0f, -1.0f), -1, "fw_run_b");
+		bsFightMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_strafe_left" }, new Vector2(-0.85f, 0.0f), -1, "fw_sl");
+		bsFightMove.AddBlendPoint(new AnimationNodeAnimation { Animation = "rifle_strafe_right" }, new Vector2(0.85f, 0.0f), -1, "fw_sr");
+
 		var stateTrans = new AnimationNodeTransition { XfadeTime = 0.06 };
 		stateTrans.AddInput("idle_stand");
 		stateTrans.AddInput("move");
@@ -752,6 +790,7 @@ public partial class AvatarRigController : Node3D
 		stateTrans.AddInput("ninja_fall_loop");  // 46
 		stateTrans.AddInput("prone_enter");      // 47
 		stateTrans.AddInput("prone_exit");       // 48
+		stateTrans.AddInput("fight_move");       // 49
 		stateTrans.SetInputReset(2, true); // Reiniciar siempre el salto desde el despegue
 		stateTrans.SetInputReset(5, true); // Reiniciar muerte desde el inicio
 		stateTrans.SetInputReset(6, true);
@@ -831,13 +870,13 @@ public partial class AvatarRigController : Node3D
 		rootTree.AddNode("sit_talking", animSitTalking);
 		rootTree.AddNode("sit_exit", animSitExit);
 		string ClipKf(string nombre, string fallback) => (lib != null && lib.HasAnimation(nombre)) ? nombre : fallback;
-		rootTree.AddNode("kf_idle", new AnimationNodeAnimation { Animation = ClipKf("kf_idle", "idle") });
+		rootTree.AddNode("kf_idle", new AnimationNodeAnimation { Animation = ClipKf("ma_fight_idle", ClipKf("kf_idle", "idle")) });
 		rootTree.AddNode("kf_jab", new AnimationNodeAnimation { Animation = ClipKf("kf_jab", "melee_attack") });
 		rootTree.AddNode("kf_cross", new AnimationNodeAnimation { Animation = ClipKf("kf_cross", "melee_attack") });
 		rootTree.AddNode("kf_hook", new AnimationNodeAnimation { Animation = ClipKf("kf_hook", "melee_attack") });
 		rootTree.AddNode("kf_boxing", new AnimationNodeAnimation { Animation = ClipKf("kf_boxing", "melee_attack") });
 		rootTree.AddNode("kf_kick", new AnimationNodeAnimation { Animation = ClipKf("kf_kick", "melee_attack") });
-		rootTree.AddNode("kf_block", new AnimationNodeAnimation { Animation = ClipKf("kf_block", "idle") });
+		rootTree.AddNode("kf_block", new AnimationNodeAnimation { Animation = ClipKf("ma_guard_idle", ClipKf("kf_block", "idle")) });
 		rootTree.AddNode("kf_roll", new AnimationNodeAnimation { Animation = ClipKf("kf_roll", "idle") });
 		rootTree.AddNode("kf_slide", new AnimationNodeAnimation { Animation = ClipKf("kf_slide", "idle") });
 		rootTree.AddNode("kf_taunt", new AnimationNodeAnimation { Animation = ClipKf("kf_taunt", "idle") });
@@ -872,6 +911,8 @@ public partial class AvatarRigController : Node3D
 		rootTree.AddNode("land_heavy", new AnimationNodeTimeScale());
 		rootTree.AddNode("katana_move_bs", bsKatanaMove);
 		rootTree.AddNode("katana_move_scale", new AnimationNodeTimeScale());
+		rootTree.AddNode("fight_move_bs", bsFightMove);
+		rootTree.AddNode("fight_move_scale", new AnimationNodeTimeScale());
 		_nodeKfDynA = new AnimationNodeAnimation { Animation = ClipKf("kat_slash_1", "melee_attack") };
 		_nodeKfDynB = new AnimationNodeAnimation { Animation = ClipKf("kat_slash_2", "melee_attack") };
 		rootTree.AddNode("kf_dyn_a_anim", _nodeKfDynA);
@@ -966,6 +1007,8 @@ public partial class AvatarRigController : Node3D
 		rootTree.ConnectNode("state", 46, "ninja_fall_loop");
 		rootTree.ConnectNode("state", 47, "prone_enter");
 		rootTree.ConnectNode("state", 48, "prone_exit");
+		rootTree.ConnectNode("fight_move_scale", 0, "fight_move_bs");
+		rootTree.ConnectNode("state", 49, "fight_move_scale");
 
 		rootTree.ConnectNode("upper_pose", 0, "pose_idle");
 		rootTree.ConnectNode("upper_pose", 1, "pose_tablet");
@@ -1006,6 +1049,7 @@ public partial class AvatarRigController : Node3D
 		_animTree.Set("parameters/land_soft/scale", 1.35f);
 		_animTree.Set("parameters/land_heavy/scale", 1.25f);
 		_animTree.Set("parameters/katana_move_scale/scale", 1.0f);
+		_animTree.Set("parameters/fight_move_scale/scale", 1.0f);
 		_animTree.Set("parameters/kf_dyn_a_scale/scale", 1.0f);
 		_animTree.Set("parameters/kf_dyn_b_scale/scale", 1.0f);
 		_animTree.Set("parameters/kat_crouch_move_scale/scale", 1.0f);
@@ -1601,6 +1645,33 @@ public partial class AvatarRigController : Node3D
 		_kfColaInterrumpible = interrumpible;
 	}
 
+	public void ReproducirAccionParkour(string animNombre, float duracion, float speedScale = 1.0f, bool interrumpible = false)
+	{
+		if (_animTree == null || _muerto || _enVehiculo) return;
+		_timerLand = 0.0f;
+		_timerLandBloqueo = 0.0f;
+		_enCaidaLibre = false;
+		ReproducirAccionKungFu(animNombre, duracion, speedScale, interrumpible);
+		// Si la Katana está desenvainada en acrobacia de parkour, activar la estela verde neón!
+		if (KatanaDebeEstarEnMano() && (animNombre == "pk_front_flip_run" || animNombre == "pk_front_flip_stand"
+			|| animNombre == "pk_backflip" || animNombre == "pk_roll_acro" || animNombre == "pk_dive_roll"))
+		{
+			ActivarEstelaKatana(Mathf.Min(0.85f, duracion * 0.72f));
+		}
+	}
+
+	public void DetenerAccionParkour()
+	{
+		if (!EnAccionParkour) return;
+		_timerKfAccion = 0.0f;
+		_durKfAccion = 0.0f;
+		_kfAccionActual = "";
+		_kfEstadoTransActual = "";
+		_kfColaAnim = "";
+		_kfAccionInterrumpible = false;
+		ActualizarVisibilidadArmas();
+	}
+
 	public void NotificarGiroEnSitioKatana(float deltaYawRad)
 	{
 		if (!ModoKungFu || !ModoKatanaFight || _muerto || _enVehiculo || EnProne || _timerClimb1m > 0.0f) return;
@@ -1614,9 +1685,26 @@ public partial class AvatarRigController : Node3D
 		ReproducirAccionKungFu(clip, es180 ? 0.50f : 0.44f, speedScale: 1.65f, interrumpible: true);
 	}
 
+	public void DetenerAccionKungFu()
+	{
+		_timerKfAccion = 0.0f;
+		_durKfAccion = 0.0f;
+		_kfAccionActual = "";
+		_kfEstadoTransActual = "";
+		_kfColaAnim = "";
+		_kfAccionInterrumpible = false;
+		ActualizarVisibilidadArmas();
+	}
+
 	public void ReproducirLevantarseDelSuelo()
 	{
 		if (_animTree == null || _muerto || _enVehiculo) return;
+		var lib = AvatarCatalog.ObtenerAnimLibraryCompartida();
+		if (ModoKungFu && !ModoKatanaFight && lib != null && lib.HasAnimation("ma_getup_a"))
+		{
+			ReproducirAccionKungFu("ma_getup_a", 1.30f, speedScale: 1.40f, interrumpible: true);
+			return;
+		}
 		ReproducirAccionKungFu("loco_lay_to_idle", 0.96f, speedScale: 1.52f, interrumpible: true);
 	}
 
@@ -1642,13 +1730,13 @@ public partial class AvatarRigController : Node3D
 			if (_kfAccionActual == "kf_katana_draw" || _kfAccionActual == "kf_katana_draw_2") return prog >= 0.34f;
 			if (_kfAccionActual == "kf_katana_sheath" || _kfAccionActual == "kf_katana_sheath_2") return prog < 0.56f;
 		}
-		return ModoKungFu && ModoKatanaFight && _timerClimb1m <= 0.0f;
+		return ModoKatanaFight && _timerClimb1m <= 0.0f;
 	}
 
 	private void ActualizarVisibilidadArmas()
 	{
 		bool enAccionMano = EnAccionAnimadaMano();
-		bool sinArmaVisual = ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu || _timerClimb1m > 0.0f;
+		bool sinArmaVisual = ModoCasual || ModoKungFu || ModoKatanaFight || EnAccionKungFu || BloqueandoKungFu || _timerClimb1m > 0.0f;
 		bool mostrarAimPivot = !sinArmaVisual && !_enMoto && !_enVehiculo && !_enAsiento && !_muerto && !_ocultarArmaPorDistancia && !_ocultarArmaPorAds && !enAccionMano;
 		if (_aimPivot != null) _aimPivot.Visible = mostrarAimPivot;
 
@@ -1668,10 +1756,10 @@ public partial class AvatarRigController : Node3D
 		if (_propRkg3Mano != null) _propRkg3Mano.Visible = mostrarEnMano && _armaActual == 13;
 		if (_propHumoMano != null) _propHumoMano.Visible = mostrarEnMano && _armaActual == 15;
 
-		// Katana Sci-Fi + Vaina en modo FIGHT (en mano cuando desenfundada, en cadera izquierda siempre que FIGHT esté activo)
+		// Katana Sci-Fi + Vaina EXCLUSIVAMENTE en Modo Samurai (,) o durante desenfunde/enfunde (NUNCA en Modo Fight [K] puro!)
 		bool enDrawSheath = _kfAccionActual == "kf_katana_sheath" || _kfAccionActual == "kf_katana_sheath_2" ||
 			_kfAccionActual == "kf_katana_draw" || _kfAccionActual == "kf_katana_draw_2";
-		bool mostrarVaina = (ModoKungFu || enDrawSheath)
+		bool mostrarVaina = (ModoKatanaFight || enDrawSheath)
 			&& !_enMoto && !_enVehiculo && !_enAsiento && !_ocultarArmaPorDistancia && !EnPrimeraPersona;
 		bool enManoKatana = KatanaDebeEstarEnMano();
 		if (_propKatanaMano != null) _propKatanaMano.Visible = enManoKatana;
@@ -1799,6 +1887,10 @@ public partial class AvatarRigController : Node3D
 		foreach (var mi in _mallasAvatar)
 		{
 			if (mi != null && GodotObject.IsInstanceValid(mi)) mi.CastShadow = modoSombra;
+		}
+		if (_headSocket != null && GodotObject.IsInstanceValid(_headSocket))
+		{
+			_headSocket.Visible = !EnPrimeraPersona;
 		}
 		ActualizarVisibilidadArmas();
 	}
@@ -1952,7 +2044,8 @@ public partial class AvatarRigController : Node3D
 		// Interrumpir instantáneamente acciones suaves (giros, salida de bloqueo, recuperaciones, levantarse tras 45%) si el jugador se mueve
 		if (_timerKfAccion > 0.0f && _kfAccionInterrumpible && velLocal.LengthSquared() > 0.08f)
 		{
-			bool permitirCorte = _kfAccionActual != "loco_lay_to_idle" || (_timerKfAccion < _durKfAccion * 0.55f);
+			bool esGetUp = _kfAccionActual == "loco_lay_to_idle" || _kfAccionActual == "ma_getup_a";
+			bool permitirCorte = !esGetUp || (_timerKfAccion < _durKfAccion * 0.55f);
 			if (permitirCorte)
 			{
 				_timerKfAccion = 0.0f;
@@ -2094,6 +2187,15 @@ public partial class AvatarRigController : Node3D
 				CambiarEstadoAnim("katana_move");
 				_animTree.Set("parameters/katana_move_scale/scale", Mathf.Clamp(moveTimeScale, 0.65f, 1.48f));
 				_animTree.Set("parameters/katana_move_bs/blend_position", new Vector2(
+					Mathf.Clamp(velLocal.X, -1.0f, 1.0f),
+					Mathf.Clamp(velLocal.Y, -1.0f, 1.0f)
+				));
+			}
+			else if (ModoKungFu && !ModoCasual)
+			{
+				CambiarEstadoAnim("fight_move");
+				_animTree.Set("parameters/fight_move_scale/scale", Mathf.Clamp(moveTimeScale, 0.68f, 1.52f));
+				_animTree.Set("parameters/fight_move_bs/blend_position", new Vector2(
 					Mathf.Clamp(velLocal.X, -1.0f, 1.0f),
 					Mathf.Clamp(velLocal.Y, -1.0f, 1.0f)
 				));
@@ -2768,7 +2870,7 @@ public partial class AvatarRigController : Node3D
 		// 3. Inclinación natural de cintura para arriba (en Modo Casual 3P / Prone no doblar columna para evitar joroba)
 		bool enAccion = EnAccionAnimadaMano();
 		bool usandoAnclaAdsTemprano = EnPrimeraPersona && !_modoPreview && _ocultarArmaPorAds && _anclaArmaAds != null && GodotObject.IsInstanceValid(_anclaArmaAds);
-		if (!_modoPreview && !enAccion && Mathf.Abs(_aimPitchRad) >= 0.008f)
+		if (!_modoPreview && !enAccion && !EnAccionParkour && Mathf.Abs(_aimPitchRad) >= 0.008f)
 		{
 			bool soloCuelloCabeza = EnProne || (ModoCasual && !EnPrimeraPersona);
 			float maxPitchProne = EnProne ? Mathf.Clamp(_aimPitchRad, Mathf.DegToRad(-20.0f), Mathf.DegToRad(28.0f)) : _aimPitchRad;
@@ -2803,7 +2905,15 @@ public partial class AvatarRigController : Node3D
 			return;
 		}
 
-		// En Modo Casual, ClimbUp 1m, transición Crawl Enter/Exit o Kung Fu el avatar actúa sin IK de rifle (en Katana cerramos firme el puño derecho sobre la empuñadura)
+		// En Modo Casual, ClimbUp 1m, Parkour, transición Crawl Enter/Exit o Kung Fu el avatar actúa sin IK de rifle (en Katana cerramos firme el puño derecho sobre la empuñadura)
+		if (EnAccionParkour)
+		{
+			if (KatanaDebeEstarEnMano())
+			{
+				AplicarCierreDedos(_dedosDer, _pulgarDer, 86.0f, true, false);
+			}
+			return;
+		}
 		if (_timerClimb1m > 0.0f || _timerProneEnter > 0.0f || _timerProneExit > 0.0f) return;
 		if (ModoCasual || ModoKungFu || EnAccionKungFu || BloqueandoKungFu)
 		{
@@ -3384,9 +3494,1616 @@ public partial class AvatarRigController : Node3D
 		return null;
 	}
 
+	// Evolución 3D en vivo para COLISIÓN AR (cañón M16 creciendo, espada Motosierra creciendo, boquilla plasma Lanzallamas!)
+	private bool _colisionEvolCreada = false;
+	private float _colisionDemenciaVisual = 0.0f;
+	private float _colisionAnimTiempo = 0.0f;
+	private Node3D _extCanonM16;
+	private StandardMaterial3D _matGlowM16;
+	private Node3D _extEspadaSierra;
+	private Node3D _dientesSierraTop;
+	private Node3D _dientesSierraBot;
+	private StandardMaterial3D _matGlowSierra;
+	private Marker3D _puntaSierraColision;
+	private Node3D _extBoquillaLlamas;
+	private StandardMaterial3D _matGlowLlamas;
+	private static readonly Vector3 BaseMuzzleM16 = new(-0.0044f, 0.0729f, -0.5984f);
+	private static readonly Vector3 BaseMuzzleFlamer = new(0.0368f, 0.0564f, -0.6912f);
+	private static readonly Vector3 BasePuntaSierra = new(0.0f, 0.0f, -0.56f);
+
+	private void AsegurarNodosEvolucionColisionAr()
+	{
+		if (_colisionEvolCreada) return;
+		_colisionEvolCreada = true;
+
+		var matAceroOsc = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.15f, 0.18f), Metallic = 0.85f, Roughness = 0.26f };
+		var matAceroCla = new StandardMaterial3D { AlbedoColor = new Color(0.62f, 0.66f, 0.72f), Metallic = 0.90f, Roughness = 0.22f };
+
+		// 1. Extensión modular de cañón del Rifle M16A2 (crece hacia -Z + anillos térmicos incandescentes + freno de boca!)
+		if (_propsArma[0] != null && GodotObject.IsInstanceValid(_propsArma[0]))
+		{
+			_matGlowM16 = new StandardMaterial3D
+			{
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+				AlbedoColor = new Color(1.0f, 0.68f, 0.14f),
+			};
+			_extCanonM16 = new Node3D { Name = "ColisionExtCanonM16", Position = BaseMuzzleM16, Visible = false };
+			_propsArma[0].AddChild(_extCanonM16);
+
+			_extCanonM16.AddChild(new MeshInstance3D
+			{
+				Mesh = new CylinderMesh { TopRadius = 0.022f, BottomRadius = 0.028f, Height = 1.0f, RadialSegments = 8 },
+				Position = new Vector3(0.0f, 0.0f, -0.50f),
+				RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
+				MaterialOverride = matAceroOsc,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+			_extCanonM16.AddChild(new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = new Vector3(0.068f, 0.068f, 0.14f) },
+				Position = new Vector3(0.0f, 0.0f, -0.98f),
+				MaterialOverride = matAceroOsc,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+			for (int r = 0; r < 3; r++)
+			{
+				_extCanonM16.AddChild(new MeshInstance3D
+				{
+					Mesh = new CylinderMesh { TopRadius = 0.036f, BottomRadius = 0.036f, Height = 0.055f, RadialSegments = 8 },
+					Position = new Vector3(0.0f, 0.0f, -0.22f - r * 0.28f),
+					RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
+					MaterialOverride = _matGlowM16,
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				});
+			}
+		}
+
+		// 2. Extensión gigante de espada de la Motosierra (crece hacia -Z + cadena dentada incandescente animada!)
+		if (_propsArma[6] != null && GodotObject.IsInstanceValid(_propsArma[6]))
+		{
+			_matGlowSierra = new StandardMaterial3D
+			{
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+				AlbedoColor = new Color(1.0f, 0.62f, 0.10f),
+			};
+			_extEspadaSierra = new Node3D { Name = "ColisionExtEspadaSierra", Position = BasePuntaSierra, Visible = false };
+			_propsArma[6].AddChild(_extEspadaSierra);
+
+			// Barra guía de acero alargada
+			_extEspadaSierra.AddChild(new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = new Vector3(0.024f, 0.132f, 1.0f) },
+				Position = new Vector3(0.0f, 0.0f, -0.50f),
+				MaterialOverride = matAceroCla,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+			// Franja central oscura + punta redondeada
+			_extEspadaSierra.AddChild(new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = new Vector3(0.030f, 0.058f, 0.94f) },
+				Position = new Vector3(0.0f, 0.0f, -0.49f),
+				MaterialOverride = matAceroOsc,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+			_extEspadaSierra.AddChild(new MeshInstance3D
+			{
+				Mesh = new CylinderMesh { TopRadius = 0.072f, BottomRadius = 0.072f, Height = 0.032f, RadialSegments = 10 },
+				Position = new Vector3(0.0f, 0.0f, -1.00f),
+				RotationDegrees = new Vector3(0.0f, 0.0f, 90.0f),
+				MaterialOverride = _matGlowSierra,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+
+			// Dientes incandescentes superiores e inferiores animados
+			_dientesSierraTop = new Node3D { Position = new Vector3(0.0f, 0.076f, 0.0f) };
+			_dientesSierraBot = new Node3D { Position = new Vector3(0.0f, -0.076f, 0.0f) };
+			_extEspadaSierra.AddChild(_dientesSierraTop);
+			_extEspadaSierra.AddChild(_dientesSierraBot);
+			var dienteMesh = new BoxMesh { Size = new Vector3(0.034f, 0.032f, 0.052f) };
+			for (int d = 0; d < 8; d++)
+			{
+				float zD = -0.08f - d * 0.12f;
+				_dientesSierraTop.AddChild(new MeshInstance3D { Mesh = dienteMesh, Position = new Vector3(0.0f, 0.0f, zD), MaterialOverride = _matGlowSierra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+				_dientesSierraBot.AddChild(new MeshInstance3D { Mesh = dienteMesh, Position = new Vector3(0.0f, 0.0f, zD - 0.05f), MaterialOverride = _matGlowSierra, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+			}
+
+			_puntaSierraColision = new Marker3D { Name = "PuntaSierraColision", Position = BasePuntaSierra + new Vector3(0.0f, 0.0f, -0.08f) };
+			_propsArma[6].AddChild(_puntaSierraColision);
+		}
+
+		// 3. Boquilla plasma evolutiva del Lanzallamas (cambia a colores dementes cian/magenta/arcoíris!)
+		if (_propsArma[5] != null && GodotObject.IsInstanceValid(_propsArma[5]))
+		{
+			_matGlowLlamas = new StandardMaterial3D
+			{
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+				AlbedoColor = new Color(1.0f, 0.45f, 0.10f),
+			};
+			_extBoquillaLlamas = new Node3D { Name = "ColisionExtBoquillaLlamas", Position = BaseMuzzleFlamer, Visible = false };
+			_propsArma[5].AddChild(_extBoquillaLlamas);
+
+			_extBoquillaLlamas.AddChild(new MeshInstance3D
+			{
+				Mesh = new CylinderMesh { TopRadius = 0.044f, BottomRadius = 0.058f, Height = 0.85f, RadialSegments = 8 },
+				Position = new Vector3(0.0f, 0.0f, -0.42f),
+				RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
+				MaterialOverride = matAceroOsc,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+			_extBoquillaLlamas.AddChild(new MeshInstance3D
+			{
+				Mesh = new TorusMesh { InnerRadius = 0.046f, OuterRadius = 0.072f, Rings = 10, RingSegments = 6 },
+				Position = new Vector3(0.0f, 0.0f, -0.85f),
+				RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
+				MaterialOverride = _matGlowLlamas,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+		}
+	}
+
+	public Vector3 ObtenerPuntaSierraColision()
+	{
+		if (_puntaSierraColision != null && GodotObject.IsInstanceValid(_puntaSierraColision) && _puntaSierraColision.IsInsideTree())
+		{
+			return _puntaSierraColision.GlobalPosition;
+		}
+		if (_propsArma[6] != null && GodotObject.IsInstanceValid(_propsArma[6]) && _propsArma[6].IsInsideTree())
+		{
+			return _propsArma[6].ToGlobal(BasePuntaSierra);
+		}
+		return ObtenerPosicionManoDerecha();
+	}
+
+	public void ActualizarEvolucionColisionAr(bool activo, int nivelArma, float factorDemencia, float potencia, float dt)
+	{
+		if (!activo)
+		{
+			_colisionDemenciaVisual = 0.0f;
+			if (_extCanonM16 != null && GodotObject.IsInstanceValid(_extCanonM16)) _extCanonM16.Visible = false;
+			if (_extEspadaSierra != null && GodotObject.IsInstanceValid(_extEspadaSierra)) _extEspadaSierra.Visible = false;
+			if (_extBoquillaLlamas != null && GodotObject.IsInstanceValid(_extBoquillaLlamas)) _extBoquillaLlamas.Visible = false;
+			if (_muzzles[0] != null && GodotObject.IsInstanceValid(_muzzles[0])) _muzzles[0].Position = BaseMuzzleM16;
+			if (_muzzles[5] != null && GodotObject.IsInstanceValid(_muzzles[5])) _muzzles[5].Position = BaseMuzzleFlamer;
+			if (_puntaSierraColision != null && GodotObject.IsInstanceValid(_puntaSierraColision)) _puntaSierraColision.Position = BasePuntaSierra;
+			return;
+		}
+
+		AsegurarNodosEvolucionColisionAr();
+		_colisionAnimTiempo += dt;
+		float objetivo = Mathf.Clamp(factorDemencia * Mathf.Clamp(potencia, 0.25f, 1.0f), 0.0f, 1.0f);
+		_colisionDemenciaVisual = Mathf.Lerp(_colisionDemenciaVisual, objetivo, Mathf.Clamp(dt * 6.5f, 0.0f, 1.0f));
+		float g = _colisionDemenciaVisual;
+
+		Color colTier = nivelArma switch
+		{
+			4 => Color.FromHsv((_colisionAnimTiempo * 1.45f) % 1.0f, 0.92f, 1.0f),
+			3 => new Color(0.98f, 0.18f, 1.00f),
+			2 => new Color(0.18f, 0.96f, 1.00f),
+			_ => new Color(1.00f, 0.56f, 0.12f),
+		};
+
+		// 1. Rifle M16A2: cañón crece hasta +1.15m y brilla con calor/plasma (y se encoge al bajar la racha!)
+		if (_extCanonM16 != null && GodotObject.IsInstanceValid(_extCanonM16))
+		{
+			bool vis = g > 0.03f;
+			_extCanonM16.Visible = vis;
+			float lenM16 = g * 1.15f;
+			if (vis)
+			{
+				_extCanonM16.Scale = new Vector3(1.0f + g * 0.42f, 1.0f + g * 0.42f, Mathf.Max(0.05f, lenM16));
+				if (_matGlowM16 != null) _matGlowM16.AlbedoColor = colTier;
+			}
+			if (_muzzles[0] != null && GodotObject.IsInstanceValid(_muzzles[0]))
+			{
+				_muzzles[0].Position = BaseMuzzleM16 + new Vector3(0.0f, 0.0f, -lenM16);
+			}
+		}
+
+		// 2. Motosierra: espada crece hasta +1.45m de largo con dientes incandescentes girando a lo loco!
+		if (_extEspadaSierra != null && GodotObject.IsInstanceValid(_extEspadaSierra))
+		{
+			bool visS = g > 0.03f;
+			_extEspadaSierra.Visible = visS;
+			float lenSierra = g * 1.45f;
+			if (visS)
+			{
+				_extEspadaSierra.Scale = new Vector3(1.0f + g * 0.20f, 1.0f + g * 0.34f, Mathf.Max(0.05f, lenSierra));
+				if (_matGlowSierra != null) _matGlowSierra.AlbedoColor = nivelArma >= 4 ? colTier : new Color(1.0f, Mathf.Lerp(0.55f, 0.96f, g), Mathf.Lerp(0.08f, 0.42f, g));
+				float zig = Mathf.Sin(_colisionAnimTiempo * (42.0f + g * 35.0f)) * 0.025f;
+				if (_dientesSierraTop != null) _dientesSierraTop.Position = new Vector3(0.0f, 0.076f, zig);
+				if (_dientesSierraBot != null) _dientesSierraBot.Position = new Vector3(0.0f, -0.076f, -zig);
+			}
+			if (_puntaSierraColision != null && GodotObject.IsInstanceValid(_puntaSierraColision))
+			{
+				_puntaSierraColision.Position = BasePuntaSierra + new Vector3(0.0f, 0.0f, -0.06f - lenSierra);
+			}
+		}
+
+		// 3. Lanzallamas: boquilla plasma crece + cambia a colores dementes!
+		if (_extBoquillaLlamas != null && GodotObject.IsInstanceValid(_extBoquillaLlamas))
+		{
+			bool visF = g > 0.03f;
+			_extBoquillaLlamas.Visible = visF;
+			float lenFl = g * 0.62f;
+			if (visF)
+			{
+				_extBoquillaLlamas.Scale = new Vector3(1.0f + g * 0.50f, 1.0f + g * 0.50f, Mathf.Max(0.05f, lenFl));
+				if (_matGlowLlamas != null) _matGlowLlamas.AlbedoColor = colTier;
+			}
+			if (_muzzles[5] != null && GodotObject.IsInstanceValid(_muzzles[5]))
+			{
+				_muzzles[5].Position = BaseMuzzleFlamer + new Vector3(0.0f, 0.0f, -lenFl);
+			}
+		}
+	}
+
 	private static void ConfigurarSombrasRecursivo(Node n, GeometryInstance3D.ShadowCastingSetting modo)
 	{
 		if (n is GeometryInstance3D gi) gi.CastShadow = modo;
 		foreach (Node c in n.GetChildren()) ConfigurarSombrasRecursivo(c, modo);
+	}
+
+	// =========================================================================
+	// PERSONALIZACIÓN 3D REAL POR ZONAS + CABELLOS + EQUIPO EN LOS 7 AVATARES
+	// =========================================================================
+	private BoneAttachment3D _headSocket;
+	private BoneAttachment3D _chestSocket;
+	private BoneAttachment3D _shoulderLSocket;
+	private BoneAttachment3D _shoulderRSocket;
+	private BoneAttachment3D _kneeLSocket;
+	private BoneAttachment3D _kneeRSocket;
+	private sealed class MallaZonaBaseData
+	{
+		public ArrayMesh MeshBase;
+		public List<Godot.Collections.Array> SurfaceArrays;
+		public List<Material> SurfaceMaterials;
+		public float RefSkin, RefTop, RefBot, RefShoe;
+	}
+
+	private readonly List<Node3D> _gearAttachNodes = new();
+	private readonly List<ShaderMaterial> _zoneMaterials = new();
+	private readonly List<(MeshInstance3D Mi, string NameLower, MallaZonaBaseData BaseData, List<(int SurfIdx, ShaderMaterial Mat)> Mats)> _mallasZonaBindings = new();
+	private string _ultimaFirmaMorfologia = "";
+
+	private static Shader _shaderZonasCache;
+	private static readonly Dictionary<string, MallaZonaBaseData> _cacheMallasZonas = new();
+
+	private static readonly string[] NombresMallasHairExtra =
+	{
+		"Hair_LargoSuelto",
+		"Hair_ColaLarga",
+		"Hair_TrenzaLarga",
+		"Hair_MediaMelena",
+		"Hair_Urbano",
+		"Hair_CortoClasico",
+		"Hair_Moderno",
+		"Hair_CrestaCyber",
+	};
+
+	private static readonly string[] NombresMallasHat =
+	{
+		"Gear_Hat_Gorra",
+		"Gear_Hat_Beanie",
+		"Gear_Hat_Sombrero",
+		"Gear_Hat_CascoScifi",
+		"Gear_Hat_CascoTactico",
+		"Gear_Hat_Yelmo",
+	};
+
+	private static readonly string[] NombresMallasGlasses =
+	{
+		"Gear_Glasses_Clasicos",
+		"Gear_Glasses_Oscuras",
+	};
+
+	private static bool EsColorPiel(Color c)
+	{
+		// Detecta tonos piel humanos (clara, trigueña, canela, morena, oscura) sin confundir gris neutro ni amarillo pantalón
+		float maxC = Mathf.Max(c.R, Mathf.Max(c.G, c.B));
+		float minC = Mathf.Min(c.R, Mathf.Min(c.G, c.B));
+		if (maxC < 0.16f || maxC > 0.96f) return false;
+		if (c.R < c.G * 1.06f || c.G < c.B * 0.96f) return false;
+		// Excluir el amarillo vivo del pantalón de Operador Alfa (R alto + G alto cercano a R + B muy bajo)
+		if (c.R > 0.68f && c.G > 0.62f && (c.R - c.G) < 0.18f && c.B < 0.42f) return false;
+		// Excluir rojo muy saturado de audífonos/trajes rojos (R muy por encima de G)
+		if (c.R > 0.45f && (c.R - c.G) > 0.34f && c.G < 0.24f) return false;
+		return (c.R - minC) > 0.065f;
+	}
+
+	private static bool EsMallaOjosOPestanas(string nameLower) =>
+		nameLower.Contains("eyelash") || nameLower.Contains("_eye");
+
+	private void AsegurarMallasConZonas()
+	{
+		if (_zoneMaterials.Count > 0) return;
+		if (_shaderZonasCache == null && ResourceLoader.Exists(AvatarCatalog.RutaShaderZonasAvatar))
+		{
+			_shaderZonasCache = ResourceLoader.Load<Shader>(AvatarCatalog.RutaShaderZonasAvatar);
+		}
+		if (_shaderZonasCache == null) return;
+
+		_mallasZonaBindings.Clear();
+		_ultimaFirmaMorfologia = "";
+
+		foreach (var mi in _mallasAvatar)
+		{
+			if (mi == null || !GodotObject.IsInstanceValid(mi) || mi.Mesh == null) continue;
+			string nl = mi.Name.ToString().ToLowerInvariant();
+			if (EsMallaOjosOPestanas(nl)) continue;
+
+			string cacheKey = $"{AvatarId}_{mi.Name}";
+			if (!_cacheMallasZonas.TryGetValue(cacheKey, out var entry))
+			{
+				entry = ConstruirMallaConZonas(mi.Mesh, AvatarId, nl);
+				if (entry != null) _cacheMallasZonas[cacheKey] = entry;
+			}
+			if (entry == null || entry.MeshBase == null) continue;
+
+			mi.Mesh = entry.MeshBase;
+			var matsMalla = new List<(int SurfIdx, ShaderMaterial Mat)>();
+			int sc = entry.MeshBase.GetSurfaceCount();
+			for (int s = 0; s < sc; s++)
+			{
+				if (AvatarId == 5 && nl == "ch48" && s == 2) continue; // pestañas de avatar_06 intactas
+				var origMat = entry.MeshBase.SurfaceGetMaterial(s) as StandardMaterial3D;
+				if (origMat == null) continue;
+
+				var sm = new ShaderMaterial { Shader = _shaderZonasCache };
+				if (origMat.AlbedoTexture != null) sm.SetShaderParameter("albedo_tex", origMat.AlbedoTexture);
+				if (origMat.NormalTexture != null)
+				{
+					sm.SetShaderParameter("normal_tex", origMat.NormalTexture);
+					sm.SetShaderParameter("use_normal_map", true);
+				}
+				else
+				{
+					sm.SetShaderParameter("use_normal_map", false);
+				}
+				sm.SetShaderParameter("base_roughness", origMat.Roughness);
+				sm.SetShaderParameter("base_metallic", origMat.Metallic);
+				sm.SetShaderParameter("avatar_id", AvatarId);
+				sm.SetShaderParameter("hand_x_min", AvatarId == 0 ? 0.50f : (AvatarId == 4 || AvatarId == 5 ? 0.57f : 0.61f));
+				sm.SetShaderParameter("ref_lum_skin", entry.RefSkin);
+				sm.SetShaderParameter("ref_lum_top", entry.RefTop);
+				sm.SetShaderParameter("ref_lum_bottom", entry.RefBot);
+				sm.SetShaderParameter("ref_lum_shoes", entry.RefShoe);
+
+				mi.SetSurfaceOverrideMaterial(s, sm);
+				_zoneMaterials.Add(sm);
+				matsMalla.Add((s, sm));
+			}
+			_mallasZonaBindings.Add((mi, nl, entry, matsMalla));
+		}
+	}
+
+	private static int UfFind(int[] parent, int i)
+	{
+		while (parent[i] != i)
+		{
+			parent[i] = parent[parent[i]];
+			i = parent[i];
+		}
+		return i;
+	}
+
+	private static void UfUnion(int[] parent, int a, int b)
+	{
+		int ra = UfFind(parent, a);
+		int rb = UfFind(parent, b);
+		if (ra != rb) parent[ra] = rb;
+	}
+
+	private static float[] ClasificarIslasAvatarAlfa(Vector3[] verts, int[] indices)
+	{
+		int n = verts.Length;
+		var mask = new float[n];
+		if (n == 0 || indices == null || indices.Length < 3) return mask;
+
+		var parent = new int[n];
+		for (int i = 0; i < n; i++) parent[i] = i;
+
+		// Unir vértices que comparten posición (costuras UV dentro de una misma isla geométrica)
+		var posMap = new Dictionary<Vector3I, int>(n);
+		for (int i = 0; i < n; i++)
+		{
+			Vector3 v = verts[i];
+			var key = new Vector3I(Mathf.RoundToInt(v.X * 2000.0f), Mathf.RoundToInt(v.Y * 2000.0f), Mathf.RoundToInt(v.Z * 2000.0f));
+			if (posMap.TryGetValue(key, out int prev)) UfUnion(parent, i, prev);
+			else posMap[key] = i;
+		}
+		for (int t = 0; t + 2 < indices.Length; t += 3)
+		{
+			UfUnion(parent, indices[t], indices[t + 1]);
+			UfUnion(parent, indices[t + 1], indices[t + 2]);
+		}
+
+		// Calcular AABB y cantidad de vértices por isla conectada
+		var stats = new Dictionary<int, (int Cnt, Vector3 Min, Vector3 Max)>();
+		for (int i = 0; i < n; i++)
+		{
+			int r = UfFind(parent, i);
+			Vector3 v = verts[i];
+			if (!stats.TryGetValue(r, out var st)) stats[r] = (1, v, v);
+			else stats[r] = (st.Cnt + 1, st.Min.Min(v), st.Max.Max(v));
+		}
+
+		// Etiquetar cada isla con precisión geométrica 100% exacta:
+		// 0.33 = Lentes nativos (patillas, aros/lentes, puente nasal; excluye cejas en Y>=1.479!)
+		// 0.66 = Cabello + moños nativos (isla separada #1, Y_max > 1.62, |X_max| > 0.20)
+		// 0.95 = Audífonos rojos nativos (isla separada #6, >1500 verts, Y in [1.38..1.62], |X_max| <= 0.16)
+		var rootTag = new Dictionary<int, float>(stats.Count);
+		foreach (var kv in stats)
+		{
+			int cnt = kv.Value.Cnt;
+			Vector3 mn = kv.Value.Min;
+			Vector3 mx = kv.Value.Max;
+			float absXMax = Mathf.Max(Mathf.Abs(mn.X), Mathf.Abs(mx.X));
+
+			if (cnt > 1200 && mn.Y >= 1.28f && mx.Y > 1.62f && absXMax > 0.20f)
+			{
+				rootTag[kv.Key] = 0.66f; // Cabello / moños nativos
+			}
+			else if (cnt > 1500 && mn.Y >= 1.38f && mx.Y <= 1.62f && absXMax <= 0.165f)
+			{
+				rootTag[kv.Key] = 0.95f; // Audífonos nativos
+			}
+			else if (cnt >= 10 && cnt < 600 && mn.Y >= 1.405f && mn.Y < 1.470f && mx.Y <= 1.498f && mx.Z >= 0.075f)
+			{
+				rootTag[kv.Key] = 0.33f; // Lentes nativos (marcos, patillas y puente)
+			}
+			else if (cnt >= 100 && cnt < 600 && mn.Y >= 1.470f && mx.Y <= 1.525f)
+			{
+				rootTag[kv.Key] = 0.12f; // Cejas (islas #7 y #8)
+			}
+			else
+			{
+				rootTag[kv.Key] = 0.0f;  // Cuerpo, rostro, ropa, zapatos
+			}
+		}
+
+		for (int i = 0; i < n; i++)
+		{
+			mask[i] = rootTag[UfFind(parent, i)];
+		}
+		return mask;
+	}
+
+	private static MallaZonaBaseData ConstruirMallaConZonas(Mesh orig, int avatarId, string nameLower)
+	{
+		var nuevo = new ArrayMesh();
+		var surfaceArrays = new List<Godot.Collections.Array>();
+		var surfaceMats = new List<Material>();
+		float sumSkin = 0, sumTop = 0, sumBot = 0, sumShoe = 0;
+		int cntSkin = 0, cntTop = 0, cntBot = 0, cntShoe = 0;
+
+		float fixedZoneAlpha = 0.0f; // 0 = clasificación pixel-por-pixel en fragment shader
+		bool esMeshHair = nameLower.Contains("hair");
+		if (nameLower.Contains("face") || nameLower == "ch23_body") fixedZoneAlpha = 0.20f;
+		else if (esMeshHair) fixedZoneAlpha = 0.40f;
+		else if (nameLower.Contains("shirt") || nameLower.Contains("suit")) fixedZoneAlpha = 0.60f;
+		else if (nameLower.Contains("pant")) fixedZoneAlpha = 0.76f;
+		else if (nameLower.Contains("shoe")) fixedZoneAlpha = 0.90f;
+		else if (nameLower.Contains("belt")) fixedZoneAlpha = 0.98f;
+
+		for (int s = 0; s < orig.GetSurfaceCount(); s++)
+		{
+			var arrOrig = orig.SurfaceGetArrays(s);
+			var verts = arrOrig[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+			if (verts == null || verts.Length == 0) continue;
+			var uvs = arrOrig[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+			var indices = arrOrig[(int)Mesh.ArrayType.Index].AsInt32Array();
+
+			// En Operador Alfa (avatar_01), separar exactamente las islas geométricas (lentes, moños y audífonos)
+			float[] islasAlfa = (avatarId == 0 && !esMeshHair) ? ClasificarIslasAvatarAlfa(verts, indices) : null;
+
+			Image img = null;
+			if (orig.SurfaceGetMaterial(s) is StandardMaterial3D stMat && stMat.AlbedoTexture != null)
+			{
+				img = stMat.AlbedoTexture.GetImage();
+				if (img != null && img.IsCompressed()) img.Decompress();
+			}
+			int imgW = img?.GetWidth() ?? 0;
+			int imgH = img?.GetHeight() ?? 0;
+
+			var colors = new Color[verts.Length];
+			for (int i = 0; i < verts.Length; i++)
+			{
+				Vector3 v = verts[i];
+				Color px = Colors.White;
+				if (img != null && uvs != null && i < uvs.Length && imgW > 1 && imgH > 1)
+				{
+					Vector2 uv = uvs[i];
+					int ix = Mathf.Clamp(Mathf.FloorToInt(Mathf.PosMod(uv.X, 1.0f) * (imgW - 1)), 0, imgW - 1);
+					int iy = Mathf.Clamp(Mathf.FloorToInt(Mathf.PosMod(uv.Y, 1.0f) * (imgH - 1)), 0, imgH - 1);
+					px = img.GetPixel(ix, iy);
+				}
+				float lum = px.R * 0.299f + px.G * 0.587f + px.B * 0.114f;
+
+				float islaMask = 0.0f;
+				if (esMeshHair)
+				{
+					islaMask = 0.66f;
+				}
+				else if (avatarId == 0)
+				{
+					islaMask = islasAlfa != null ? islasAlfa[i] : 0.0f;
+					// Acumular luminancias medias reales de Operador Alfa (excluyendo islas de lentes/audífonos/moños)
+					if (islaMask < 0.1f)
+					{
+						if (v.Y < 0.138f) { sumShoe += lum; cntShoe++; }
+						else if (v.Y < 1.00f && !EsColorPiel(px)) { sumBot += lum; cntBot++; }
+						else if (EsColorPiel(px)) { sumSkin += lum; cntSkin++; }
+						else if (v.Y >= 1.10f && v.Y < 1.32f && Mathf.Abs(v.X) < 0.19f) { sumTop += lum; cntTop++; }
+					}
+				}
+				else
+				{
+					if (v.Y < 0.145f) { sumShoe += lum; cntShoe++; }
+					else if (v.Y < 0.96f) { sumBot += lum; cntBot++; }
+					else if (EsColorPiel(px)) { sumSkin += lum; cntSkin++; }
+					else if (v.Y < 1.46f) { sumTop += lum; cntTop++; }
+				}
+
+				// COLOR.r = T-pose Y / 2.0, COLOR.g = abs(X), COLOR.b = máscara isla (0=cuerpo, 0.33=lentes, 0.66=pelo, 0.95=audífonos), COLOR.a = fixedZone
+				colors[i] = new Color(Mathf.Clamp(v.Y * 0.5f, 0.0f, 1.0f), Mathf.Clamp(Mathf.Abs(v.X), 0.0f, 1.0f), islaMask, fixedZoneAlpha);
+			}
+
+			var clean = new Godot.Collections.Array();
+			clean.Resize((int)Mesh.ArrayType.Max);
+			int[] copiar =
+			{
+				(int)Mesh.ArrayType.Vertex,
+				(int)Mesh.ArrayType.Normal,
+				(int)Mesh.ArrayType.Tangent,
+				(int)Mesh.ArrayType.TexUV,
+				(int)Mesh.ArrayType.TexUV2,
+				(int)Mesh.ArrayType.Bones,
+				(int)Mesh.ArrayType.Weights,
+				(int)Mesh.ArrayType.Index
+			};
+			foreach (int idx in copiar)
+			{
+				if (idx < arrOrig.Count && arrOrig[idx].VariantType != Variant.Type.Nil)
+				{
+					clean[idx] = arrOrig[idx];
+				}
+			}
+			clean[(int)Mesh.ArrayType.Color] = colors;
+
+			nuevo.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, clean);
+			var mat = orig.SurfaceGetMaterial(s);
+			if (mat != null && nuevo.GetSurfaceCount() > s) nuevo.SurfaceSetMaterial(s, mat);
+			surfaceArrays.Add(clean);
+			surfaceMats.Add(mat);
+		}
+
+		if (nuevo.GetSurfaceCount() == 0) return null;
+		float rSkin = cntSkin > 10 ? Mathf.Clamp(sumSkin / cntSkin, 0.20f, 0.72f) : 0.42f;
+		float rTop = cntTop > 10 ? Mathf.Clamp(sumTop / cntTop, 0.16f, 0.75f) : 0.36f;
+		float rBot = cntBot > 10 ? Mathf.Clamp(sumBot / cntBot, 0.16f, 0.78f) : 0.44f;
+		float rShoe = cntShoe > 10 ? Mathf.Clamp(sumShoe / cntShoe, 0.16f, 0.72f) : 0.35f;
+		return new MallaZonaBaseData
+		{
+			MeshBase = nuevo,
+			SurfaceArrays = surfaceArrays,
+			SurfaceMaterials = surfaceMats,
+			RefSkin = rSkin,
+			RefTop = rTop,
+			RefBot = rBot,
+			RefShoe = rShoe,
+		};
+	}
+
+	private static float SmoothStep01(float edge0, float edge1, float x)
+	{
+		float t = Mathf.Clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+		return t * t * (3.0f - 2.0f * t);
+	}
+
+	/// <summary>
+	/// Deforma proporcionalmente los vértices en pose base (T-pose) del avatar respetando la anatomía real
+	/// de cada esqueleto (Pecho/Senos, Cintura/Estómago, Caderas, Trasero/Glúteos, Muslos y Hombros/Brazos),
+	/// recalculando normales suaves sin costuras y manteniendo intactas las 120+ animaciones del Skeleton3D.
+	/// </summary>
+	private void AplicarDeformacionCorporal(AvatarCatalog.AvatarCustomConfig cfg)
+	{
+		if (_skeleton == null || _mallasZonaBindings.Count == 0) return;
+
+		float cChest = Mathf.Clamp(cfg.BodyChest, -1.0f, 1.0f);
+		float cWaist = Mathf.Clamp(cfg.BodyWaist, -1.0f, 1.0f);
+		float cHips = Mathf.Clamp(cfg.BodyHips, -1.0f, 1.0f);
+		float cGlutes = Mathf.Clamp(cfg.BodyGlutes, -1.0f, 1.0f);
+		float cThighs = Mathf.Clamp(cfg.BodyThighs, -1.0f, 1.0f);
+		float cShoulders = Mathf.Clamp(cfg.BodyShoulders, -1.0f, 1.0f);
+
+		string firma = $"{cChest:F2}|{cWaist:F2}|{cHips:F2}|{cGlutes:F2}|{cThighs:F2}|{cShoulders:F2}";
+		if (firma == _ultimaFirmaMorfologia) return;
+		_ultimaFirmaMorfologia = firma;
+
+		bool esNeutro = Mathf.Abs(cChest) < 0.005f && Mathf.Abs(cWaist) < 0.005f && Mathf.Abs(cHips) < 0.005f
+			&& Mathf.Abs(cGlutes) < 0.005f && Mathf.Abs(cThighs) < 0.005f && Mathf.Abs(cShoulders) < 0.005f;
+
+		if (esNeutro)
+		{
+			foreach (var b in _mallasZonaBindings)
+			{
+				if (b.Mi == null || !GodotObject.IsInstanceValid(b.Mi)) continue;
+				b.Mi.Mesh = b.BaseData.MeshBase;
+				foreach (var sm in b.Mats) b.Mi.SetSurfaceOverrideMaterial(sm.SurfIdx, sm.Mat);
+			}
+			return;
+		}
+
+		// Referencias anatómicas exactas del esqueleto en reposo (T-pose Mixamo: +Z frente, -Z espalda, ±X lados)
+		float hipsY = _boneHipsIdx >= 0 ? _skeleton.GetBoneGlobalRest(_boneHipsIdx).Origin.Y : 0.96f;
+		float spineY = _boneSpineIdx >= 0 ? _skeleton.GetBoneGlobalRest(_boneSpineIdx).Origin.Y : hipsY + 0.11f;
+		float chestY = _boneChestIdx >= 0 ? _skeleton.GetBoneGlobalRest(_boneChestIdx).Origin.Y : hipsY + 0.22f;
+		float shoulderY = _shoulderHeight > 1.0f ? _shoulderHeight : hipsY + 0.38f;
+		float neckY = _boneNeckIdx >= 0 ? _skeleton.GetBoneGlobalRest(_boneNeckIdx).Origin.Y : shoulderY + 0.06f;
+		float armStartX = _boneLeftUpperArmIdx >= 0 ? Mathf.Abs(_skeleton.GetBoneGlobalRest(_boneLeftUpperArmIdx).Origin.X) : 0.155f;
+		float elbowX = _boneLeftLowerArmIdx >= 0 ? Mathf.Abs(_skeleton.GetBoneGlobalRest(_boneLeftLowerArmIdx).Origin.X) : armStartX + 0.24f;
+		float hipLegX = _boneLeftUpperLegIdx >= 0 ? Mathf.Abs(_skeleton.GetBoneGlobalRest(_boneLeftUpperLegIdx).Origin.X) : 0.095f;
+		float kneeY = _boneLeftLowerLegIdx >= 0 ? _skeleton.GetBoneGlobalRest(_boneLeftLowerLegIdx).Origin.Y : hipsY * 0.52f;
+
+		float torsoH = Mathf.Clamp(shoulderY - hipsY, 0.28f, 0.52f);
+		bool esFem = AvatarCatalog.EsAvatarFemenino(AvatarId);
+		float yBust = Mathf.Lerp(chestY, shoulderY, esFem ? 0.36f : 0.48f);
+		float yWaist = Mathf.Lerp(hipsY, chestY, 0.44f);
+		float yHip = hipsY - torsoH * 0.12f;
+		float yGlute = hipsY - torsoH * 0.17f;
+		float yThigh = Mathf.Lerp(kneeY, hipsY, 0.56f);
+		float thighSpan = Mathf.Max(0.10f, (hipsY - kneeY) * 0.48f);
+
+		foreach (var b in _mallasZonaBindings)
+		{
+			if (b.Mi == null || !GodotObject.IsInstanceValid(b.Mi)) continue;
+			if (b.NameLower.Contains("hair") || b.NameLower.Contains("face") || b.NameLower.Contains("shoe"))
+			{
+				b.Mi.Mesh = b.BaseData.MeshBase;
+				foreach (var sm in b.Mats) b.Mi.SetSurfaceOverrideMaterial(sm.SurfIdx, sm.Mat);
+				continue;
+			}
+
+			var defMesh = new ArrayMesh();
+			for (int s = 0; s < b.BaseData.SurfaceArrays.Count; s++)
+			{
+				var srcArr = b.BaseData.SurfaceArrays[s];
+				var origVerts = srcArr[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+				var origNorms = srcArr[(int)Mesh.ArrayType.Normal].AsVector3Array();
+				var colors = srcArr[(int)Mesh.ArrayType.Color].AsColorArray();
+				var indices = srcArr[(int)Mesh.ArrayType.Index].AsInt32Array();
+				if (origVerts == null || origVerts.Length == 0) continue;
+
+				int n = origVerts.Length;
+				var newVerts = new Vector3[n];
+				bool algunCambio = false;
+
+				for (int i = 0; i < n; i++)
+				{
+					Vector3 v = origVerts[i];
+					// No deformar cabeza, zapatos ni islas de lentes/cabello/audífonos
+					if (v.Y > neckY + 0.02f || v.Y < kneeY - 0.12f || (colors != null && i < colors.Length && colors[i].B > 0.20f))
+					{
+						newVerts[i] = v;
+						continue;
+					}
+
+					float x = v.X;
+					float y = v.Y;
+					float z = v.Z;
+					float ax = Mathf.Abs(x);
+					float sgnX = x >= 0.0f ? 1.0f : -1.0f;
+					float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+
+					// Máscara de torso que excluye los brazos abiertos en T-pose (|X| > armStartX)
+					float torsoMask = (y > hipsY + torsoH * 0.22f)
+						? (1.0f - SmoothStep01(armStartX - 0.015f, armStartX + 0.045f, ax))
+						: 1.0f;
+
+					// 1. Pecho / Senos (+Z frente)
+					if (Mathf.Abs(cChest) > 0.005f && torsoMask > 0.001f)
+					{
+						float dyB = (y - yBust) / (torsoH * 0.24f);
+						float wy = Mathf.Exp(-dyB * dyB);
+						float wzFront = SmoothStep01(-0.015f, 0.045f, z);
+						if (wy * wzFront > 0.002f)
+						{
+							if (esFem)
+							{
+								float bx = armStartX * 0.43f;
+								float dxB = (ax - bx) / (armStartX * 0.45f);
+								float wxLobe = Mathf.Exp(-dxB * dxB);
+								float w = wy * wzFront * wxLobe * torsoMask;
+								float ampZ = cChest >= 0.0f ? cChest * torsoH * 0.155f : cChest * torsoH * 0.095f;
+								dz += ampZ * w;
+								dx += sgnX * cChest * torsoH * 0.036f * w;
+								if (cChest > 0.0f)
+								{
+									dy -= cChest * torsoH * 0.018f * w * SmoothStep01(yBust + 0.015f, yBust - 0.065f, y);
+								}
+							}
+							else
+							{
+								float dxP = (ax - armStartX * 0.48f) / (armStartX * 0.60f);
+								float wxPec = Mathf.Exp(-dxP * dxP);
+								float w = wy * wzFront * wxPec * torsoMask;
+								dz += cChest * torsoH * 0.105f * w;
+								dx += sgnX * cChest * torsoH * 0.042f * wy * SmoothStep01(0.02f, armStartX * 0.72f, ax) * torsoMask;
+							}
+						}
+					}
+
+					// 2. Cintura / Estómago
+					if (Mathf.Abs(cWaist) > 0.005f && torsoMask > 0.001f)
+					{
+						float dyW = (y - yWaist) / (torsoH * 0.28f);
+						float wy = Mathf.Exp(-dyW * dyW) * torsoMask;
+						if (wy > 0.002f)
+						{
+							dx += x * (cWaist * 0.28f) * wy;
+							float wxCenter = Mathf.Exp(-(ax / (armStartX * 0.95f)) * (ax / (armStartX * 0.95f)));
+							float wzFront = SmoothStep01(-0.02f, 0.045f, z);
+							float ampBelly = cWaist >= 0.0f ? cWaist * torsoH * 0.150f : cWaist * torsoH * 0.072f;
+							dz += ampBelly * wy * wzFront * wxCenter;
+							float wzBack = SmoothStep01(0.01f, -0.045f, z);
+							dz -= (cWaist >= 0.0f ? cWaist * 0.018f : cWaist * 0.026f) * wy * wzBack;
+						}
+					}
+
+					// 3. Caderas (curva lateral proporcional continua cintura -> pelvis -> parte alta muslo)
+					if (Mathf.Abs(cHips) > 0.005f && y < hipsY + torsoH * 0.42f)
+					{
+						float dyH = (y - yHip) / (torsoH * 0.35f);
+						float wy = Mathf.Exp(-dyH * dyH);
+						if (wy > 0.002f)
+						{
+							dx += x * (cHips * 0.34f) * wy;
+							dz += z * (cHips * 0.10f) * wy;
+						}
+					}
+
+					// 4. Trasero / Glúteos (-Z espalda)
+					if (Mathf.Abs(cGlutes) > 0.005f && y < hipsY + torsoH * 0.30f)
+					{
+						float dyG = (y - yGlute) / (torsoH * 0.27f);
+						float wy = Mathf.Exp(-dyG * dyG);
+						float wzBack = SmoothStep01(0.025f, -0.045f, z);
+						if (wy * wzBack > 0.002f)
+						{
+							float dxG = (ax - hipLegX * 0.85f) / (hipLegX * 0.95f);
+							float wx = 0.65f + 0.35f * Mathf.Exp(-dxG * dxG);
+							float w = wy * wzBack * wx;
+							float ampG = cGlutes >= 0.0f ? cGlutes * torsoH * 0.185f : cGlutes * torsoH * 0.105f;
+							dz -= ampG * w; // -Z empuja hacia atrás
+							dx += x * (cGlutes * 0.14f) * wy * wzBack;
+							dy += cGlutes * torsoH * 0.018f * wy * wzBack;
+						}
+					}
+
+					// 5. Muslos / Piernas (radial alrededor del eje de cada pierna, protegiendo entrepierna)
+					if (Mathf.Abs(cThighs) > 0.005f && y >= kneeY - 0.06f && y <= hipsY + 0.05f)
+					{
+						float dyT = (y - yThigh) / thighSpan;
+						float wy = Mathf.Exp(-dyT * dyT) * SmoothStep01(kneeY - 0.05f, kneeY + 0.06f, y) * SmoothStep01(hipsY + 0.04f, hipsY - 0.05f, y);
+						if (wy > 0.002f)
+						{
+							float legCx = sgnX * hipLegX;
+							float rx = x - legCx;
+							float innerGuard = (cThighs > 0.0f && ax < hipLegX * 0.55f)
+								? SmoothStep01(0.008f, hipLegX * 0.58f, ax)
+								: 1.0f;
+							dx += rx * (cThighs * 0.30f) * wy * innerGuard;
+							dz += z * (cThighs * 0.28f) * wy;
+						}
+					}
+
+					// 6. Hombros / Brazos (deltoides y bíceps en T-pose)
+					if (Mathf.Abs(cShoulders) > 0.005f && ax > armStartX * 0.50f && ax < elbowX + 0.12f)
+					{
+						float wx = SmoothStep01(armStartX * 0.52f, armStartX * 0.92f, ax) * SmoothStep01(elbowX + 0.12f, elbowX - 0.04f, ax);
+						float dyS = (y - shoulderY) / (torsoH * 0.30f);
+						float wy = Mathf.Exp(-dyS * dyS);
+						float w = wx * wy;
+						if (w > 0.002f)
+						{
+							dx += sgnX * (cShoulders * torsoH * 0.075f) * w;
+							dy += (y - shoulderY) * (cShoulders * 0.24f) * w + Mathf.Max(0.0f, cShoulders) * torsoH * 0.022f * w;
+							dz += z * (cShoulders * 0.24f) * w;
+						}
+					}
+
+					if (dx != 0.0f || dy != 0.0f || dz != 0.0f) algunCambio = true;
+					newVerts[i] = new Vector3(x + dx, y + dy, z + dz);
+				}
+
+				var modArr = new Godot.Collections.Array();
+				modArr.Resize((int)Mesh.ArrayType.Max);
+				for (int k = 0; k < srcArr.Count && k < modArr.Count; k++)
+				{
+					modArr[k] = srcArr[k];
+				}
+				modArr[(int)Mesh.ArrayType.Vertex] = newVerts;
+
+				// Recalcular normales suaves cosiendo costuras UV para que la luz envuelva las nuevas curvas sin facetas
+				if (algunCambio && origNorms != null && origNorms.Length == n && indices != null && indices.Length >= 3)
+				{
+					var weldNorm = new Dictionary<Vector3I, Vector3>(n);
+					var vKeys = new Vector3I[n];
+					for (int i = 0; i < n; i++)
+					{
+						Vector3 ov = origVerts[i];
+						vKeys[i] = new Vector3I(Mathf.RoundToInt(ov.X * 2000.0f), Mathf.RoundToInt(ov.Y * 2000.0f), Mathf.RoundToInt(ov.Z * 2000.0f));
+					}
+					for (int t = 0; t + 2 < indices.Length; t += 3)
+					{
+						int i0 = indices[t], i1 = indices[t + 1], i2 = indices[t + 2];
+						Vector3 e1 = newVerts[i1] - newVerts[i0];
+						Vector3 e2 = newVerts[i2] - newVerts[i0];
+						// Godot usa winding CW para frente -> e2 x e1 apunta hacia afuera
+						Vector3 fn = e2.Cross(e1);
+						if (fn.LengthSquared() < 1e-12f) continue;
+						weldNorm[vKeys[i0]] = weldNorm.TryGetValue(vKeys[i0], out var a0) ? a0 + fn : fn;
+						weldNorm[vKeys[i1]] = weldNorm.TryGetValue(vKeys[i1], out var a1) ? a1 + fn : fn;
+						weldNorm[vKeys[i2]] = weldNorm.TryGetValue(vKeys[i2], out var a2) ? a2 + fn : fn;
+					}
+					var newNorms = new Vector3[n];
+					for (int i = 0; i < n; i++)
+					{
+						if (weldNorm.TryGetValue(vKeys[i], out var acc) && acc.LengthSquared() > 1e-10f)
+						{
+							Vector3 sn = acc.Normalized();
+							if (sn.Dot(origNorms[i]) < 0.0f) sn = -sn;
+							newNorms[i] = origNorms[i].Lerp(sn, 0.78f).Normalized();
+						}
+						else
+						{
+							newNorms[i] = origNorms[i];
+						}
+					}
+					modArr[(int)Mesh.ArrayType.Normal] = newNorms;
+				}
+
+				defMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, modArr);
+				if (s < b.BaseData.SurfaceMaterials.Count && b.BaseData.SurfaceMaterials[s] != null)
+				{
+					defMesh.SurfaceSetMaterial(defMesh.GetSurfaceCount() - 1, b.BaseData.SurfaceMaterials[s]);
+				}
+			}
+
+			if (defMesh.GetSurfaceCount() > 0)
+			{
+				b.Mi.Mesh = defMesh;
+				foreach (var sm in b.Mats) b.Mi.SetSurfaceOverrideMaterial(sm.SurfIdx, sm.Mat);
+			}
+		}
+	}
+
+	private void AsegurarSocketsPersonalizacion()
+	{
+		if (_skeleton == null) return;
+		if (_headSocket == null || !GodotObject.IsInstanceValid(_headSocket))
+		{
+			_headSocket = new BoneAttachment3D { Name = "SocketCabezaCustom", BoneName = "Head" };
+			_skeleton.AddChild(_headSocket);
+		}
+		if (_chestSocket == null || !GodotObject.IsInstanceValid(_chestSocket))
+		{
+			string bChest = _skeleton.FindBone("UpperChest") >= 0 ? "UpperChest" : "Chest";
+			_chestSocket = new BoneAttachment3D { Name = "SocketPechoCustom", BoneName = bChest };
+			_skeleton.AddChild(_chestSocket);
+		}
+		if (_shoulderLSocket == null || !GodotObject.IsInstanceValid(_shoulderLSocket))
+		{
+			string bShL = _skeleton.FindBone("LeftShoulder") >= 0 ? "LeftShoulder" : "LeftUpperArm";
+			_shoulderLSocket = new BoneAttachment3D { Name = "SocketHombroIzq", BoneName = bShL };
+			_skeleton.AddChild(_shoulderLSocket);
+		}
+		if (_shoulderRSocket == null || !GodotObject.IsInstanceValid(_shoulderRSocket))
+		{
+			string bShR = _skeleton.FindBone("RightShoulder") >= 0 ? "RightShoulder" : "RightUpperArm";
+			_shoulderRSocket = new BoneAttachment3D { Name = "SocketHombroDer", BoneName = bShR };
+			_skeleton.AddChild(_shoulderRSocket);
+		}
+		if (_kneeLSocket == null || !GodotObject.IsInstanceValid(_kneeLSocket))
+		{
+			_kneeLSocket = new BoneAttachment3D { Name = "SocketRodillaIzq", BoneName = "LeftLowerLeg" };
+			_skeleton.AddChild(_kneeLSocket);
+		}
+		if (_kneeRSocket == null || !GodotObject.IsInstanceValid(_kneeRSocket))
+		{
+			_kneeRSocket = new BoneAttachment3D { Name = "SocketRodillaDer", BoneName = "RightLowerLeg" };
+			_skeleton.AddChild(_kneeRSocket);
+		}
+	}
+
+	public void AplicarPersonalizacionDesdeIndices(
+		int hairIdx, int hairCol, int skinCol, int topCol, int botCol, int shoeCol,
+		int hatIdx, int glassIdx, int gearIdx, int kneeIdx, int accIdx, int glvIdx, int accCol,
+		float bChest = 0.0f, float bWaist = 0.0f, float bHips = 0.0f, float bGlutes = 0.0f, float bThighs = 0.0f, float bShoulders = 0.0f)
+	{
+		AplicarPersonalizacionAvatar(new AvatarCatalog.AvatarCustomConfig
+		{
+			HairIdx = hairIdx,
+			HairColorIdx = hairCol,
+			SkinColorIdx = skinCol,
+			TopColorIdx = topCol,
+			BottomColorIdx = botCol,
+			ShoesColorIdx = shoeCol,
+			HatIdx = hatIdx,
+			GlassesIdx = glassIdx,
+			TopIdx = gearIdx,
+			BottomIdx = kneeIdx,
+			AccIdx = accIdx,
+			GlovesIdx = glvIdx,
+			AccColorIdx = accCol,
+			BodyChest = bChest,
+			BodyWaist = bWaist,
+			BodyHips = bHips,
+			BodyGlutes = bGlutes,
+			BodyThighs = bThighs,
+			BodyShoulders = bShoulders,
+		});
+	}
+
+	public void AplicarPersonalizacionAvatar(AvatarCatalog.AvatarCustomConfig cfg)
+	{
+		if (_skeleton == null || !GodotObject.IsInstanceValid(_skeleton)) return;
+		cfg ??= new AvatarCatalog.AvatarCustomConfig();
+
+		AsegurarMallasConZonas();
+		AsegurarSocketsPersonalizacion();
+
+		// Limpiar accesorios 3D montados previamente
+		for (int i = 0; i < _gearAttachNodes.Count; i++)
+		{
+			if (_gearAttachNodes[i] != null && GodotObject.IsInstanceValid(_gearAttachNodes[i]))
+			{
+				_gearAttachNodes[i].QueueFree();
+			}
+		}
+		_gearAttachNodes.Clear();
+
+		Color? colSkin = ObtenerColorPaleta(AvatarCatalog.PaletaPiel, cfg.SkinColorIdx);
+		Color? colHair = ObtenerColorPaleta(AvatarCatalog.PaletaCabello, cfg.HairColorIdx);
+		Color? colTop = ObtenerColorPaleta(AvatarCatalog.PaletaRopa, cfg.TopColorIdx);
+		Color? colBottom = ObtenerColorPaleta(AvatarCatalog.PaletaRopa, cfg.BottomColorIdx);
+		Color? colShoes = ObtenerColorPaleta(AvatarCatalog.PaletaRopa, cfg.ShoesColorIdx);
+		Color? colAcc = ObtenerColorPaleta(AvatarCatalog.PaletaRopa, cfg.AccColorIdx);
+
+		int hairIdx = Mathf.Clamp(cfg.HairIdx, 0, AvatarCatalog.NombresCabello.Length - 1);
+		int hatIdx = Mathf.Clamp(cfg.HatIdx, 0, AvatarCatalog.NombresGorro.Length - 1);
+		int glassIdx = Mathf.Clamp(cfg.GlassesIdx, 0, AvatarCatalog.NombresLentes.Length - 1);
+		int accIdx = Mathf.Clamp(cfg.AccIdx, 0, AvatarCatalog.NombresAccesorio.Length - 1);
+		int gearIdx = Mathf.Clamp(cfg.TopIdx, 0, AvatarCatalog.NombresEquipamiento.Length - 1);
+		int kneeIdx = Mathf.Clamp(cfg.BottomIdx, 0, AvatarCatalog.NombresRodilleras.Length - 1);
+		int glvIdx = Mathf.Clamp(cfg.GlovesIdx, 0, AvatarCatalog.NombresGuantes.Length - 1);
+
+		bool ocultarPeloNativo = hairIdx > 0 || hatIdx >= 4; // Ocultar pelo/moños nativos al equipar cabello nuevo o casco cerrado!
+		bool ocultarLentesNativos = glassIdx > 0; // "Sin Lentes" (1) o cualquier lente/visor 3D (2..5) REEMPLAZA los lentes nativos de Alfa!
+		bool ocultarAudifonosNativos = accIdx == 1 || hatIdx >= 1 || hairIdx >= 1; // Evitar que la diadema roja nativa atraviese cabellos/gorros/audífonos DJ!
+
+		// Ocultar mallas separadas de cabello nativo (avatar_03, avatar_05, avatar_06) cuando se equipa cabello nuevo o casco
+		foreach (var mi in _mallasAvatar)
+		{
+			if (mi == null || !GodotObject.IsInstanceValid(mi)) continue;
+			string nl = mi.Name.ToString().ToLowerInvariant();
+			if (nl.Contains("hair") && !nl.Contains("eyelash"))
+			{
+				mi.Visible = !ocultarPeloNativo;
+			}
+		}
+
+		// Actualizar parámetros del shader de zonas independientes (Piel, Cabello, Camisa, Pantalón, Zapatos, Guantes + islas nativas!)
+		Color gloveColor = colAcc ?? new Color(0.14f, 0.15f, 0.18f);
+		Color gloveNeon = colAcc ?? new Color(0.16f, 0.90f, 1.00f);
+		static Color ToParam(Color? c) => c.HasValue ? new Color(c.Value.R, c.Value.G, c.Value.B, 1.0f) : new Color(1, 1, 1, 0);
+
+		for (int i = 0; i < _zoneMaterials.Count; i++)
+		{
+			var sm = _zoneMaterials[i];
+			if (sm == null || !GodotObject.IsInstanceValid(sm)) continue;
+			sm.SetShaderParameter("col_skin", ToParam(colSkin));
+			sm.SetShaderParameter("col_hair", ToParam(colHair));
+			sm.SetShaderParameter("col_top", ToParam(colTop));
+			sm.SetShaderParameter("col_bottom", ToParam(colBottom));
+			sm.SetShaderParameter("col_shoes", ToParam(colShoes));
+			sm.SetShaderParameter("col_acc", ToParam(colAcc));
+			sm.SetShaderParameter("gloves_mode", glvIdx);
+			sm.SetShaderParameter("col_gloves", new Vector3(gloveColor.R, gloveColor.G, gloveColor.B));
+			sm.SetShaderParameter("col_gloves_neon", new Vector3(gloveNeon.R, gloveNeon.G, gloveNeon.B));
+			sm.SetShaderParameter("hide_native_hair", ocultarPeloNativo ? 1.0f : 0.0f);
+			sm.SetShaderParameter("hide_native_glasses", ocultarLentesNativos ? 1.0f : 0.0f);
+			sm.SetShaderParameter("hide_native_headphones", ocultarAudifonosNativos ? 1.0f : 0.0f);
+		}
+
+		// Aplicar deformación corporal proporcional (pecho/senos, cintura/estómago, caderas, trasero, muslos, hombros)
+		AplicarDeformacionCorporal(cfg);
+
+		_headSocket.Visible = !EnPrimeraPersona;
+
+		// Calibración exacta por avatar medida directamente contra vértices reales de cráneo, ojos, oídos y hombros
+		bool esAlfa = AvatarId == 0;
+		float headScale = esAlfa ? 0.96f : 0.87f;
+
+		// 1. Cabello 3D Synty (8 estilos calibrados 1 a 1 sobre la coronilla real — cero cabello flotando ni frente pelada!)
+		if (hairIdx >= 1 && hairIdx - 1 < NombresMallasHairExtra.Length)
+		{
+			Color cHair = colHair ?? new Color(0.16f, 0.10f, 0.07f);
+			var matHair = new StandardMaterial3D { AlbedoColor = cHair, Roughness = 0.68f, Metallic = 0.04f };
+
+			// En Operador Alfa, al ocultar su cabello nativo añadimos un casco capilar interno SOLO en la coronilla/nuca
+			// trasera (Z_world_max = +0.020, 5.5 cm detrás de los ojos) para cerrar el cráneo posterior sin cruzar jamás los ojos!
+			if (esAlfa)
+			{
+				var scalp = new MeshInstance3D
+				{
+					Name = "Custom_ScalpCapAlfa",
+					Mesh = new SphereMesh { Radius = 1.0f, Height = 2.0f, RadialSegments = 16, Rings = 10 },
+					MaterialOverride = matHair,
+					Position = new Vector3(0.0f, 0.130f, -0.036f),
+					Scale = new Vector3(0.088f, 0.086f, 0.074f),
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				};
+				_headSocket.AddChild(scalp);
+				_gearAttachNodes.Add(scalp);
+			}
+
+			// Offset y escala exacta por estilo (verificados visualmente en Godot sobre Alfa, Bravo y Charlie)
+			(Vector3 offAlfa, float scAlfa, Vector3 offOtro, float scOtro)[] hairCalib =
+			{
+				// 0: Hair_LargoSuelto
+				(new Vector3(0.0f,  0.008f,  0.014f), 0.94f, new Vector3(0.0f,  0.018f,  0.008f), 0.97f),
+				// 1: Hair_ColaLarga
+				(new Vector3(0.0f,  0.008f,  0.002f), 0.96f, new Vector3(0.0f,  0.016f,  0.002f), 0.98f),
+				// 2: Hair_TrenzaLarga (cierra completamente la frente superior)
+				(new Vector3(0.0f, -0.026f,  0.018f), 1.02f, new Vector3(0.0f, -0.012f,  0.012f), 1.00f),
+				// 3: Hair_MediaMelena
+				(new Vector3(0.0f,  0.006f,  0.008f), 0.95f, new Vector3(0.0f,  0.018f,  0.006f), 0.98f),
+				// 4: Hair_Urbano (ojos despejados, flequillo sobre las cejas)
+				(new Vector3(0.0f,  0.024f, -0.002f), 0.95f, new Vector3(0.0f,  0.022f,  0.000f), 0.97f),
+				// 5: Hair_CortoClasico (cubre coronilla completa en todos los avatares sin tapar ojos)
+				(new Vector3(0.0f, -0.006f, -0.018f), 0.92f, new Vector3(0.0f,  0.004f, -0.012f), 0.98f),
+				// 6: Hair_Moderno
+				(new Vector3(0.0f, -0.004f, -0.006f), 0.94f, new Vector3(0.0f,  0.008f, -0.004f), 0.98f),
+				// 7: Hair_CrestaCyber (asentada firme sobre coronilla desde frente hasta nuca)
+				(new Vector3(0.0f, -0.048f, -0.008f), 0.91f, new Vector3(0.0f, -0.024f, -0.006f), 0.94f),
+			};
+			var hc = hairCalib[hairIdx - 1];
+			MontarPiezaDePack(
+				AvatarCatalog.ObtenerEscenaCabellosModulares(),
+				NombresMallasHairExtra[hairIdx - 1],
+				_headSocket,
+				esAlfa ? hc.offAlfa : hc.offOtro,
+				Vector3.One * (esAlfa ? hc.scAlfa : hc.scOtro),
+				matHair);
+		}
+
+		var packGear = AvatarCatalog.ObtenerEscenaGearPack();
+		Color cGear = colAcc ?? new Color(0.20f, 0.24f, 0.30f);
+		var matGear = new StandardMaterial3D { AlbedoColor = cGear, Roughness = 0.44f, Metallic = 0.28f };
+
+		// 2. Gorro / Casco 3D (6 estilos reales!)
+		if (hatIdx >= 1 && hatIdx - 1 < NombresMallasHat.Length)
+		{
+			(Vector3 offA, float scA, Vector3 offO, float scO)[] hatCalib =
+			{
+				(new Vector3(0.0f,  0.042f,  0.016f), 0.72f, new Vector3(0.0f,  0.022f,  0.008f), 0.66f), // Gorra
+				(new Vector3(0.0f,  0.022f,  0.010f), 0.74f, new Vector3(0.0f,  0.006f,  0.006f), 0.68f), // Beanie
+				(new Vector3(0.0f,  0.024f,  0.006f), 0.74f, new Vector3(0.0f,  0.008f,  0.004f), 0.68f), // Sombrero
+				(new Vector3(0.0f,  0.032f,  0.004f), 0.90f, new Vector3(0.0f,  0.018f,  0.000f), 0.82f), // Casco Sci-Fi
+				(new Vector3(0.0f,  0.072f,  0.006f), 0.92f, new Vector3(0.0f,  0.052f,  0.002f), 0.84f), // Casco Táctico
+				(new Vector3(0.0f,  0.028f,  0.008f), 0.88f, new Vector3(0.0f,  0.014f,  0.004f), 0.80f), // Yelmo
+			};
+			var htc = hatCalib[hatIdx - 1];
+			MontarPiezaDePack(packGear, NombresMallasHat[hatIdx - 1], _headSocket, esAlfa ? htc.offA : htc.offO, Vector3.One * (esAlfa ? htc.scA : htc.scO), matGear);
+		}
+
+		// 3. Lentes 3D (idx 0 = Original, idx 1 = Sin Lentes, idx 2 = Lentes Clásicos, idx 3 = Gafas Oscuras; Visor Cyber y Máscara Táctica eliminados)
+		if (glassIdx >= 2 && glassIdx - 2 < NombresMallasGlasses.Length)
+		{
+			int glMeshIdx = glassIdx - 2;
+			Vector3 posGl = esAlfa ? new Vector3(0.0f, -0.020f, 0.016f) : new Vector3(0.0f, 0.002f, 0.016f);
+			Vector3 scGl = Vector3.One * (esAlfa ? 0.74f : 0.72f);
+			MontarPiezaDePack(packGear, NombresMallasGlasses[glMeshIdx], _headSocket, posGl, scGl, matGear, alinearRestHueso: false);
+		}
+
+		// 4. Accesorio Facial 3D (SOLO Audífonos DJ colocados exactamente en los oídos reales; Bigote eliminado!)
+		if (accIdx == 1)
+		{
+			// Gear_Acc_Audifonos: X=[-0.136,+0.136], Y=[+0.070,+0.124], Z=[+0.022,+0.055].
+			// Orejas reales de Alfa: X=±0.098, Y=+0.074, Z=+0.004; otros avatares: X=±0.088, Y=+0.068, Z=+0.004.
+			Vector3 posAud = esAlfa ? new Vector3(0.0f, -0.002f, -0.025f) : new Vector3(0.0f, 0.000f, -0.024f);
+			Vector3 scAud = Vector3.One * (esAlfa ? 0.78f : 0.72f);
+			MontarPiezaDePack(packGear, "Gear_Acc_Audifonos", _headSocket, posAud, scAud, matGear);
+		}
+
+		// 5. Equipamiento / Espalda / Hombreras 3D
+		// Usamos el vector 3D exacto deltoides-clavícula (LeftUpperArm - LeftShoulder) para sentar cada hombrera
+		// directo sobre la articulación real del deltoides en los 7 avatares (compensando el dY=-3.5cm de Bravo..Eco!).
+		Vector3 vArmL = new Vector3(0.072f, 0.0f, 0.0f);
+		Vector3 vArmR = new Vector3(-0.072f, 0.0f, 0.0f);
+		if (_boneLeftShoulderIdx >= 0 && _boneLeftUpperArmIdx >= 0)
+		{
+			vArmL = _skeleton.GetBoneGlobalRest(_boneLeftUpperArmIdx).Origin - _skeleton.GetBoneGlobalRest(_boneLeftShoulderIdx).Origin;
+		}
+		if (_boneRightShoulderIdx >= 0 && _boneRightUpperArmIdx >= 0)
+		{
+			vArmR = _skeleton.GetBoneGlobalRest(_boneRightUpperArmIdx).Origin - _skeleton.GetBoneGlobalRest(_boneRightShoulderIdx).Origin;
+		}
+
+		if (gearIdx == 1)
+		{
+			MontarPiezaDePack(packGear, "Gear_Back_MochilaCyber", _chestSocket, new Vector3(0.0f, -0.18f, 0.05f), Vector3.One * (esAlfa ? 0.46f : 0.54f), matGear);
+		}
+		else if (gearIdx == 2)
+		{
+			MontarPiezaDePack(packGear, "Gear_Back_CapaEscudo", _chestSocket, new Vector3(0.0f, -0.16f, 0.06f), Vector3.One * (esAlfa ? 0.44f : 0.52f), matGear);
+		}
+		else if (gearIdx == 3)
+		{
+			// Hombreras Cyber: asentadas directo sobre la copa del deltoides (0 flotación, 0 corte en cuello)
+			float scSh = esAlfa ? 0.48f : 0.58f;
+			float insetX = esAlfa ? 0.004f : 0.004f;
+			float liftY = esAlfa ? 0.026f : 0.030f;
+			Vector3 posL = new Vector3(vArmL.X - 0.070f * scSh - insetX, vArmL.Y + liftY - 0.086f * scSh, vArmL.Z - 0.008f * scSh);
+			Vector3 posR = new Vector3(vArmR.X + 0.070f * scSh + insetX, vArmR.Y + liftY - 0.086f * scSh, vArmR.Z - 0.008f * scSh);
+			MontarPiezaDePack(packGear, "Gear_ShoulderL_Cyber", _shoulderLSocket, posL, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: new Vector3(0.0f, 0.0f, 22.0f));
+			MontarPiezaDePack(packGear, "Gear_ShoulderR_Cyber", _shoulderRSocket, posR, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: new Vector3(0.0f, 0.0f, -22.0f));
+		}
+		else if (gearIdx == 4)
+		{
+			// Hombreras Tácticas: malla L ctr=(+0.065,+0.186,-0.078), malla R ctr=(-0.060,+0.237,-0.101)
+			float scSh = esAlfa ? 0.34f : 0.40f;
+			float insetX = esAlfa ? 0.006f : 0.008f;
+			float liftY = esAlfa ? 0.018f : 0.022f;
+			Vector3 posL = new Vector3(vArmL.X - 0.065f * scSh - insetX, vArmL.Y + liftY - 0.186f * scSh, vArmL.Z + 0.078f * scSh);
+			Vector3 posR = new Vector3(vArmR.X + 0.060f * scSh + insetX, vArmR.Y + liftY - 0.237f * scSh, vArmR.Z + 0.101f * scSh);
+			MontarPiezaDePack(packGear, "Gear_ShoulderL_Tact", _shoulderLSocket, posL, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: new Vector3(0.0f, 0.0f, 16.0f));
+			MontarPiezaDePack(packGear, "Gear_ShoulderR_Tact", _shoulderRSocket, posR, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: new Vector3(0.0f, 0.0f, -16.0f));
+		}
+		else if (gearIdx == 5)
+		{
+			// Armadura Caballero: copa L ctr=(+0.061,+0.082,+0.027), copa R ctr=(-0.061,+0.097,+0.028)
+			float scSh = esAlfa ? 0.46f : 0.56f;
+			float insetX = esAlfa ? 0.004f : 0.004f;
+			float liftY = esAlfa ? 0.024f : 0.028f;
+			Vector3 posL = new Vector3(vArmL.X - 0.061f * scSh - insetX, vArmL.Y + liftY - 0.082f * scSh, vArmL.Z - 0.027f * scSh);
+			Vector3 posR = new Vector3(vArmR.X + 0.061f * scSh + insetX, vArmR.Y + liftY - 0.097f * scSh, vArmR.Z - 0.028f * scSh);
+			MontarPiezaDePack(packGear, "Gear_Back_CapaEscudo", _chestSocket, new Vector3(0.0f, -0.16f, 0.06f), Vector3.One * (esAlfa ? 0.44f : 0.50f), matGear);
+			MontarPiezaDePack(packGear, "Gear_ShoulderL_Kngt", _shoulderLSocket, posL, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: new Vector3(0.0f, 0.0f, 16.0f));
+			MontarPiezaDePack(packGear, "Gear_ShoulderR_Kngt", _shoulderRSocket, posR, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: new Vector3(0.0f, 0.0f, -16.0f));
+		}
+
+		// 6. Rodilleras 3D (compensando la inversión 180° de LeftLowerLeg / RightLowerLeg para quedar AL FRENTE de la rodilla!)
+		if (kneeIdx == 1)
+		{
+			MontarPiezaDePack(packGear, "Gear_KneeL_Cyber", _kneeLSocket, new Vector3(0.0f, -0.02f, 0.05f), Vector3.One * 0.86f, matGear, alinearRestHueso: true);
+			MontarPiezaDePack(packGear, "Gear_KneeR_Cyber", _kneeRSocket, new Vector3(0.0f, -0.02f, 0.05f), Vector3.One * 0.86f, matGear, alinearRestHueso: true);
+		}
+		else if (kneeIdx == 2)
+		{
+			MontarPiezaDePack(packGear, "Gear_KneeL_Kngt", _kneeLSocket, new Vector3(0.0f, -0.02f, 0.05f), Vector3.One * 0.84f, matGear, alinearRestHueso: true);
+			MontarPiezaDePack(packGear, "Gear_KneeR_Kngt", _kneeRSocket, new Vector3(0.0f, -0.02f, 0.05f), Vector3.One * 0.84f, matGear, alinearRestHueso: true);
+		}
+	}
+
+	private void MontarPiezaDePack(PackedScene pack, string meshName, Node3D parentSocket, Vector3 localPos, Vector3 localScale, Material matOverride, bool alinearRestHueso = false, Vector3? rotExtraDeg = null)
+	{
+		if (pack == null || parentSocket == null || !GodotObject.IsInstanceValid(parentSocket)) return;
+		var inst = pack.Instantiate<Node3D>();
+		var src = inst.FindChild(meshName, true, false) as MeshInstance3D;
+		if (src != null && src.Mesh != null)
+		{
+			Basis rotBase = Basis.Identity;
+			if (alinearRestHueso && parentSocket is BoneAttachment3D ba && _skeleton != null)
+			{
+				int bi = _skeleton.FindBone(ba.BoneName);
+				if (bi >= 0) rotBase = _skeleton.GetBoneGlobalRest(bi).Basis.Inverse();
+			}
+			Basis rotFinal = rotExtraDeg.HasValue
+				? rotBase * Basis.FromEuler(new Vector3(Mathf.DegToRad(rotExtraDeg.Value.X), Mathf.DegToRad(rotExtraDeg.Value.Y), Mathf.DegToRad(rotExtraDeg.Value.Z)))
+				: rotBase;
+			var mi = new MeshInstance3D
+			{
+				Name = $"Custom_{meshName}",
+				Mesh = src.Mesh,
+				MaterialOverride = matOverride,
+				Transform = new Transform3D(rotFinal.Scaled(localScale), rotBase * localPos),
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			};
+			parentSocket.AddChild(mi);
+			_gearAttachNodes.Add(mi);
+		}
+		inst.QueueFree();
+	}
+
+	private static Color? ObtenerColorPaleta((string Nombre, Color? Color)[] paleta, int idx)
+	{
+		if (paleta == null || idx <= 0 || idx >= paleta.Length) return null;
+		return paleta[idx].Color;
+	}
+
+	/// <summary>
+	/// Aplica en tiempo real los accesorios (Silenciador, Cargador Ext., Mira+Láser, Compensador) y Skins
+	/// comprados/equipados en Sector5SaveManager sobre todas las armas montadas en el avatar.
+	/// </summary>
+	public void AplicarAccesoriosArmasGuardados()
+	{
+		for (int i = 0; i < _propsArma.Length; i++)
+		{
+			if (_propsArma[i] != null && GodotObject.IsInstanceValid(_propsArma[i]))
+			{
+				AplicarCustomAInstanciaArma(_propsArma[i], i, i < _muzzles.Length ? _muzzles[i] : null);
+			}
+		}
+		if (_propDualDeagleIzq != null && GodotObject.IsInstanceValid(_propDualDeagleIzq))
+		{
+			AplicarCustomAInstanciaArma(_propDualDeagleIzq, 1, _muzzleDeagleIzq);
+		}
+		if (_propDualSmgIzq != null && GodotObject.IsInstanceValid(_propDualSmgIzq))
+		{
+			AplicarCustomAInstanciaArma(_propDualSmgIzq, 2, _muzzleSmgIzq);
+		}
+		if (_propKatanaMano != null && GodotObject.IsInstanceValid(_propKatanaMano))
+		{
+			AplicarCustomAInstanciaArma(_propKatanaMano, 19, null);
+		}
+		if (_katanaSlashMat != null)
+		{
+			Color est = Sector5SaveManager.ObtenerColorEstelaKatana();
+			_katanaSlashMat.AlbedoColor = new Color(est.R, est.G, est.B, 0.84f);
+			_katanaSlashMat.Emission = est;
+		}
+	}
+
+	public static void AplicarCustomAInstanciaArma(Node3D armaRoot, int armaIdx, Node3D muzzleRef = null)
+	{
+		if (armaRoot == null || !GodotObject.IsInstanceValid(armaRoot)) return;
+		var cfg = Sector5SaveManager.ObtenerConfigArma(armaIdx);
+
+		// 1. Limpiar accesorios 3D anteriores
+		var oldAcc = armaRoot.FindChild("ArmeriaAccesoriosRoot", false, false);
+		if (oldAcc != null && GodotObject.IsInstanceValid(oldAcc)) oldAcc.QueueFree();
+
+		// 2. Aplicar Skin (color + acabado metálico) a todas las mallas base del arma
+		int sIdx = Mathf.Clamp(cfg.SkinIdx, 0, Sector5SaveManager.SkinsArma.Length - 1);
+		var skin = Sector5SaveManager.SkinsArma[sIdx];
+		AplicarSkinRecursivo(armaRoot, skin.Tinte, skin.Metallic, skin.Roughness);
+
+		// 3. Crear contenedor de accesorios 3D
+		bool sil = Sector5SaveManager.TieneSilenciadorActivo(armaIdx);
+		bool mag = Sector5SaveManager.TieneCargadorExtActivo(armaIdx);
+		bool opt = Sector5SaveManager.TieneMiraLaserActiva(armaIdx);
+		bool cmp = Sector5SaveManager.TieneCompensadorActivo(armaIdx);
+		if (!sil && !mag && !opt && !cmp && armaIdx != 19) return;
+
+		var accRoot = new Node3D { Name = "ArmeriaAccesoriosRoot" };
+		armaRoot.AddChild(accRoot);
+
+		// Calcular posición de boca y dirección hacia adelante en el espacio local del arma
+		Vector3 posBoca = muzzleRef != null && GodotObject.IsInstanceValid(muzzleRef)
+			? muzzleRef.Position
+			: EstimarBocaLocalArma(armaIdx);
+		Vector3 dirFwd = (armaIdx == 3) ? Vector3.Back : Vector3.Forward; // Sniper .50 tiene cañón hacia +Z en local
+
+		var matNegroMate = new StandardMaterial3D { AlbedoColor = new Color(0.10f, 0.11f, 0.13f), Metallic = 0.65f, Roughness = 0.34f };
+		var matOroAcc = new StandardMaterial3D { AlbedoColor = new Color(0.95f, 0.78f, 0.22f), Metallic = 0.85f, Roughness = 0.25f };
+		var matLente = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.18f, 0.92f, 1.0f, 0.85f),
+			EmissionEnabled = true,
+			Emission = new Color(0.18f, 0.92f, 1.0f),
+			EmissionEnergyMultiplier = 2.2f,
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+		};
+		var matLaser = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(1.0f, 0.16f, 0.20f, 0.58f),
+			EmissionEnabled = true,
+			Emission = new Color(1.0f, 0.14f, 0.18f),
+			EmissionEnergyMultiplier = 2.8f,
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+		};
+
+		float escAcc = armaIdx == 3 ? 1.45f : (armaIdx == 1 || armaIdx == 16 ? 0.82f : 1.0f);
+
+		if (sil)
+		{
+			float lenSil = 0.17f * escAcc;
+			var silCyl = new MeshInstance3D
+			{
+				Name = "Acc_Silenciador",
+				Mesh = new CylinderMesh { TopRadius = 0.019f * escAcc, BottomRadius = 0.021f * escAcc, Height = lenSil, RadialSegments = 12 },
+				Position = posBoca + dirFwd * (lenSil * 0.45f),
+				RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
+				MaterialOverride = matNegroMate,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			};
+			accRoot.AddChild(silCyl);
+			var anillo = new MeshInstance3D
+			{
+				Mesh = new CylinderMesh { TopRadius = 0.0215f * escAcc, BottomRadius = 0.0215f * escAcc, Height = 0.016f * escAcc, RadialSegments = 12 },
+				Position = posBoca + dirFwd * (lenSil * 0.82f),
+				RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
+				MaterialOverride = matOroAcc,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			};
+			accRoot.AddChild(anillo);
+		}
+
+		if (cmp)
+		{
+			float offCmp = sil ? 0.18f * escAcc : 0.035f * escAcc;
+			var compBox = new MeshInstance3D
+			{
+				Name = "Acc_Compensador",
+				Mesh = new BoxMesh { Size = new Vector3(0.038f * escAcc, 0.032f * escAcc, 0.062f * escAcc) },
+				Position = posBoca + dirFwd * offCmp,
+				MaterialOverride = matOroAcc,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			};
+			accRoot.AddChild(compBox);
+		}
+
+		if (opt)
+		{
+			Vector3 posMira = new Vector3(posBoca.X, posBoca.Y + 0.052f * escAcc, posBoca.Z * 0.30f);
+			var cuerpoMira = new MeshInstance3D
+			{
+				Name = "Acc_MiraHolo",
+				Mesh = new BoxMesh { Size = new Vector3(0.038f * escAcc, 0.042f * escAcc, 0.088f * escAcc) },
+				Position = posMira,
+				MaterialOverride = matNegroMate,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			};
+			accRoot.AddChild(cuerpoMira);
+			var lente = new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = new Vector3(0.030f * escAcc, 0.028f * escAcc, 0.008f * escAcc) },
+				Position = posMira + dirFwd * (0.044f * escAcc),
+				MaterialOverride = matLente,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			};
+			accRoot.AddChild(lente);
+
+			// Módulo láser + haz visible corto
+			Vector3 posLaserMod = posBoca + new Vector3(0.026f * escAcc, -0.012f * escAcc, -dirFwd.Z * 0.10f * escAcc);
+			accRoot.AddChild(new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = new Vector3(0.022f * escAcc, 0.020f * escAcc, 0.058f * escAcc) },
+				Position = posLaserMod,
+				MaterialOverride = matNegroMate,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+			float hazLen = 0.85f;
+			accRoot.AddChild(new MeshInstance3D
+			{
+				Name = "Acc_HazLaser",
+				Mesh = new CylinderMesh { TopRadius = 0.0022f, BottomRadius = 0.0022f, Height = hazLen, RadialSegments = 6 },
+				Position = posLaserMod + dirFwd * (hazLen * 0.5f + 0.03f),
+				RotationDegrees = new Vector3(90.0f, 0.0f, 0.0f),
+				MaterialOverride = matLaser,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+		}
+
+		if (mag)
+		{
+			Vector3 posMag = new Vector3(posBoca.X, posBoca.Y - 0.105f * escAcc, posBoca.Z * 0.34f);
+			accRoot.AddChild(new MeshInstance3D
+			{
+				Name = "Acc_CargadorExt",
+				Mesh = new BoxMesh { Size = new Vector3(0.032f * escAcc, 0.135f * escAcc, 0.054f * escAcc) },
+				Position = posMag,
+				RotationDegrees = new Vector3(12.0f * -dirFwd.Z, 0.0f, 0.0f),
+				MaterialOverride = matNegroMate,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+			accRoot.AddChild(new MeshInstance3D
+			{
+				Mesh = new BoxMesh { Size = new Vector3(0.038f * escAcc, 0.024f * escAcc, 0.062f * escAcc) },
+				Position = posMag + new Vector3(0.0f, -0.068f * escAcc, 0.0f),
+				MaterialOverride = matOroAcc,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+		}
+
+		if (armaIdx == 19)
+		{
+			// Filo brillante de Katana con el color de estela elegido!
+			Color est = Sector5SaveManager.ObtenerColorEstelaKatana();
+			var matFilo = new StandardMaterial3D
+			{
+				AlbedoColor = new Color(est.R, est.G, est.B, 0.72f),
+				EmissionEnabled = true,
+				Emission = est,
+				EmissionEnergyMultiplier = 2.6f,
+				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+				BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+			};
+			accRoot.AddChild(new MeshInstance3D
+			{
+				Name = "Acc_FiloKatanaGlow",
+				Mesh = new BoxMesh { Size = new Vector3(0.008f, 0.72f, 0.032f) },
+				Position = new Vector3(0.0f, 0.44f, -0.015f),
+				MaterialOverride = matFilo,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			});
+		}
+	}
+
+	private static void AplicarSkinRecursivo(Node n, Color? tinte, float metallic, float roughness)
+	{
+		if (n.Name == "ArmeriaAccesoriosRoot" || n.Name == "KatanaSlashArcVfx") return;
+		if (n is MeshInstance3D mi && mi.Mesh != null)
+		{
+			int sc = mi.Mesh.GetSurfaceCount();
+			if (!tinte.HasValue)
+			{
+				for (int s = 0; s < sc; s++) mi.SetSurfaceOverrideMaterial(s, null);
+			}
+			else
+			{
+				for (int s = 0; s < sc; s++)
+				{
+					var baseMat = mi.Mesh.SurfaceGetMaterial(s) as StandardMaterial3D;
+					var dup = baseMat != null ? (StandardMaterial3D)baseMat.Duplicate() : new StandardMaterial3D();
+					dup.AlbedoColor = tinte.Value;
+					if (metallic >= 0.0f) dup.Metallic = metallic;
+					if (roughness >= 0.0f) dup.Roughness = roughness;
+					mi.SetSurfaceOverrideMaterial(s, dup);
+				}
+			}
+		}
+		foreach (Node c in n.GetChildren()) AplicarSkinRecursivo(c, tinte, metallic, roughness);
+	}
+
+	private static Vector3 EstimarBocaLocalArma(int armaIdx) => armaIdx switch
+	{
+		0 => new Vector3(-0.0044f, 0.0729f, -0.5984f),
+		1 => new Vector3(0.0052f, 0.0874f, -0.201f),
+		2 => new Vector3(0.0006f, 0.1538f, -0.260f),
+		3 => new Vector3(0.0f, 0.045f, 0.628f),
+		4 => new Vector3(0.001f, -0.0935f, -0.684f),
+		5 => new Vector3(0.0368f, 0.0564f, -0.6912f),
+		7 => new Vector3(0.0f, 0.085f, -0.827f),
+		8 => new Vector3(0.0f, 0.04f, -0.26f),
+		9 => new Vector3(0.0f, 0.04f, -0.72f),
+		10 => new Vector3(0.0f, 0.03f, -0.68f),
+		16 => new Vector3(0.0f, 0.0727f, -0.263f),
+		_ => new Vector3(0.0f, 0.04f, -0.25f),
+	};
+
+	/// <summary>
+	/// Construye una vista previa 3D centrada y auto-escalada de cualquier arma (0..19) con sus accesorios y skin reales
+	/// para la pestaña ARMERÍA del Menú de Inicio.
+	/// </summary>
+	public static Node3D ConstruirPreviewArma3D(int armaIdx)
+	{
+		var piv = new Node3D { Name = $"PreviewArma_{armaIdx}" };
+		Node3D mod = null;
+		string ruta = armaIdx switch
+		{
+			0 => AvatarCatalog.RutaRifleM16,
+			1 => AvatarCatalog.RutaDesertEagle,
+			2 => AvatarCatalog.RutaSmg,
+			3 => AvatarCatalog.RutaSniper50Cal,
+			4 => AvatarCatalog.RutaMinigun,
+			5 => AvatarCatalog.RutaFlamethrower,
+			6 => AvatarCatalog.RutaChainsaw,
+			7 => AvatarCatalog.RutaTwinDshk,
+			8 => AvatarCatalog.RutaGrappleGun,
+			16 => AvatarCatalog.RutaRevolver,
+			17 => AvatarCatalog.RutaCuchillo,
+			18 => AvatarCatalog.RutaPalanca,
+			19 => AvatarCatalog.RutaKatana,
+			_ => ""
+		};
+
+		if (!string.IsNullOrEmpty(ruta))
+		{
+			var ps = AvatarCatalog.ObtenerEscenaArma(ruta);
+			if (ps != null) mod = ps.Instantiate<Node3D>();
+			if (mod != null && armaIdx == 3) AlargarCanonSniper50(mod);
+			if (mod != null && armaIdx == 7)
+			{
+				FiltrarMallasRecursivo(mod, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Object_28", "Object_26", "Object_24", "Object_4", "Object_10" });
+			}
+		}
+		else
+		{
+			var box = new BoxMesh { Size = Vector3.One };
+			var matMetal = new StandardMaterial3D { AlbedoColor = new Color(0.20f, 0.22f, 0.25f), Roughness = 0.42f, Metallic = 0.58f };
+			var matRpgTubo = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.32f, 0.20f), Roughness = 0.62f };
+			var matC4 = new StandardMaterial3D { AlbedoColor = new Color(0.26f, 0.30f, 0.23f), Roughness = 0.72f };
+			var matLed = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.16f, 0.12f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+			var matMadera = new StandardMaterial3D { AlbedoColor = new Color(0.45f, 0.27f, 0.14f), Roughness = 0.78f };
+
+			mod = armaIdx switch
+			{
+				9 => CrearPreviewRpg(box, matRpgTubo, matMetal, matMadera),
+				10 => CrearPreviewAtgm(box, matRpgTubo, matMetal),
+				11 => CrearModeloC4(box, matC4, matLed),
+				12 => CrearModeloM67(box, matRpgTubo, matMetal, matLed),
+				13 => CrearModeloRkg3(box),
+				14 => CrearPreviewSatelite(box, matMetal),
+				_ => CrearModeloHumoM18(),
+			};
+		}
+
+		if (mod == null) mod = new Node3D();
+		AplicarCustomAInstanciaArma(mod, armaIdx, null);
+		ConfigurarSombrasRecursivo(mod, GeometryInstance3D.ShadowCastingSetting.Off);
+
+		// Auto-encuadrar midiendo AABB combinada de todas las mallas
+		bool hasAabb = false;
+		Aabb bounds = new();
+		CalcularAabbLocalRecursivo(mod, Transform3D.Identity, ref bounds, ref hasAabb);
+		if (hasAabb)
+		{
+			float maxDim = Mathf.Max(0.12f, Mathf.Max(bounds.Size.X, Mathf.Max(bounds.Size.Y, bounds.Size.Z)));
+			float esc = 1.45f / maxDim;
+			Vector3 centro = bounds.GetCenter();
+			mod.Scale = Vector3.One * esc;
+			mod.Position = -centro * esc;
+			if (armaIdx == 17 || armaIdx == 18 || armaIdx == 19)
+			{
+				// Inclinar armas blancas diagonalmente para que luzcan épicas en la vitrina 3D!
+				piv.RotationDegrees = new Vector3(0.0f, 0.0f, -38.0f);
+			}
+			else
+			{
+				piv.RotationDegrees = new Vector3(0.0f, 90.0f, 0.0f);
+			}
+		}
+		piv.AddChild(mod);
+		return piv;
+	}
+
+	private static Node3D CrearPreviewRpg(BoxMesh box, StandardMaterial3D matTubo, StandardMaterial3D matMetal, StandardMaterial3D matMadera)
+	{
+		var n = new Node3D();
+		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.095f, 0.095f, 0.92f), Position = new Vector3(0.0f, 0.04f, -0.05f), MaterialOverride = matTubo });
+		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.145f, 0.145f, 0.24f), Position = new Vector3(0.0f, 0.04f, -0.58f), MaterialOverride = matMetal });
+		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.055f, 0.13f, 0.06f), Position = new Vector3(0.0f, -0.06f, -0.15f), MaterialOverride = matMadera });
+		return n;
+	}
+
+	private static Node3D CrearPreviewAtgm(BoxMesh box, StandardMaterial3D matTubo, StandardMaterial3D matMetal)
+	{
+		var n = new Node3D();
+		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.13f, 0.13f, 0.92f), Position = new Vector3(0.0f, 0.03f, -0.06f), MaterialOverride = matTubo });
+		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.17f, 0.17f, 0.21f), Position = new Vector3(0.0f, 0.03f, -0.55f), MaterialOverride = matMetal });
+		return n;
+	}
+
+	private static Node3D CrearPreviewSatelite(BoxMesh box, StandardMaterial3D matMetal)
+	{
+		var n = new Node3D();
+		var matPant = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.85f, 1.0f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.22f, 0.14f, 0.028f), MaterialOverride = matMetal });
+		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.18f, 0.10f, 0.01f), Position = new Vector3(0.0f, 0.0f, 0.016f), MaterialOverride = matPant });
+		return n;
+	}
+
+	private static void CalcularAabbLocalRecursivo(Node n, Transform3D xform, ref Aabb acc, ref bool hasAny)
+	{
+		Transform3D cur = xform;
+		if (n is Node3D n3) cur = xform * n3.Transform;
+		if (n is MeshInstance3D mi && mi.Visible && mi.Mesh != null)
+		{
+			Aabb local = mi.Mesh.GetAabb();
+			for (int i = 0; i < 8; i++)
+			{
+				Vector3 p = cur * local.GetEndpoint(i);
+				if (!hasAny) { acc = new Aabb(p, Vector3.Zero); hasAny = true; }
+				else acc = acc.Expand(p);
+			}
+		}
+		foreach (Node c in n.GetChildren()) CalcularAabbLocalRecursivo(c, cur, ref acc, ref hasAny);
 	}
 }

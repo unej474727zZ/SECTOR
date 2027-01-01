@@ -27,6 +27,7 @@ public partial class InterioresManager : Node3D
 	public sealed class PlanAccesosEdificio
 	{
 		public bool EsComercio;
+		public bool EsPublicoOComercial;
 		public bool TieneAccesoCalle;
 		public bool[] AristasDespejadas;
 		public List<AccesoPlan> Accesos = new();
@@ -36,6 +37,7 @@ public partial class InterioresManager : Node3D
 	{
 		public HashSet<int> PuertasAbiertas = new();
 		public HashSet<int> PuertasArrancadas = new();
+		public HashSet<int> PuertasDesbloqueadas = new();
 		public HashSet<int> VidriosRotos = new();
 	}
 
@@ -289,11 +291,27 @@ public partial class InterioresManager : Node3D
 			bool esComercio = (styleSeed > 0.66f) ||
 							  nomLow.Contains("panader") || nomLow.Contains("supermercado") ||
 							  nomLow.Contains("bodega") || nomLow.Contains("siglo") ||
-							  nomLow.Contains("comerc") || ed.Clase == "commercial" || ed.Clase == "retail";
+							  nomLow.Contains("comerc") || nomLow.Contains("ali fung") ||
+							  nomLow.Contains("licorer") || nomLow.Contains("mercado") ||
+							  nomLow.Contains("minas grill") || nomLow.Contains("porkis") ||
+							  nomLow.Contains("don divino") || nomLow.Contains("manantial") ||
+							  nomLow.Contains("chinomotors") || nomLow.Contains("estación") ||
+							  nomLow.Contains("estacion") || nomLow.Contains("rn maracay") ||
+							  ed.Clase == "commercial" || ed.Clase == "retail";
+
+			bool esPublico = nomLow.Contains("iglesia") || nomLow.Contains("policl") ||
+							 nomLow.Contains("clínica") || nomLow.Contains("clinica") ||
+							 nomLow.Contains("escuela") || nomLow.Contains("esc.") ||
+							 nomLow.Contains("upta") || nomLow.Contains("inces") ||
+							 nomLow.Contains("fetraragua") || nomLow.Contains("biblioteca") ||
+							 nomLow.Contains("estadio") || nomLow.Contains("cancha") ||
+							 nomLow.Contains("parque") || nomLow.Contains("casa #70") ||
+							 ed.Clase == "church" || ed.Clase == "school" || ed.Clase == "public" || ed.Id == 1;
 
 			var plan = new PlanAccesosEdificio
 			{
 				EsComercio = esComercio,
+				EsPublicoOComercial = esComercio || esPublico,
 				AristasDespejadas = new bool[n]
 			};
 
@@ -880,6 +898,39 @@ public partial class InterioresManager : Node3D
 		if (arrancada) est.PuertasArrancadas.Add(idxPuerta);
 		if (abierta) est.PuertasAbiertas.Add(idxPuerta);
 		else est.PuertasAbiertas.Remove(idxPuerta);
+	}
+
+	public void RegistrarPuertaDesbloqueada(int edId, int idxPuerta)
+	{
+		ObtenerOCrearEstado(edId).PuertasDesbloqueadas.Add(idxPuerta);
+	}
+
+	public List<string> ExportarPuertasDesbloqueadas()
+	{
+		var res = new List<string>();
+		foreach (var kv in _estados)
+		{
+			if (kv.Value?.PuertasDesbloqueadas == null) continue;
+			foreach (int idx in kv.Value.PuertasDesbloqueadas)
+			{
+				res.Add($"{kv.Key}:{idx}");
+			}
+		}
+		return res;
+	}
+
+	public void ImportarPuertasDesbloqueadas(IEnumerable<string> claves)
+	{
+		if (claves == null) return;
+		foreach (var c in claves)
+		{
+			if (string.IsNullOrWhiteSpace(c)) continue;
+			var parts = c.Split(':');
+			if (parts.Length == 2 && int.TryParse(parts[0], out int edId) && int.TryParse(parts[1], out int idx))
+			{
+				ObtenerOCrearEstado(edId).PuertasDesbloqueadas.Add(idx);
+			}
+		}
 	}
 
 	public void RegistrarVidrioRoto(int edId, int idxVidrio)

@@ -60,11 +60,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 
 	private sealed class VehiculoTragado
 	{
-		public Node3D Nodo;
-		public Vector3 PosBase;
-		public Vector3 RotVel;
-		public float Profundidad;
-		public float ProfundidadObj;
+		public RigidBody3D Nodo;
 	}
 	private readonly List<VehiculoTragado> _vehiculosTragados = new();
 	private readonly HashSet<ulong> _idsVehiculosTragados = new();
@@ -100,6 +96,9 @@ public partial class DesastresCatastroficosMaracay : Node3D
 	public bool CraterActivo => _craterActivo;
 	public PantallaAlertaDesastre3D PantallaAlerta => _pantallaAlerta;
 	public bool PausarRespawnMeteoritoPorMision { get; set; } = false;
+	public bool ModoMisionAbismoLimpio { get; set; } = false;
+	public bool SilenciarRadioGenericaPorMision { get; set; } = false;
+	private bool _grietaSinZigZag = false;
 
 	private bool _metImpactado = false;
 	private float _metTiempoRestante = 0.0f;
@@ -152,14 +151,20 @@ public partial class DesastresCatastroficosMaracay : Node3D
 	private float _timerAudioCaos = 0.0f;
 	private int _metNumeroOleada = 0;
 	private float _timerRadioEmergencia = 0.0f;
-	private int _indiceBoletinRadio = 0;
+	private readonly Queue<AudioDestruccion.TipoVozDesastre> _bolsaRadio = new();
+	private AudioDestruccion.TipoVozDesastre _ultimoClipRadio = (AudioDestruccion.TipoVozDesastre)(-1);
 	private int _estimadoMuertos = 0;
 	private int _estimadoHeridos = 0;
 	private ClimaExtremoMaracay.TipoClimaExtremo _tipoClimaActual = ClimaExtremoMaracay.TipoClimaExtremo.Ninguno;
 
-	// ===== ESTADO DEL SHADER DE TERRENO / ASFALTO =====
+	// ===== ESTADO DEL SHADER Y COLISIÓN DE TERRENO / ASFALTO =====
 	private float _acumShaderTerreno = 0.0f;
 	private float _timerBeepCuenta = 0.0f;
+	private bool _colGrietaPrev = false;
+	private bool _colCraterPrev = false;
+	private float _colAnchoGrietaPrev = -1.0f;
+	private Vector2 _colCraterCentroPrev = Vector2.Zero;
+	private float _colCraterRadioPrev = -1.0f;
 
 	public void Inicializar(Mundo mundo, ClimaMaracay clima, ClimaExtremoMaracay extremo, bool esMovil)
 	{
@@ -296,8 +301,9 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		_grietaAnchoActual = 0.6f;
 		_grietaAnchoObj = 7.4f; // ~14.8m de ancho en el centro!
 		_grietaActiva = true;
+		_grietaSinZigZag = false;
 
-		ConstruirGeometriaFallaAbismal();
+		ConstruirGeometriaFallaAbismal(22.5f, sellarExtremos: false, sinZigZag: false);
 		SincronizarShadersTerreno();
 
 		// Encender 3 focos de incendio por ruptura de tuberías de gas en los bordes de la grieta
@@ -311,24 +317,57 @@ public partial class DesastresCatastroficosMaracay : Node3D
 	}
 
 	/// <summary>
-	/// Abre o realinea la falla sísmica de 22m exactamente sobre un segmento dado para campañas (Misión 03 Apocalipsis).
+	/// Abre o realinea la falla sísmica herméticamente sellada sobre un segmento dado para campañas (Misión 03 Apocalipsis).
+	/// Sella extremos y bordes superiores bajo el asfalto (0 cielo filtrado, 0 huecos, 0 casas enterrando válvulas).
 	/// </summary>
-	public void AbrirFallaEnSegmentoMision(Vector2 segA, Vector2 segB, float anchoObj = 8.4f)
+	public void AbrirFallaEnSegmentoMision(Vector2 segA, Vector2 segB, float anchoObj = 8.4f, float profMision = 11.2f, float? ySuperficieBase = null)
 	{
 		LimpiarFallaSolo();
 		if (_mundo == null) return;
 		_grietaA = segA;
 		_grietaB = segB;
 		Vector2 mid = segA.Lerp(segB, 0.5f);
-		_grietaSueloY = _mundo.ObtenerAlturaSuelo(mid.X, mid.Y);
+		_grietaSueloY = ySuperficieBase ?? _mundo.ObtenerAlturaSuelo(mid.X, mid.Y);
 		_grietaAnchoActual = anchoObj;
 		_grietaAnchoObj = anchoObj;
 		_grietaActiva = true;
-		ConstruirGeometriaFallaAbismal();
+		_grietaSinZigZag = true;
+		ConstruirGeometriaFallaAbismal(profMision, sellarExtremos: true, sinZigZag: true);
 		SincronizarShadersTerreno();
+		// Despejar de inmediato cualquier casa cuyo footprint invada el corredor transitable del abismo
+		if (ModoMisionAbismoLimpio)
+		{
+			DespejarEdificiosEnCorredorMision();
+		}
 	}
 
-	private void ConstruirGeometriaFallaAbismal()
+	private void DespejarEdificiosEnCorredorMision()
+	{
+		if (_mundo == null) return;
+		Vector2 mid = (_grietaA + _grietaB) * 0.5f;
+		float radioBusq = _grietaA.DistanceTo(_grietaB) * 0.62f + 16.0f;
+		Vector3 mid3 = new Vector3(mid.X, _grietaSueloY, mid.Y);
+		foreach (var ed in _mundo.ObtenerEdificiosCercanosEnChunks(mid3, radioBusq))
+		{
+			if (ed == null || ed.Destruido) continue;
+			float d = DistanciaAGrieta(ed.CentroXZ, out _, out float anchoLoc);
+			float radioEd = Mathf.Max(ed.MaxX - ed.MinX, ed.MaxZ - ed.MinZ) * 0.5f;
+			if (d <= anchoLoc + Mathf.Min(radioEd * 0.72f, 6.5f))
+			{
+				_edificiosProcesadosSismo.Add(ed.Id);
+				var edDest = _mundo.ConvertirADestructiblePorId(ed.Id);
+				if (edDest != null && IsInstanceValid(edDest))
+				{
+					edDest.Visible = false;
+					edDest.GlobalPosition = new Vector3(ed.CentroXZ.X, -65.0f, ed.CentroXZ.Y);
+					edDest.SincronizarColisionPiezasJolt();
+					_mundo.RegistrarEdificioDerrumbado(ed);
+				}
+			}
+		}
+	}
+
+	private void ConstruirGeometriaFallaAbismal(float prof = 22.5f, bool sellarExtremos = false, bool sinZigZag = false)
 	{
 		_fallaRaiz = new Node3D { Name = "FallaAbismal3D" };
 		AddChild(_fallaRaiz);
@@ -336,7 +375,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		_fallaEscombrosContenedor = new Node3D { Name = "TragadosEnAbismo" };
 		_fallaRaiz.AddChild(_fallaEscombrosContenedor);
 
-		// Malla 3D de paredes rocosas escarpadas (22m de profundidad) + suelo abismal
+		// Malla 3D de paredes rocosas escarpadas + faldón bajo el borde superior (0 cielo filtrado!) + suelo abismal sólido
 		var stPared = new SurfaceTool();
 		stPared.Begin(Mesh.PrimitiveType.Triangles);
 
@@ -349,12 +388,13 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		Vector2 perp = new Vector2(-dir.Y, dir.X);
 
 		const int segs = 34;
-		const float prof = 22.5f;
 		float ancho = _grietaAnchoObj;
 
+		Vector3[] lipIzq = new Vector3[segs + 1];
 		Vector3[] topIzq = new Vector3[segs + 1];
 		Vector3[] midIzq = new Vector3[segs + 1];
 		Vector3[] botIzq = new Vector3[segs + 1];
+		Vector3[] lipDer = new Vector3[segs + 1];
 		Vector3[] topDer = new Vector3[segs + 1];
 		Vector3[] midDer = new Vector3[segs + 1];
 		Vector3[] botDer = new Vector3[segs + 1];
@@ -363,24 +403,37 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		{
 			float t = i / (float)segs;
 			float along = t * lenAb;
-			float zig = Mathf.Sin(along * 0.19f) * 2.35f + Mathf.Sin(along * 0.53f + 1.4f) * 0.95f;
-			float halfW = ancho * (0.28f + 0.72f * Mathf.Sin(t * Mathf.Pi));
+			float zig = sinZigZag ? 0.0f : (Mathf.Sin(along * 0.19f) * 2.35f + Mathf.Sin(along * 0.53f + 1.4f) * 0.95f);
+			float halfW = sinZigZag
+				? ancho * (0.86f + 0.14f * Mathf.Sin(t * Mathf.Pi))
+				: ancho * (0.28f + 0.72f * Mathf.Sin(t * Mathf.Pi));
 
 			Vector2 c = _grietaA + dir * along + perp * zig;
 			float yTop = _mundo != null ? _mundo.ObtenerAlturaSuelo(c.X, c.Y) + 0.14f : _grietaSueloY;
+			Vector2 pLipL = c - perp * (halfW + 3.2f);
+			Vector2 pLipR = c + perp * (halfW + 3.2f);
 			Vector2 pL = c - perp * (halfW * 0.98f);
 			Vector2 pR = c + perp * (halfW * 0.98f);
-			Vector2 pLm = c - perp * (halfW * 0.74f);
-			Vector2 pRm = c + perp * (halfW * 0.74f);
-			Vector2 pLb = c - perp * (halfW * 0.42f);
-			Vector2 pRb = c + perp * (halfW * 0.42f);
+			Vector2 pLm = c - perp * (halfW * (sinZigZag ? 0.90f : 0.78f));
+			Vector2 pRm = c + perp * (halfW * (sinZigZag ? 0.90f : 0.78f));
+			Vector2 pLb = c - perp * (halfW * (sinZigZag ? 0.82f : 0.56f));
+			Vector2 pRb = c + perp * (halfW * (sinZigZag ? 0.82f : 0.56f));
 
+			// En mundo abierto: rampa natural caminable en ambos extremos (t<0.22 y t>0.78) hasta ~13.5m de profundidad
+			// para poder bajar a pie o en moto a explorar el fondo del abismo y volver a subir!
+			float rampExtremos = Mathf.SmoothStep(0.0f, 0.22f, t) * Mathf.SmoothStep(1.0f, 0.78f, t);
+			float profLocal = sinZigZag ? prof : Mathf.Lerp(0.35f, Mathf.Min(prof, 13.5f), rampExtremos);
+			float yBot = sinZigZag ? (_grietaSueloY - profLocal) : (yTop - profLocal);
+			float yMid = Mathf.Lerp(yTop, yBot, 0.44f);
+
+			lipIzq[i] = new Vector3(pLipL.X, yTop - 0.18f, pLipL.Y);
 			topIzq[i] = new Vector3(pL.X, yTop, pL.Y);
-			midIzq[i] = new Vector3(pLm.X, yTop - 7.5f, pLm.Y);
-			botIzq[i] = new Vector3(pLb.X, yTop - prof, pLb.Y);
+			midIzq[i] = new Vector3(pLm.X, yMid, pLm.Y);
+			botIzq[i] = new Vector3(pLb.X, yBot, pLb.Y);
+			lipDer[i] = new Vector3(pLipR.X, yTop - 0.18f, pLipR.Y);
 			topDer[i] = new Vector3(pR.X, yTop, pR.Y);
-			midDer[i] = new Vector3(pRm.X, yTop - 7.5f, pRm.Y);
-			botDer[i] = new Vector3(pRb.X, yTop - prof, pRb.Y);
+			midDer[i] = new Vector3(pRm.X, yMid, pRm.Y);
+			botDer[i] = new Vector3(pRb.X, yBot, pRb.Y);
 		}
 
 		static void Quad(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color colA, Color colB)
@@ -394,13 +447,16 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			st.SetNormal(n); st.SetColor(colB); st.AddVertex(d);
 		}
 
-		Color colEstratoSup = new Color(0.26f, 0.22f, 0.18f);
-		Color colEstratoMed = new Color(0.16f, 0.12f, 0.10f);
-		Color colEstratoInf = new Color(0.06f, 0.04f, 0.04f);
-		Color colAbismo = new Color(0.04f, 0.02f, 0.02f);
+		Color colEstratoSup = new Color(0.28f, 0.24f, 0.20f);
+		Color colEstratoMed = new Color(0.18f, 0.14f, 0.12f);
+		Color colEstratoInf = new Color(0.11f, 0.09f, 0.08f);
+		Color colAbismo = sinZigZag ? new Color(0.14f, 0.13f, 0.12f) : new Color(0.04f, 0.02f, 0.02f);
 
 		for (int i = 0; i < segs; i++)
 		{
+			// Faldón sellador bajo el borde de la calle/grama (impide al 100% ver cielo azul por las rendijas!)
+			Quad(stPared, lipIzq[i], lipIzq[i + 1], topIzq[i + 1], topIzq[i], colEstratoSup, colEstratoSup);
+			Quad(stPared, topDer[i], topDer[i + 1], lipDer[i + 1], lipDer[i], colEstratoSup, colEstratoSup);
 			// Pared izquierda (bajada superior -> media -> fondo)
 			Quad(stPared, topIzq[i], topIzq[i + 1], midIzq[i + 1], midIzq[i], colEstratoSup, colEstratoMed);
 			Quad(stPared, midIzq[i], midIzq[i + 1], botIzq[i + 1], botIzq[i], colEstratoMed, colEstratoInf);
@@ -410,6 +466,12 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			// Fondo del abismo
 			Quad(stFondo, botIzq[i], botIzq[i + 1], botDer[i + 1], botDer[i], colAbismo, colAbismo);
 		}
+
+		// Sellar siempre ambos extremos herméticamente (cero filtración de cielo y apoyo firme al bajar/subir!)
+		Quad(stPared, topDer[0], topIzq[0], midIzq[0], midDer[0], colEstratoSup, colEstratoMed);
+		Quad(stPared, midDer[0], midIzq[0], botIzq[0], botDer[0], colEstratoMed, colEstratoInf);
+		Quad(stPared, topIzq[segs], topDer[segs], midDer[segs], midIzq[segs], colEstratoSup, colEstratoMed);
+		Quad(stPared, midIzq[segs], midDer[segs], botDer[segs], botIzq[segs], colEstratoMed, colEstratoInf);
 
 		var matPared = new StandardMaterial3D
 		{
@@ -426,6 +488,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		};
 		_fallaRaiz.AddChild(_fallaParedesMesh);
 		_fallaParedesMesh.CreateTrimeshCollision();
+		ActivarBackfaceTrimesh(_fallaParedesMesh);
 
 		var matFondo = new StandardMaterial3D
 		{
@@ -445,9 +508,40 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		};
 		_fallaRaiz.AddChild(_fallaFondoMesh);
 		_fallaFondoMesh.CreateTrimeshCollision();
+		ActivarBackfaceTrimesh(_fallaFondoMesh);
 
-		// Poblar el interior de la grieta con bloques rotos de asfalto, postes partidos, árboles y restos atrapados visibles!
-		PoblarRestosVisiblesEnAbismo(dir, perp, lenAb);
+		// Losas primitivas sólidas debajo del fondo del abismo (impide al 100% atravesar el suelo del hueco hacia el vacío!)
+		var pisoAbismoSolido = new StaticBody3D { Name = "Falla_PisoSolido", CollisionLayer = 1, CollisionMask = 1 };
+		float yawSeg = Mathf.Atan2(-dir.X, -dir.Y);
+		Basis basisSeg = Basis.FromEuler(new Vector3(0.0f, yawSeg, 0.0f));
+		for (int i = 0; i < segs; i += 2)
+		{
+			int iFin = Math.Min(segs, i + 2);
+			Vector3 cA = (botIzq[i] + botDer[i]) * 0.5f;
+			Vector3 cB = (botIzq[iFin] + botDer[iFin]) * 0.5f;
+			Vector3 midS = (cA + cB) * 0.5f;
+			Vector3 diffS = cB - cA;
+			float largoS = Mathf.Max(diffS.Length() + 1.2f, 2.5f);
+			float anchoS = Mathf.Max(botIzq[i].DistanceTo(botDer[i]), botIzq[iFin].DistanceTo(botDer[iFin])) + 4.5f;
+			Vector3 fwdS = diffS.LengthSquared() > 0.01f ? diffS.Normalized() : new Vector3(dir.X, 0.0f, dir.Y).Normalized();
+			Vector3 rightS = fwdS.Cross(Vector3.Up);
+			if (rightS.LengthSquared() < 0.001f) rightS = basisSeg.X;
+			rightS = rightS.Normalized();
+			Vector3 upS = rightS.Cross(fwdS).Normalized();
+			Basis bLosa = new Basis(rightS, upS, -fwdS);
+			pisoAbismoSolido.AddChild(new CollisionShape3D
+			{
+				Shape = new BoxShape3D { Size = new Vector3(anchoS, 1.8f, largoS) },
+				Transform = new Transform3D(bLosa, midS - upS * 0.92f)
+			});
+		}
+		_fallaRaiz.AddChild(pisoAbismoSolido);
+
+		// Poblar restos visibles solo en mundo abierto (en Misión 03 el corredor central queda despejado y transitable!)
+		if (!ModoMisionAbismoLimpio)
+		{
+			PoblarRestosVisiblesEnAbismo(dir, perp, lenAb);
+		}
 	}
 
 	private void PoblarRestosVisiblesEnAbismo(Vector2 dir, Vector2 perp, float lenAb)
@@ -474,7 +568,11 @@ public partial class DesastresCatastroficosMaracay : Node3D
 
 			Vector2 p = _grietaA + dir * along + perp * (zig + side);
 			float ySup = _mundo != null ? _mundo.ObtenerAlturaSuelo(p.X, p.Y) : _grietaSueloY;
-			float profY = (i % 4 == 0) ? (1.2f + (float)rng.NextDouble() * 4.0f) : (5.5f + (float)rng.NextDouble() * 14.5f);
+			float rampExt = Mathf.SmoothStep(0.0f, 0.22f, t) * Mathf.SmoothStep(1.0f, 0.78f, t);
+			float profFondo = Mathf.Lerp(0.35f, 13.5f, rampExt);
+			float profY = (i % 4 == 0)
+				? Mathf.Min(profFondo - 0.6f, 1.2f + (float)rng.NextDouble() * 3.5f)
+				: Mathf.Clamp(profFondo - 0.55f - (float)rng.NextDouble() * 1.6f, 0.5f, profFondo - 0.35f);
 
 			if (i % 7 == 0)
 			{
@@ -524,9 +622,11 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		float along = rel.Dot(dir);
 		float tSeg = Mathf.Clamp(along / lenAb, 0.0f, 1.0f);
 		Vector2 perp = new Vector2(-dir.Y, dir.X);
-		float zig = Mathf.Sin(along * 0.19f) * 2.35f + Mathf.Sin(along * 0.53f + 1.4f) * 0.95f;
+		float zig = _grietaSinZigZag ? 0.0f : (Mathf.Sin(along * 0.19f) * 2.35f + Mathf.Sin(along * 0.53f + 1.4f) * 0.95f);
 		cercano = _grietaA + dir * (tSeg * lenAb) + perp * zig;
-		anchoLocal = _grietaAnchoActual * (0.28f + 0.72f * Mathf.Sin(tSeg * Mathf.Pi));
+		anchoLocal = _grietaSinZigZag
+			? _grietaAnchoActual * (0.86f + 0.14f * Mathf.Sin(tSeg * Mathf.Pi))
+			: _grietaAnchoActual * (0.28f + 0.72f * Mathf.Sin(tSeg * Mathf.Pi));
 		return wp.DistanceTo(cercano);
 	}
 
@@ -604,23 +704,20 @@ public partial class DesastresCatastroficosMaracay : Node3D
 				Vector3 nuevaPos = centroEd + offsetHundido - rot * centroEd;
 				et.Nodo.GlobalTransform = new Transform3D(rot, nuevaPos);
 				et.Nodo.SincronizarColisionPiezasJolt();
-			}
-		}
 
-		// Animar vehículos/motos tragados hundiéndose y volcándose dentro del abismo abierto!
-		for (int i = _vehiculosTragados.Count - 1; i >= 0; i--)
-		{
-			var vt = _vehiculosTragados[i];
-			if (vt.Nodo == null || !IsInstanceValid(vt.Nodo))
-			{
-				_vehiculosTragados.RemoveAt(i);
-				continue;
-			}
-			if (vt.Profundidad < vt.ProfundidadObj)
-			{
-				vt.Profundidad = Mathf.Min(vt.ProfundidadObj, vt.Profundidad + 6.8f * dt);
-				vt.Nodo.GlobalPosition = vt.PosBase + Vector3.Down * vt.Profundidad;
-				vt.Nodo.Rotation += vt.RotVel * dt;
+				// Evitar que el movimiento brusco de un edificio tragado lance al jugador por los aires (anti-catapulta Jolt)
+				var jugRef = _mundo?.JugadorActual;
+				if (jugRef != null && IsInstanceValid(jugRef) && !jugRef.EnVehiculo)
+				{
+					Vector3 pj = jugRef.GlobalPosition;
+					var regE = et.Nodo.Registro;
+					if (pj.X >= regE.MinX - 2.5f && pj.X <= regE.MaxX + 2.5f && pj.Z >= regE.MinZ - 2.5f && pj.Z <= regE.MaxZ + 2.5f &&
+						pj.Y >= regE.BaseY - et.ProfundidadObj - 2.0f && pj.Y <= regE.TopY + 3.0f)
+					{
+						if (jugRef.Velocity.LengthSquared() > 22.0f * 22.0f)
+							jugRef.Velocity = jugRef.Velocity.LimitLength(12.0f);
+					}
+				}
 			}
 		}
 	}
@@ -648,6 +745,16 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			_edificiosProcesadosSismo.Add(ed.Id);
 			var edDest = _mundo.ConvertirADestructiblePorId(ed.Id);
 			if (edDest == null || !IsInstanceValid(edDest)) continue;
+
+			// En Misión 03 jamás dejar un techo de casa enterrando válvulas o sobrevivientes dentro del corredor!
+			if (ModoMisionAbismoLimpio && d <= anchoLoc + Mathf.Min(radioEd * 0.72f, 6.5f))
+			{
+				edDest.Visible = false;
+				edDest.GlobalPosition = new Vector3(ed.CentroXZ.X, -65.0f, ed.CentroXZ.Y);
+				edDest.SincronizarColisionPiezasJolt();
+				_mundo.RegistrarEdificioDerrumbado(ed);
+				continue;
+			}
 
 			agregadosEsteTick++;
 			float roll = GD.Randf();
@@ -691,7 +798,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			}
 		}
 
-		// 2. CARROS, AUTOBÚS Y MOTOS: tragarlos hacia dentro de la grieta!
+		// 2. CARROS, AUTOBÚS Y MOTOS: despertar física Jolt real para que caigan por gravedad DENTRO del hueco abierto!
 		var vehs = _mundo.Vehiculos?.ObtenerVehiculosActivos();
 		if (vehs != null)
 		{
@@ -700,25 +807,22 @@ public partial class DesastresCatastroficosMaracay : Node3D
 				var v = vehs[i];
 				if (v == null || !IsInstanceValid(v) || v.Desintegrado) continue;
 				if (_mundo.JugadorActual != null && _mundo.JugadorActual.EnVehiculo && _mundo.JugadorActual.VehiculoActual == v) continue;
-				ulong id = v.GetInstanceId();
-				if (_idsVehiculosTragados.Contains(id)) continue;
 
 				Vector2 p2 = new Vector2(v.GlobalPosition.X, v.GlobalPosition.Z);
 				float d = DistanciaAGrieta(p2, out Vector2 cercano, out float anchoLoc);
-				if (d < anchoLoc + 2.5f)
+				if (d < anchoLoc + 2.8f)
 				{
-					_idsVehiculosTragados.Add(id);
-					v.Freeze = true;
-					v.CollisionLayer = 0;
-					v.CollisionMask = 0;
-					_vehiculosTragados.Add(new VehiculoTragado
+					ulong id = v.GetInstanceId();
+					v.DespertarFisica();
+					if (_idsVehiculosTragados.Add(id))
 					{
-						Nodo = v,
-						PosBase = new Vector3(Mathf.Lerp(p2.X, cercano.X, 0.55f), v.GlobalPosition.Y, Mathf.Lerp(p2.Y, cercano.Y, 0.55f)),
-						RotVel = new Vector3((float)GD.RandRange(-1.8, 1.8), (float)GD.RandRange(-1.1, 1.1), (float)GD.RandRange(-2.2, 2.2)),
-						Profundidad = 0.0f,
-						ProfundidadObj = (float)GD.RandRange(10.5, 17.5)
-					});
+						_vehiculosTragados.Add(new VehiculoTragado { Nodo = v });
+						if (v.TieneConductorNpc) v.ExpulsarConductorPorPanico();
+						Vector2 hacia = (cercano - p2);
+						if (hacia.LengthSquared() > 0.01f) hacia = hacia.Normalized();
+						v.ApplyCentralImpulse(new Vector3(hacia.X * 2.5f, -3.5f, hacia.Y * 2.5f) * v.Mass);
+						v.ApplyTorqueImpulse(new Vector3((float)GD.RandRange(-1.8, 1.8), (float)GD.RandRange(-0.9, 0.9), (float)GD.RandRange(-2.2, 2.2)) * v.Mass);
+					}
 				}
 				else if (d < anchoLoc + 18.0f)
 				{
@@ -736,25 +840,15 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			for (int i = 0; i < motos.Count; i++)
 			{
 				var m = motos[i];
-				if (m == null || !IsInstanceValid(m) || m.Destruida) continue;
+				if (m == null || !IsInstanceValid(m) || m.Desintegrada) continue;
 				if (_mundo.JugadorActual != null && _mundo.JugadorActual.EnMoto && _mundo.JugadorActual.MotoActual == m) continue;
-				ulong id = m.GetInstanceId();
-				if (_idsVehiculosTragados.Contains(id)) continue;
 				Vector2 p2 = new Vector2(m.GlobalPosition.X, m.GlobalPosition.Z);
 				float d = DistanciaAGrieta(p2, out Vector2 cercano, out float anchoLoc);
-				if (d < anchoLoc + 2.0f)
+				if (d < anchoLoc + 3.2f)
 				{
-					_idsVehiculosTragados.Add(id);
-					m.CollisionLayer = 0;
-					m.CollisionMask = 0;
-					_vehiculosTragados.Add(new VehiculoTragado
-					{
-						Nodo = m,
-						PosBase = new Vector3(cercano.X, m.GlobalPosition.Y, cercano.Y),
-						RotVel = new Vector3(2.4f, 1.2f, -2.1f),
-						Profundidad = 0.0f,
-						ProfundidadObj = (float)GD.RandRange(11.0, 17.0)
-					});
+					Vector2 hacia = (cercano - p2);
+					if (hacia.LengthSquared() > 0.01f) hacia = hacia.Normalized();
+					m.DespertarGravedad(new Vector3(hacia.X * 2.2f, -1.5f, hacia.Y * 2.2f));
 				}
 			}
 		}
@@ -788,7 +882,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		d.LugarExacto = calle;
 		d.DistanciaMetros = dist;
 		d.CoordenadasGps = $"{Math.Abs(lat):F5}° N · {Math.Abs(lon):F5}° W";
-		d.LineaEstado = $"EDIFICIOS TRAGADOS: {_edificiosTragados.Count} · VEHÍCULOS: {_vehiculosTragados.Count} · 🛡 INMUNE";
+		d.LineaEstado = $"EDIFICIOS TRAGADOS: {_edificiosTragados.Count} · VEHÍCULOS: {_idsVehiculosTragados.Count} · 🛡 INMUNE";
 		d.Intensidad01 = IntensidadSismo;
 	}
 
@@ -1129,6 +1223,14 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		LanzarMeteoritoMision(18.0f, null);
 	}
 
+	public void AcelerarMeteoritoA(float maxSegundosRestantes)
+	{
+		if (MeteoritoActivo && !_metImpactado && _metTiempoRestante > maxSegundosRestantes)
+		{
+			_metTiempoRestante = Mathf.Max(0.8f, maxSegundosRestantes);
+		}
+	}
+
 	public void LanzarMeteoritoMision(float duracionSeg, Vector3? objetivoForzado = null)
 	{
 		MeteoritoActivo = true;
@@ -1374,6 +1476,16 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		DesatarPanicoMasivoEnZona(c, 150.0f, cantidadNueva: _esMovil ? 8 : 16);
 	}
 
+	private static void ActivarBackfaceTrimesh(Node nodo)
+	{
+		foreach (Node ch in nodo.GetChildren())
+		{
+			if (ch is CollisionShape3D cs && cs.Shape is ConcavePolygonShape3D cps)
+				cps.BackfaceCollision = true;
+			ActivarBackfaceTrimesh(ch);
+		}
+	}
+
 	private void ConstruirCraterMeteorito3D(Vector3 centro, float radio)
 	{
 		if (_craterRaiz != null && IsInstanceValid(_craterRaiz)) _craterRaiz.QueueFree();
@@ -1385,41 +1497,63 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		_craterRaiz = new Node3D { Name = "CraterMeteorito3D", GlobalPosition = centro };
 		AddChild(_craterRaiz);
 
-		// Cuenco de cráter de 9.5m de profundidad debajo del discard del shader!
+		// Cuenco transitable y 100% SÓLIDO (4.2m prof, pendiente caminable para bajar y salir a pie + faldón exterior sellado + piso sólido!)
 		var st = new SurfaceTool();
 		st.Begin(Mesh.PrimitiveType.Triangles);
-		const int segs = 24;
-		const float prof = 9.5f;
-		Color colBorde = new Color(0.14f, 0.11f, 0.09f);
-		Color colMedio = new Color(0.08f, 0.06f, 0.05f);
-		Color colCentro = new Color(0.42f, 0.12f, 0.03f);
+		const int segs = 28;
+		const float prof = 4.2f;
+		Color colBorde = new Color(0.18f, 0.14f, 0.11f);
+		Color colMedio = new Color(0.11f, 0.08f, 0.06f);
+		Color colCentro = new Color(0.36f, 0.11f, 0.03f);
 
+		Vector3[] rLip = new Vector3[segs];
 		Vector3[] rOut = new Vector3[segs];
 		Vector3[] rMid = new Vector3[segs];
+		Vector3[] rIn = new Vector3[segs];
 		Vector3 pBot = new Vector3(0.0f, -prof, 0.0f);
 		for (int i = 0; i < segs; i++)
 		{
 			float ang = i * (Mathf.Tau / segs);
-			float jag = Mathf.Sin(ang * 7.0f) * 1.45f + Mathf.Cos(ang * 13.0f + 0.9f) * 0.75f;
-			float r1 = radio + jag + 0.6f;
-			float r2 = r1 * 0.54f;
-			rOut[i] = new Vector3(Mathf.Cos(ang) * r1, 0.15f, Mathf.Sin(ang) * r1);
-			rMid[i] = new Vector3(Mathf.Cos(ang) * r2, -prof * 0.68f, Mathf.Sin(ang) * r2);
+			float jag = Mathf.Sin(ang * 6.0f) * 0.75f + Mathf.Cos(ang * 11.0f + 0.9f) * 0.40f;
+			float r1 = radio + jag + 0.4f;
+			float r2 = r1 * 0.68f;
+			float r3 = r1 * 0.42f;
+			rLip[i] = new Vector3(Mathf.Cos(ang) * (r1 + 3.2f), -0.18f, Mathf.Sin(ang) * (r1 + 3.2f));
+			rOut[i] = new Vector3(Mathf.Cos(ang) * r1, 0.06f, Mathf.Sin(ang) * r1);
+			rMid[i] = new Vector3(Mathf.Cos(ang) * r2, -prof * 0.56f, Mathf.Sin(ang) * r2);
+			rIn[i] = new Vector3(Mathf.Cos(ang) * r3, -prof, Mathf.Sin(ang) * r3);
 		}
 		for (int i = 0; i < segs; i++)
 		{
 			int nx = (i + 1) % segs;
+			// Faldón exterior bajo el asfalto (cero huecos al vacío!)
+			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rLip[i]);
+			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rOut[nx]);
+			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rLip[nx]);
+			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rLip[i]);
 			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rOut[i]);
 			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rOut[nx]);
-			st.SetNormal(Vector3.Up); st.SetColor(colMedio); st.AddVertex(rMid[nx]);
 
+			// Talud superior caminable (winding hacia arriba + BackfaceCollision=true!)
 			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rOut[i]);
 			st.SetNormal(Vector3.Up); st.SetColor(colMedio); st.AddVertex(rMid[nx]);
-			st.SetNormal(Vector3.Up); st.SetColor(colMedio); st.AddVertex(rMid[i]);
-
+			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rOut[nx]);
+			st.SetNormal(Vector3.Up); st.SetColor(colBorde); st.AddVertex(rOut[i]);
 			st.SetNormal(Vector3.Up); st.SetColor(colMedio); st.AddVertex(rMid[i]);
 			st.SetNormal(Vector3.Up); st.SetColor(colMedio); st.AddVertex(rMid[nx]);
+
+			// Talud inferior caminable hacia piso plano
+			st.SetNormal(Vector3.Up); st.SetColor(colMedio); st.AddVertex(rMid[i]);
+			st.SetNormal(Vector3.Up); st.SetColor(colCentro); st.AddVertex(rIn[nx]);
+			st.SetNormal(Vector3.Up); st.SetColor(colMedio); st.AddVertex(rMid[nx]);
+			st.SetNormal(Vector3.Up); st.SetColor(colMedio); st.AddVertex(rMid[i]);
+			st.SetNormal(Vector3.Up); st.SetColor(colCentro); st.AddVertex(rIn[i]);
+			st.SetNormal(Vector3.Up); st.SetColor(colCentro); st.AddVertex(rIn[nx]);
+
+			// Fondo plano transitable
+			st.SetNormal(Vector3.Up); st.SetColor(colCentro); st.AddVertex(rIn[i]);
 			st.SetNormal(Vector3.Up); st.SetColor(colCentro); st.AddVertex(pBot);
+			st.SetNormal(Vector3.Up); st.SetColor(colCentro); st.AddVertex(rIn[nx]);
 		}
 
 		var cuencoMesh = new MeshInstance3D
@@ -1436,34 +1570,84 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		};
 		_craterRaiz.AddChild(cuencoMesh);
 		cuencoMesh.CreateTrimeshCollision();
+		ActivarBackfaceTrimesh(cuencoMesh);
 
-		// Núcleo del meteorito clavado al rojo vivo en el centro del cráter CON COLISIÓN SÓLIDA REAL!
+		// Losa cilíndrica PRIMITIVA 100% sólida bajo todo el cráter (IMPIDE al 100% caer al vacío aunque Jolt haga túnel!)
+		var pisoCraterSolido = new StaticBody3D
+		{
+			Name = "Crater_PisoSolido",
+			Position = new Vector3(0.0f, -prof - 0.75f, 0.0f),
+			CollisionLayer = 1,
+			CollisionMask = 1
+		};
+		pisoCraterSolido.AddChild(new CollisionShape3D
+		{
+			Shape = new CylinderShape3D { Radius = radio + 4.0f, Height = 1.5f }
+		});
+		_craterRaiz.AddChild(pisoCraterSolido);
+
+		// Roca meteorito al rojo vivo a un costado del fondo plano (deja el centro libre y transitable para el Núcleo interactivo!)
 		var bodyRocaMet = new StaticBody3D
 		{
 			Name = "Col_MeteoritoNucleo",
-			Position = new Vector3(0.0f, -prof + 3.2f, 0.0f),
+			Position = new Vector3(2.8f, -prof + 1.45f, 1.2f),
 			CollisionLayer = 1,
 			CollisionMask = 1
 		};
 		_craterRocaCentro = new MeshInstance3D
 		{
 			Name = "Meteorito_NucleoClavado",
-			Mesh = new SphereMesh { Radius = 4.6f, Height = 7.4f, RadialSegments = 9, Rings = 5 },
-			Scale = new Vector3(1.15f, 0.88f, 1.05f),
+			Mesh = new SphereMesh { Radius = 2.1f, Height = 3.5f, RadialSegments = 10, Rings = 6 },
+			Scale = new Vector3(1.12f, 0.88f, 1.05f),
 			MaterialOverride = new StandardMaterial3D
 			{
 				AlbedoColor = new Color(0.18f, 0.10f, 0.08f),
 				EmissionEnabled = true,
 				Emission = new Color(1.0f, 0.32f, 0.04f),
-				EmissionEnergyMultiplier = 2.6f,
+				EmissionEnergyMultiplier = 2.4f,
 				Roughness = 0.86f
 			},
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 		};
 		bodyRocaMet.AddChild(_craterRocaCentro);
-		bodyRocaMet.AddChild(new CollisionShape3D { Shape = new SphereShape3D { Radius = 4.2f } });
+		bodyRocaMet.AddChild(new CollisionShape3D { Shape = new SphereShape3D { Radius = 2.0f } });
 		_craterRaiz.AddChild(bodyRocaMet);
-		SincronizarShadersTerreno();
+		SincronizarShadersTerreno(forzarColision: true);
+		DespertarEntidadesSobreAbertura(new Vector2(centro.X, centro.Z), radio + 6.0f);
+	}
+
+	private void DespertarEntidadesSobreAbertura(Vector2 centroXZ, float radio)
+	{
+		if (_mundo == null) return;
+		float rSq = radio * radio;
+		var motos = _mundo.ObtenerMotos();
+		if (motos != null)
+		{
+			for (int i = 0; i < motos.Count; i++)
+			{
+				var m = motos[i];
+				if (m == null || !IsInstanceValid(m) || m.Desintegrada) continue;
+				Vector2 mp = new Vector2(m.GlobalPosition.X, m.GlobalPosition.Z);
+				if (mp.DistanceSquaredTo(centroXZ) <= rSq || _mundo.EstaDentroDeAberturaSuelo(mp.X, mp.Y, 1.2f))
+				{
+					m.DespertarGravedad(new Vector3(0.0f, -1.8f, 0.0f));
+				}
+			}
+		}
+		var vehs = _mundo.Vehiculos?.ObtenerVehiculosActivos();
+		if (vehs != null)
+		{
+			for (int i = 0; i < vehs.Count; i++)
+			{
+				var v = vehs[i];
+				if (v == null || !IsInstanceValid(v) || v.Desintegrado) continue;
+				Vector2 vp = new Vector2(v.GlobalPosition.X, v.GlobalPosition.Z);
+				if (vp.DistanceSquaredTo(centroXZ) <= rSq || _mundo.EstaDentroDeAberturaSuelo(vp.X, vp.Y, 1.5f))
+				{
+					v.DespertarFisica();
+				}
+			}
+		}
 	}
 
 	private string ConstruirRutaHaciaCrater(Vector3 desdePos, Vector3 haciaPos)
@@ -1728,7 +1912,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			DesatarPanicoMasivoEnZona(posJ, 95.0f, cantidadNueva: _esMovil ? 3 : 6);
 		}
 
-		// Si hay grieta abierta, tragar también a los civiles frenéticos que caigan en el abismo!
+		// Si hay grieta abierta, empujar suavemente hacia adentro a los civiles en el borde para que caigan por gravedad real (sin atravesar el piso del abismo!)
 		var civiles = _mundo.Ambientacion?.ObtenerCivilesPanico();
 		if (civiles != null && _grietaActiva && _grietaAnchoActual > 1.5f)
 		{
@@ -1738,10 +1922,9 @@ public partial class DesastresCatastroficosMaracay : Node3D
 				if (cv == null || !IsInstanceValid(cv) || cv.Muerto) continue;
 				Vector2 p2 = new Vector2(cv.GlobalPosition.X, cv.GlobalPosition.Z);
 				float d = DistanciaAGrieta(p2, out Vector2 cercano, out float anchoLoc);
-				if (d < anchoLoc + 1.0f)
+				if (d < anchoLoc + 0.6f && cv.GlobalPosition.Y > _grietaSueloY - 2.0f)
 				{
-					cv.Velocity = new Vector3((cercano.X - p2.X) * 2.5f, -14.0f, (cercano.Y - p2.Y) * 2.5f);
-					cv.GlobalPosition += Vector3.Down * (12.0f * dt);
+					cv.Velocity = new Vector3((cercano.X - p2.X) * 1.4f, Mathf.Min(cv.Velocity.Y, -2.5f), (cercano.Y - p2.Y) * 1.4f);
 				}
 			}
 		}
@@ -1760,7 +1943,7 @@ public partial class DesastresCatastroficosMaracay : Node3D
 	{
 		_tiempo += dt;
 
-		if (TerremotoActivo || _edificiosTragados.Count > 0 || _vehiculosTragados.Count > 0)
+		if (TerremotoActivo || _edificiosTragados.Count > 0)
 			ActualizarTerremoto(dt);
 
 		if (IncendiosActivos || _focosIncendio.Count > 0)
@@ -1813,79 +1996,119 @@ public partial class DesastresCatastroficosMaracay : Node3D
 
 	private void ActualizarRadioEmergenciaContinua(float dt)
 	{
-		if (_extremo == null || !_extremo.EstaActivo || _mundo?.Gestor?.Audio == null) return;
+		if (SilenciarRadioGenericaPorMision || _extremo == null || !_extremo.EstaActivo || _mundo?.Gestor?.Audio == null) return;
 		var audio = _mundo.Gestor.Audio;
 
-		// Si ya hay un boletín / voz hablando, esperar a que termine sin cortarlo!
+		// Si ya hay una transmisión hablando, dejarla terminar con naturalidad
 		if (audio.EstaHablandoVozDesastre) return;
 
-		// En la cuenta regresiva final de un meteorito (< 11s) dejar libre el canal para el aviso de impacto inminente
+		// Dejar libre la frecuencia durante los últimos 11s de impacto de meteorito
 		if (MeteoritoActivo && !_metImpactado && _metTiempoRestante < 11.5f) return;
 
 		_timerRadioEmergencia -= dt;
 		if (_timerRadioEmergencia > 0.0f) return;
 
-		// Actualizar cifras realistas de víctimas según destrucción viva de la ciudad
 		int edDan = _mundo.EdificiosDanados;
-		_estimadoMuertos = Math.Max(_estimadoMuertos + GD.RandRange(1, 5), 8 + edDan * 2);
-		_estimadoHeridos = Math.Max(_estimadoHeridos + GD.RandRange(4, 14), 35 + edDan * 6);
+		_estimadoMuertos = Math.Max(_estimadoMuertos + GD.RandRange(1, 3), 8 + edDan * 2);
+		_estimadoHeridos = Math.Max(_estimadoHeridos + GD.RandRange(2, 8), 35 + edDan * 6);
 
-		// Construir rotación inteligente de boletines (muertos, heridos, situación general, rutas de escape + fenómeno activo)
-		var listaBoletines = new List<(AudioDestruccion.TipoVozDesastre clip, string textoHud)>();
-
-		switch (_tipoClimaActual)
+		// Bolsa barajada (shuffle bag) de 16 transmisiones humanas distintas: JAMÁS repite la misma hasta agotar todas!
+		if (_bolsaRadio.Count == 0)
 		{
-			case ClimaExtremoMaracay.TipoClimaExtremo.Meteorito:
-				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioMeteoritoOleada, $"📻 RADIO DEFENSA CIVIL: ¡Nuevos fragmentos de meteorito detectados hacia La Coromoto! ({_estimadoMuertos} fallecidos · {_estimadoHeridos} heridos)"));
-				break;
-			case ClimaExtremoMaracay.TipoClimaExtremo.TornadoEf4:
-				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioTornado, $"📻 RADIO DEFENSA CIVIL: ¡Tornado EF-4 arrasando viviendas y autos en Sector 5! ({_estimadoMuertos} fallecidos · {_estimadoHeridos} heridos)"));
-				break;
-			case ClimaExtremoMaracay.TipoClimaExtremo.Terremoto:
-				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioTerremotoReplicas, $"📻 RADIO DEFENSA CIVIL: ¡Réplicas severas M 8.6 y falla abierta en Maracay! ({_estimadoMuertos} fallecidos · {_estimadoHeridos} heridos)"));
-				break;
-			case ClimaExtremoMaracay.TipoClimaExtremo.IncendiosUrbanos:
-				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioIncendiosHumo, $"📻 RADIO BOMBEROS ARAGUA: ¡Incendios propagándose en La Coromoto — evacúe contra el viento! ({_estimadoHeridos} heridos)"));
-				break;
-			case ClimaExtremoMaracay.TipoClimaExtremo.HuracanInundacion:
-				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioHuracan, $"📻 RADIO DEFENSA CIVIL: ¡Huracán e inundaciones rápidas en avenidas de Maracay — busque zona alta!"));
-				break;
-			case ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal:
-				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioMeteoritoOleada, $"📻 RADIO DEFENSA CIVIL: ¡APOCALIPSIS EN MARACAY — METEORITOS, TORNADO Y TERREMOTO! ({_estimadoMuertos} fallecidos · {_estimadoHeridos} heridos)"));
-				listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioTornado, $"📻 RADIO DEFENSA CIVIL: ¡Tornado EF-4 y derrumbes masivos en La Coromoto — evacúe de inmediato!"));
-				break;
+			var pool = new List<AudioDestruccion.TipoVozDesastre>
+			{
+				AudioDestruccion.TipoVozDesastre.RadioHumano1,
+				AudioDestruccion.TipoVozDesastre.RadioHumano2,
+				AudioDestruccion.TipoVozDesastre.RadioHumano3,
+				AudioDestruccion.TipoVozDesastre.RadioHumano4,
+				AudioDestruccion.TipoVozDesastre.RadioBajas1,
+				AudioDestruccion.TipoVozDesastre.RadioBajas2,
+				AudioDestruccion.TipoVozDesastre.RadioRutas1,
+				AudioDestruccion.TipoVozDesastre.RadioRutas2,
+				AudioDestruccion.TipoVozDesastre.RadioSituacion1,
+				AudioDestruccion.TipoVozDesastre.RadioSituacion2,
+			};
+			switch (_tipoClimaActual)
+			{
+				case ClimaExtremoMaracay.TipoClimaExtremo.Meteorito:
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioMeteoritoOleada);
+					break;
+				case ClimaExtremoMaracay.TipoClimaExtremo.TornadoEf4:
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioTornado);
+					break;
+				case ClimaExtremoMaracay.TipoClimaExtremo.Terremoto:
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioTerremotoReplicas);
+					break;
+				case ClimaExtremoMaracay.TipoClimaExtremo.IncendiosUrbanos:
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioIncendiosHumo);
+					break;
+				case ClimaExtremoMaracay.TipoClimaExtremo.HuracanInundacion:
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioHuracan);
+					break;
+				case ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal:
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioMeteoritoOleada);
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioTornado);
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioTerremotoReplicas);
+					pool.Add(AudioDestruccion.TipoVozDesastre.RadioIncendiosHumo);
+					break;
+			}
+			// Fisher-Yates shuffle
+			for (int i = pool.Count - 1; i > 0; i--)
+			{
+				int j = GD.RandRange(0, i);
+				(pool[i], pool[j]) = (pool[j], pool[i]);
+			}
+			// Evitar que el primero de la nueva bolsa sea igual al último reproducido
+			if (pool.Count > 1 && pool[0] == _ultimoClipRadio)
+			{
+				(pool[0], pool[pool.Count - 1]) = (pool[pool.Count - 1], pool[0]);
+			}
+			foreach (var item in pool) _bolsaRadio.Enqueue(item);
 		}
 
-		// Siempre rotar reportes reales de bajas (muertos/heridos), rutas de escape y situación general!
-		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioBajas1, $"📻 PROTECCIÓN CIVIL: Confirman ~{_estimadoMuertos} fallecidos y ~{_estimadoHeridos} heridos en Sector 5 · Rescate activo entre escombros"));
-		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioRutas1, "📻 RUTA DE ESCAPE: Evacúe desde Calle Aragua / Calle Colón hacia el Norte rumbo a Av. Bolívar y zonas abiertas"));
-		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioSituacion1, $"📻 SITUACIÓN GENERAL: Apagón masivo, {edDan} estructuras dañadas, transformadores explotados e incendios activos en Maracay"));
-		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioBajas2, $"📻 EMERGENCIA MÉDICA: Hospital Central y Policlínica colapsados (~{_estimadoHeridos} heridos) · Despeje avenidas para ambulancias"));
-		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioRutas2, "📻 EVACUACIÓN: Calles bloqueadas por escombros · Use Av. Intercomunal o el perímetro abierto del Parque Santos Michelena"));
-		listaBoletines.Add((AudioDestruccion.TipoVozDesastre.RadioSituacion2, "📻 PROTECCIÓN CIVIL: Fugas de gas, cables de alta tensión caídos y pánico en calles · Aléjese de estructuras agrietadas"));
+		var clip = _bolsaRadio.Dequeue();
+		_ultimoClipRadio = clip;
+		audio.ReproducirVozDesastre(clip);
 
-		var elegido = listaBoletines[_indiceBoletinRadio % listaBoletines.Count];
-		_indiceBoletinRadio++;
-
-		audio.ReproducirVozDesastre(elegido.clip);
-		// Mostrar titular limpio sin fondo en el HUD solo si no hay un aviso más urgente en pantalla
-		if (_mundo.Combate != null && _mundo.Combate.TiempoMensajeAlerta <= 0.4f)
-		{
-			_mundo.Combate.MostrarAlerta(elegido.textoHud, 5.2f);
-		}
-		// Pausa breve de radio (2.0..3.4s) antes del siguiente boletín -> la radio NO para de informar!
-		_timerRadioEmergencia = (float)GD.RandRange(2.0, 3.4);
+		// Cadencia humana natural (14..23 segundos de respiro entre reportes reales, jamás spam continuo)
+		_timerRadioEmergencia = (float)GD.RandRange(14.0, 23.0);
 	}
 
-	private void SincronizarShadersTerreno()
+	private void SincronizarShadersTerreno(bool forzarColision = false)
 	{
-		if (_clima == null) return;
-		_clima.AplicarParametrosGrietaYCrater(
-			_grietaActiva ? 1.0f : 0.0f,
-			new Vector4(_grietaA.X, _grietaA.Y, _grietaB.X, _grietaB.Y),
-			_grietaAnchoActual,
-			_craterActivo ? new Vector4(_craterCentro.X, _craterCentro.Z, _craterRadio, _craterCalor) : Vector4.Zero
-		);
+		if (_clima != null)
+		{
+			_clima.AplicarParametrosGrietaYCrater(
+				_grietaActiva ? 1.0f : 0.0f,
+				new Vector4(_grietaA.X, _grietaA.Y, _grietaB.X, _grietaB.Y),
+				_grietaAnchoActual,
+				_craterActivo ? new Vector4(_craterCentro.X, _craterCentro.Z, _craterRadio, _craterCalor) : Vector4.Zero,
+				_grietaSinZigZag ? 1.0f : 0.0f
+			);
+		}
+		if (_mundo == null) return;
+		Vector2 cCrater = new Vector2(_craterCentro.X, _craterCentro.Z);
+		bool cambioEstado = forzarColision
+			|| _grietaActiva != _colGrietaPrev
+			|| _craterActivo != _colCraterPrev
+			|| (_grietaActiva && (Mathf.Abs(_grietaAnchoActual - _colAnchoGrietaPrev) >= 0.85f || (_grietaAnchoActual >= _grietaAnchoObj - 0.05f && _colAnchoGrietaPrev < _grietaAnchoObj - 0.05f)))
+			|| (_craterActivo && (Mathf.Abs(_craterRadio - _colCraterRadioPrev) >= 0.4f || cCrater.DistanceSquaredTo(_colCraterCentroPrev) > 0.25f));
+		if (cambioEstado)
+		{
+			_colGrietaPrev = _grietaActiva;
+			_colCraterPrev = _craterActivo;
+			_colAnchoGrietaPrev = _grietaAnchoActual;
+			_colCraterCentroPrev = cCrater;
+			_colCraterRadioPrev = _craterRadio;
+			_mundo.ActualizarColisionGrietaYCrater(
+				_grietaActiva, _grietaA, _grietaB, _grietaAnchoActual, _grietaSinZigZag,
+				_craterActivo, cCrater, _craterRadio
+			);
+			if (_grietaActiva)
+			{
+				DespertarEntidadesSobreAbertura((_grietaA + _grietaB) * 0.5f, _grietaA.DistanceTo(_grietaB) * 0.55f + _grietaAnchoActual + 4.0f);
+			}
+		}
 	}
 
 	private void LimpiarFallaSolo()
@@ -1897,25 +2120,23 @@ public partial class DesastresCatastroficosMaracay : Node3D
 			_fallaRaiz.QueueFree();
 			_fallaRaiz = null;
 		}
-		// Ocultar limpiamente los vehículos ya tragados por la grieta para que jamás queden asomados/enterrados en la acera plana
-		for (int i = 0; i < _vehiculosTragados.Count; i++)
+		// Ocultar vehículos que quedaron enterrados bajo la calzada al cerrarse la falla (cero chatarra incrustada en el asfalto!)
+		foreach (var vt in _vehiculosTragados)
 		{
-			var vt = _vehiculosTragados[i];
 			if (vt.Nodo == null || !IsInstanceValid(vt.Nodo)) continue;
-			vt.Nodo.Visible = false;
-			vt.Nodo.GlobalPosition = new Vector3(vt.PosBase.X, -85.0f, vt.PosBase.Z);
-			if (vt.Nodo is RigidBody3D rb)
+			float yCalle = _mundo != null ? _mundo.ObtenerAlturaSuelo(vt.Nodo.GlobalPosition.X, vt.Nodo.GlobalPosition.Z) : _grietaSueloY;
+			if (vt.Nodo.GlobalPosition.Y < yCalle - 1.15f)
 			{
-				rb.LinearVelocity = Vector3.Zero;
-				rb.AngularVelocity = Vector3.Zero;
-				rb.FreezeMode = RigidBody3D.FreezeModeEnum.Static;
-				rb.Freeze = true;
-				rb.CollisionLayer = 0;
-				rb.CollisionMask = 0;
+				vt.Nodo.Freeze = true;
+				vt.Nodo.CollisionLayer = 0;
+				vt.Nodo.CollisionMask = 0;
+				vt.Nodo.GlobalPosition = new Vector3(vt.Nodo.GlobalPosition.X, -85.0f, vt.Nodo.GlobalPosition.Z);
+				vt.Nodo.Visible = false;
 			}
 		}
 		_edificiosTragados.Clear();
 		_vehiculosTragados.Clear();
+		_idsVehiculosTragados.Clear();
 	}
 
 	private void LimpiarFallaYCrater()
@@ -1931,7 +2152,19 @@ public partial class DesastresCatastroficosMaracay : Node3D
 		_focosIncendio.Clear();
 		if (_llamasNodo != null) _llamasNodo.Visible = false;
 		foreach (var l in _lucesIncendio) if (l != null) l.Visible = false;
-		SincronizarShadersTerreno();
+		SincronizarShadersTerreno(forzarColision: true);
+
+		// Si el jugador estaba explorando dentro de la grieta o el cráter cuando se cerró el desastre, subirlo suavemente a la calzada
+		var jug = _mundo?.JugadorActual;
+		if (jug != null && IsInstanceValid(jug) && !jug.EnVehiculo)
+		{
+			float ySup = _mundo.ObtenerAlturaSuelo(jug.GlobalPosition.X, jug.GlobalPosition.Z);
+			if (jug.GlobalPosition.Y < ySup - 1.0f)
+			{
+				jug.GlobalPosition = new Vector3(jug.GlobalPosition.X, ySup + 0.35f, jug.GlobalPosition.Z);
+				jug.Velocity = Vector3.Zero;
+			}
+		}
 	}
 
 	private Vector3 ObtenerPosJugador()

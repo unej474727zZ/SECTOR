@@ -17,6 +17,10 @@ public partial class ModoArManager : Node3D
 	public bool ModoGpsReal { get; private set; } = false;
 	public bool ModoVrBox { get; private set; } = false;
 	public bool SueloArActivo { get; private set; } = false;
+	public float AlturaSueloAr => _ySueloAr;
+
+	private float _ySueloAr = 0.0f;
+	private StaticBody3D _sueloFisicoArGlobal;
 
 	private Mundo _mundo;
 	private Jugador _jugador;
@@ -104,7 +108,9 @@ public partial class ModoArManager : Node3D
 	private Button _btnSalirAr;
 	public bool ModoBiciHdActivo { get; private set; } = false;
 	public OperacionPerimetroAr OperacionAr { get; private set; }
+	public ColisionArDirector ColisionAr { get; private set; }
 	private Button _btnPerimetroAr;
+	private Button _btnColisionAr;
 	private StyleBoxFlat _sbTopAr;
 	private readonly Dictionary<Button, StyleBoxFlat> _sbBtnAr = new();
 	private readonly Dictionary<Button, StyleBoxFlat> _sbBtnArPress = new();
@@ -164,7 +170,11 @@ public partial class ModoArManager : Node3D
 	public bool PuntoEnUi(Vector2 pos)
 	{
 		if (!ArActivo || _capaHudAr == null || !_capaHudAr.Visible) return false;
+		if (ColisionAr != null && ColisionAr.PuntoEnUi(pos))
+			return true;
 		if (OperacionAr != null && OperacionAr.PuntoEnUi(pos))
+			return true;
+		if (_btnColisionAr != null && _btnColisionAr.Visible && _btnColisionAr.GetGlobalRect().Grow(10.0f).HasPoint(pos))
 			return true;
 		if (_btnPerimetroAr != null && _btnPerimetroAr.Visible && _btnPerimetroAr.GetGlobalRect().Grow(10.0f).HasPoint(pos))
 			return true;
@@ -223,6 +233,10 @@ public partial class ModoArManager : Node3D
 		OperacionAr = new OperacionPerimetroAr();
 		AddChild(OperacionAr);
 		OperacionAr.Inicializar(_mundo, _jugador, this);
+
+		ColisionAr = new ColisionArDirector();
+		AddChild(ColisionAr);
+		ColisionAr.Inicializar(_mundo, _jugador, this);
 	}
 
 	private void ConstruirMaterialFondoCamara()
@@ -456,6 +470,11 @@ public partial class ModoArManager : Node3D
 		_btnPerimetroAr.Pressed += AlternarOperacionPerimetroAr;
 		_capaHudAr.AddChild(_btnPerimetroAr);
 
+		// Banner destacado de COLISIÓN en el menú AR
+		_btnColisionAr = CrearBtnAr("💥 COLISIÓN", new Color(1.0f, 0.32f, 0.36f));
+		_btnColisionAr.Pressed += AlternarColisionAr;
+		_capaHudAr.AddChild(_btnColisionAr);
+
 		CallDeferred(MethodName.ActualizarLayoutHudAr);
 	}
 
@@ -518,6 +537,13 @@ public partial class ModoArManager : Node3D
 			_btnPerimetroAr.Size = new Vector2(gridW, qH);
 			_btnPerimetroAr.CustomMinimumSize = new Vector2(gridW, qH);
 			_btnPerimetroAr.AddThemeFontSizeOverride("font_size", fsBtn);
+			if (_btnColisionAr != null)
+			{
+				_btnColisionAr.Position = new Vector2(mX, gridY + gridH + sep + qH + sep);
+				_btnColisionAr.Size = new Vector2(gridW, qH);
+				_btnColisionAr.CustomMinimumSize = new Vector2(gridW, qH);
+				_btnColisionAr.AddThemeFontSizeOverride("font_size", fsBtn);
+			}
 		}
 	}
 
@@ -594,9 +620,53 @@ public partial class ModoArManager : Node3D
 		}
 	}
 
+	private void AsegurarSueloFisicoArGlobal(Vector3 refPos, float ySuelo)
+	{
+		_ySueloAr = ySuelo;
+		// Retirar el suelo provisional de arranque si existía para mantener 1 solo StaticBody3D plano infinito global
+		var sueloBoot = _mundo?.GetNodeOrNull<Node>("SueloArBaseFastBoot");
+		if (sueloBoot != null && IsInstanceValid(sueloBoot)) sueloBoot.QueueFree();
+
+		if (_sueloFisicoArGlobal == null || !IsInstanceValid(_sueloFisicoArGlobal))
+		{
+			_sueloFisicoArGlobal = new StaticBody3D
+			{
+				Name = "SueloFisicoArGlobal",
+				CollisionLayer = 1,
+				CollisionMask = 0,
+			};
+			_sueloFisicoArGlobal.AddChild(new CollisionShape3D
+			{
+				Shape = new BoxShape3D { Size = new Vector3(4000.0f, 2.0f, 4000.0f) },
+			});
+			AddChild(_sueloFisicoArGlobal);
+		}
+		_sueloFisicoArGlobal.GlobalPosition = new Vector3(refPos.X, _ySueloAr - 1.0f, refPos.Z);
+	}
+
+	private void LiberarSueloFisicoArGlobal()
+	{
+		if (_sueloFisicoArGlobal != null && IsInstanceValid(_sueloFisicoArGlobal))
+		{
+			_sueloFisicoArGlobal.QueueFree();
+		}
+		_sueloFisicoArGlobal = null;
+	}
+
 	public void ActivarModoAr(bool iniciarEnGps = false)
 	{
 		if (ArActivo) return;
+
+		// Calcular altura exacta del suelo plano invisible ANTES de desactivar superficies irregulares de la ciudad
+		Vector3 posIniJug = _jugador != null ? _jugador.GlobalPosition : Vector3.Zero;
+		float ySueloCalc = 0.0f;
+		if (_mundo != null && !_mundo.EsBootLigeroAr && _jugador != null)
+		{
+			ySueloCalc = _jugador.IsOnFloor()
+				? posIniJug.Y
+				: _mundo.ObtenerAlturaSuelo(posIniJug.X, posIniJug.Z);
+		}
+
 		ArActivo = true;
 		ModoGpsReal = iniciarEnGps;
 		ModoVrBox = false;
@@ -624,9 +694,15 @@ public partial class ModoArManager : Node3D
 
 		if (_matFondoCamara != null) _matFondoCamara.AlbedoTexture = _fallbackGridTex;
 
-		// 1. Ocultar geometría pesada y colisiones de edificios + limpiar enemigos/snipers de mundo abierto -> FPS altos en Moto G15!
+		// 1. Ocultar geometría pesada y colisiones irregulares de ciudad + crear suelo físico plano invisible global (4000x4000m)
 		_mundo?.Combate?.LimpiarEnemigosMundoAbiertoParaAr();
 		_mundo?.EstablecerModoArEntorno(true);
+		AsegurarSueloFisicoArGlobal(posIniJug, ySueloCalc);
+		if (_jugador != null)
+		{
+			_jugador.GlobalPosition = new Vector3(posIniJug.X, _ySueloAr + 0.04f, posIniJug.Z);
+			_jugador.Velocity = Vector3.Zero;
+		}
 
 		// 2. Iluminación diurna AR dedicada (para que arma, manos, avatar 3P y hostiles jamás se vean negros de noche!)
 		if (_mundo?.EntornoMundo?.Environment != null)
@@ -678,15 +754,126 @@ public partial class ModoArManager : Node3D
 	public void ActivarModoArConSideQuest()
 	{
 		if (!ArActivo) ActivarModoAr(false);
+		ColisionAr?.DetenerMision(silencioso: true);
 		_hostilesArActivos = false;
 		LimpiarHostilesAr();
 		OperacionAr?.IniciarMision();
 		ActualizarTextosBotones();
 	}
 
+	public void ActivarModoArConColision()
+	{
+		if (!ArActivo) ActivarModoAr(false);
+		OperacionAr?.DetenerMision(silencioso: true);
+		_hostilesArActivos = false;
+		LimpiarHostilesAr();
+		ColisionAr?.IniciarMision();
+		ActualizarTextosBotones();
+	}
+
+	private void AlternarColisionAr()
+	{
+		if (!ArActivo || ColisionAr == null) return;
+		if (ColisionAr.Activa)
+		{
+			ColisionAr.DetenerMision(silencioso: false);
+		}
+		else
+		{
+			OperacionAr?.DetenerMision(silencioso: true);
+			if (_hostilesArActivos)
+			{
+				_hostilesArActivos = false;
+				LimpiarHostilesAr();
+			}
+			ColisionAr.IniciarMision();
+		}
+		ActualizarTextosBotones();
+	}
+
+	public void NotificarCambioColisionAr()
+	{
+		bool colAct = ColisionAr != null && ColisionAr.Activa;
+		if (_panelTopAr != null) _panelTopAr.Visible = !colAct;
+		if (_panelControlesAr != null) _panelControlesAr.Visible = !colAct;
+		if (_btnPerimetroAr != null) _btnPerimetroAr.Visible = !colAct;
+		if (_btnColisionAr != null) _btnColisionAr.Visible = !colAct;
+		ActualizarTextosBotones();
+		_overlayAmenazasAr?.QueueRedraw();
+	}
+
+	public void AplicarIluminacionHorarioRealColision()
+	{
+		// Horario real local para COLISIÓN AR (sin otros climas, siempre legible sobre la cámara AR)
+		DateTime ahora = DateTime.Now;
+		float hora = ahora.Hour + ahora.Minute / 60.0f;
+		Color colAmb;
+		float eneAmb;
+		Color colLuz;
+		float eneLuz;
+		float elevDeg;
+
+		if (hora >= 6.0f && hora < 8.5f) // Amanecer
+		{
+			colAmb = new Color(1.00f, 0.88f, 0.78f); eneAmb = 1.22f;
+			colLuz = new Color(1.00f, 0.82f, 0.64f); eneLuz = 1.25f; elevDeg = -28.0f;
+		}
+		else if (hora >= 8.5f && hora < 16.5f) // Día real
+		{
+			colAmb = new Color(0.96f, 0.98f, 1.00f); eneAmb = 1.38f;
+			colLuz = new Color(1.00f, 0.98f, 0.94f); eneLuz = 1.35f; elevDeg = -58.0f;
+		}
+		else if (hora >= 16.5f && hora < 19.0f) // Atardecer
+		{
+			colAmb = new Color(1.00f, 0.78f, 0.62f); eneAmb = 1.18f;
+			colLuz = new Color(1.00f, 0.66f, 0.44f); eneLuz = 1.22f; elevDeg = -24.0f;
+		}
+		else // Noche real (visible y nítida en AR sin volverse negra)
+		{
+			colAmb = new Color(0.62f, 0.72f, 0.92f); eneAmb = 1.04f;
+			colLuz = new Color(0.76f, 0.84f, 1.00f); eneLuz = 0.98f; elevDeg = -42.0f;
+		}
+
+		if (_mundo?.EntornoMundo?.Environment != null)
+		{
+			var env = _mundo.EntornoMundo.Environment;
+			env.FogEnabled = false;
+			env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
+			env.AmbientLightColor = colAmb;
+			env.AmbientLightEnergy = eneAmb;
+		}
+		if (_luzAr != null)
+		{
+			_luzAr.Visible = true;
+			_luzAr.LightColor = colLuz;
+			_luzAr.LightEnergy = eneLuz;
+			_luzAr.RotationDegrees = new Vector3(elevDeg, 35.0f, 0.0f);
+		}
+	}
+
+	public void RestaurarIluminacionNormalAr()
+	{
+		if (!ArActivo) return;
+		if (_mundo?.EntornoMundo?.Environment != null)
+		{
+			var env = _mundo.EntornoMundo.Environment;
+			env.FogEnabled = false;
+			env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
+			env.AmbientLightColor = new Color(0.96f, 0.98f, 1.0f);
+			env.AmbientLightEnergy = 1.38f;
+		}
+		if (_luzAr != null)
+		{
+			_luzAr.Visible = true;
+			_luzAr.LightColor = Colors.White;
+			_luzAr.LightEnergy = 1.25f;
+		}
+	}
+
 	private void AlternarOperacionPerimetroAr()
 	{
 		if (!ArActivo || OperacionAr == null) return;
+		ColisionAr?.DetenerMision(silencioso: true);
 		if (OperacionAr.Activa)
 		{
 			OperacionAr.DetenerMision(silencioso: false);
@@ -709,9 +896,10 @@ public partial class ModoArManager : Node3D
 		_overlayAmenazasAr?.QueueRedraw();
 	}
 
-	public void DesactivarModoAr()
+	public void DesactivarModoAr(bool desdeExitTree = false)
 	{
 		if (!ArActivo) return;
+		ColisionAr?.DetenerMision(silencioso: true);
 		OperacionAr?.DetenerMision(silencioso: true);
 		ArActivo = false;
 		_esperandoPermisos = false;
@@ -736,8 +924,14 @@ public partial class ModoArManager : Node3D
 			env.AmbientLightEnergy = _ambEnergyOriginal;
 		}
 		if (_mundo?.Clima != null) _mundo.Clima.PausarSkyPorAr = false;
+		LiberarSueloFisicoArGlobal();
 		_mundo?.EstablecerModoArEntorno(false);
 		_jugador?.EstablecerModoArActivo(false);
+		if (!desdeExitTree && _mundo != null && !_mundo.EsBootLigeroAr && _jugador != null && IsInstanceValid(_jugador))
+		{
+			_jugador.GlobalPosition = _mundo.AjustarPuntoASuperficieExacta(_jugador.GlobalPosition, 12.0f, 40.0f, 0.08f);
+			_jugador.Velocity = Vector3.Zero;
+		}
 
 		LimpiarMarcadoresGps3D();
 		LimpiarHostilesAr();
@@ -758,11 +952,15 @@ public partial class ModoArManager : Node3D
 			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.MundoAbierto;
 		}
 		TelemetriaLive.Info("AR", "MODO_AR_DESACTIVADO");
+		if (!desdeExitTree && _mundo != null && _mundo.EsBootLigeroAr)
+		{
+			_jugador?.VolverALobbyMovil();
+		}
 	}
 
 	public override void _ExitTree()
 	{
-		if (ArActivo) DesactivarModoAr();
+		if (ArActivo) DesactivarModoAr(desdeExitTree: true);
 	}
 
 	private void AlternarModoGps()
@@ -1025,6 +1223,8 @@ void fragment() {
 		SetTxt(_btnBiciHd, ModoBiciHdActivo ? $"🔴 BICI HD ({fotosBici})" : "🚴 BICI HD: OFF");
 		bool opAct = OperacionAr != null && OperacionAr.Activa;
 		SetTxt(_btnPerimetroAr, opAct ? "🎖️ PERÍMETRO REAL: EN CURSO (ABORTAR)" : "🎖️ SIDE QUEST: OPERACIÓN PERÍMETRO REAL");
+		bool colAct = ColisionAr != null && ColisionAr.Activa;
+		SetTxt(_btnColisionAr, colAct ? "💥 COLISIÓN: EN CURSO (SALIR)" : "💥 COLISIÓN");
 		ActualizarContrasteDinamicoHudAr(forzar: false);
 	}
 
@@ -1116,6 +1316,8 @@ void fragment() {
 		AplicarEstiloDinamicoBoton(_btnBiciHd, ModoBiciHdActivo, new Color(0.78f, 0.08f, 0.04f), new Color(1.00f, 0.42f, 0.24f), forzar);
 		bool opOn = OperacionAr != null && OperacionAr.Activa;
 		AplicarEstiloDinamicoBoton(_btnPerimetroAr, opOn, new Color(0.72f, 0.40f, 0.02f), new Color(1.00f, 0.86f, 0.28f), forzar);
+		bool colOn = ColisionAr != null && ColisionAr.Activa;
+		AplicarEstiloDinamicoBoton(_btnColisionAr, colOn, new Color(0.76f, 0.06f, 0.14f), new Color(1.00f, 0.34f, 0.38f), forzar);
 
 		// Redibujar HUD táctil SOLO si cambió la zona claro/oscuro de alguna celda de luminancia
 		int hash = 0;
@@ -1216,6 +1418,7 @@ void fragment() {
 		var proc = new EnemigoArProcedural();
 		AddChild(proc);
 		proc.Inicializar(tipo, pos, ang, _jugador, _mundo.Combate, _mundo.Gestor);
+		proc.ObtenerYSueloAr = () => _ySueloAr;
 		if (tipo == TipoEnemigoAr.DronNodriza)
 		{
 			proc.AlDesplegarKamikaze += posDrop =>
@@ -1252,7 +1455,7 @@ void fragment() {
 			float dist = 4.8f + i * 1.1f;
 			float lat = (i == 0 ? -1.6f : 1.7f) + (float)GD.RandRange(-0.25, 0.25);
 			Vector3 pos = _jugador.GlobalPosition + fwd * dist + right * lat;
-			pos.Y = _jugador.GlobalPosition.Y + 0.08f;
+			pos.Y = _ySueloAr + 0.02f;
 
 			var ene = new EnemigoIA();
 			AddChild(ene);
@@ -1337,7 +1540,10 @@ void fragment() {
 				: (tiposIni[k] == TipoEnemigoAr.MiniHeliArtillado || tiposIni[k] == TipoEnemigoAr.DronNodriza
 					? (float)GD.RandRange(2.90, 4.10)
 					: (float)GD.RandRange(1.75, 3.15));
-			Vector3 posProc = _jugador.GlobalPosition + new Vector3(Mathf.Cos(ang) * rad, alt, Mathf.Sin(ang) * rad);
+			Vector3 posProc = new Vector3(
+				_jugador.GlobalPosition.X + Mathf.Cos(ang) * rad,
+				_ySueloAr + alt,
+				_jugador.GlobalPosition.Z + Mathf.Sin(ang) * rad);
 			// Escalonar el spawn (1 por 0.10s) para evitar picos de 400-800ms al crear toda la oleada en un solo frame!
 			if (k == 0)
 			{
@@ -1403,8 +1609,8 @@ void fragment() {
 			fwdR = fwdR.LengthSquared() > 0.01f ? fwdR.Normalized() : Vector3.Forward;
 			float angR = Mathf.Atan2(fwdR.Z, fwdR.X);
 
-			Vector3 posOrbe = _jugador.GlobalPosition + new Vector3(Mathf.Cos(angR + 0.7f) * 6.0f, 2.35f, Mathf.Sin(angR + 0.7f) * 6.0f);
-			Vector3 posNod = _jugador.GlobalPosition + new Vector3(Mathf.Cos(angR - 0.35f) * 8.2f, 3.45f, Mathf.Sin(angR - 0.35f) * 8.2f);
+			Vector3 posOrbe = new Vector3(_jugador.GlobalPosition.X + Mathf.Cos(angR + 0.7f) * 6.0f, _ySueloAr + 2.35f, _jugador.GlobalPosition.Z + Mathf.Sin(angR + 0.7f) * 6.0f);
+			Vector3 posNod = new Vector3(_jugador.GlobalPosition.X + Mathf.Cos(angR - 0.35f) * 8.2f, _ySueloAr + 3.45f, _jugador.GlobalPosition.Z + Mathf.Sin(angR - 0.35f) * 8.2f);
 			_enemigosProcAr.Add(InstanciarProceduralAr(TipoEnemigoAr.OrbeCentinela, posOrbe, angR + 0.7f));
 			_enemigosProcAr.Add(InstanciarProceduralAr(TipoEnemigoAr.DronNodriza, posNod, angR - 0.35f));
 			_mundo?.Combate?.MostrarAlerta("👑 ¡REFUERZO AR: ORBE CENTINELA + DRON NODRIZA!", 2.4f);
@@ -1454,11 +1660,11 @@ void fragment() {
 		{
 			var e = _hostilesAr[i];
 			float dist = e.GlobalPosition.DistanceTo(_jugador.GlobalPosition);
-			if (dist > 14.0f || e.GlobalPosition.Y < _jugador.GlobalPosition.Y - 2.5f)
+			if (dist > 14.0f || e.GlobalPosition.Y < _ySueloAr - 1.5f)
 			{
 				float lat = (i - 1) * 2.1f;
 				Vector3 nuevaPos = _jugador.GlobalPosition + fwd * (5.0f + i * 0.8f) + right * lat;
-				nuevaPos.Y = _jugador.GlobalPosition.Y + 0.12f;
+				nuevaPos.Y = _ySueloAr + 0.02f;
 				e.GlobalPosition = nuevaPos;
 				e.Velocity = Vector3.Zero;
 			}
@@ -1471,7 +1677,7 @@ void fragment() {
 			{
 				float lat = (i % 2 == 0 ? -2.2f : 2.2f);
 				Vector3 np = _jugador.GlobalPosition + fwd * 6.2f + right * lat;
-				np.Y = _jugador.GlobalPosition.Y + 0.02f;
+				np.Y = _ySueloAr + 0.02f;
 				p.GlobalPosition = np;
 			}
 		}
@@ -1485,7 +1691,7 @@ void fragment() {
 		if (!activo) return;
 
 		Vector3 posJ = _jugador.GlobalPosition;
-		_sueloTactilAr.GlobalPosition = new Vector3(posJ.X, posJ.Y + 0.03f, posJ.Z);
+		_sueloTactilAr.GlobalPosition = new Vector3(posJ.X, _ySueloAr + 0.02f, posJ.Z);
 		Vector2 nuevoOffset = new Vector2(posJ.X, posJ.Z);
 		if (nuevoOffset.DistanceSquaredTo(_uvOffsetSueloAr) > 0.0001f)
 		{
@@ -1500,6 +1706,30 @@ void fragment() {
 		float dt = Mathf.Clamp((float)delta, 0.001f, 0.06f);
 		_tiempoAr += dt;
 		_cola?.Tick(dt);
+
+		// Suelo físico plano invisible infinito global para TODOS los modos AR (re-centrado cada 400m + bloqueo anti-caída!)
+		if (_jugador != null && IsInstanceValid(_jugador))
+		{
+			if (_sueloFisicoArGlobal != null && IsInstanceValid(_sueloFisicoArGlobal))
+			{
+				Vector2 dS = new Vector2(
+					_jugador.GlobalPosition.X - _sueloFisicoArGlobal.GlobalPosition.X,
+					_jugador.GlobalPosition.Z - _sueloFisicoArGlobal.GlobalPosition.Z);
+				if (dS.LengthSquared() > 400.0f * 400.0f)
+				{
+					_sueloFisicoArGlobal.GlobalPosition = new Vector3(_jugador.GlobalPosition.X, _ySueloAr - 1.0f, _jugador.GlobalPosition.Z);
+				}
+			}
+			if (!_jugador.EnVehiculo && !_jugador.EnModoDron && _jugador.GlobalPosition.Y < _ySueloAr - 0.12f)
+			{
+				Vector3 pJ = _jugador.GlobalPosition;
+				_jugador.GlobalPosition = new Vector3(pJ.X, _ySueloAr + 0.04f, pJ.Z);
+				if (_jugador.Velocity.Y < 0.0f)
+				{
+					_jugador.Velocity = new Vector3(_jugador.Velocity.X, 0.0f, _jugador.Velocity.Z);
+				}
+			}
+		}
 
 		// Reajustar HUD si cambió el tamaño del viewport + mantener Quad anclado a la cámara activa (1ªP o 3ªP) sin zoom que maree
 		var vpMain = GetViewport();
@@ -1676,7 +1906,7 @@ void fragment() {
 				Vector2 xz = _mundo.GpsALocalXZ(_gpsLat, _gpsLon);
 				if (xz.Length() < 3000.0f)
 				{
-					float yG = _mundo.ObtenerAlturaSuelo(xz.X, xz.Y) + 0.15f;
+					float yG = _ySueloAr + 0.04f;
 					Vector3 objPos = new Vector3(xz.X, yG, xz.Y);
 					_jugador.GlobalPosition = _jugador.GlobalPosition.Lerp(objPos, Mathf.Clamp(dt * 3.0f, 0.0f, 1.0f));
 				}

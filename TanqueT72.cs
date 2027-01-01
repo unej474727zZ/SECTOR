@@ -198,24 +198,24 @@ public partial class TanqueT72 : CharacterBody3D
 
 	private void ConstruirColision()
 	{
-		// Casco blindado con base biselada (45° en orugas delanteras/traseras/laterales) para trepar brocales y escombros sin trabarse
+		// Casco blindado T-80BVM con base biselada (45° en orugas delanteras/traseras/laterales) para trepar brocales y escombros sin trabarse
 		var hullPts = new Vector3[]
 		{
 			// Base inferior estrecha (y = 0.04)
-			new Vector3(-1.35f, 0.04f, -2.55f),
-			new Vector3( 1.35f, 0.04f, -2.55f),
-			new Vector3(-1.35f, 0.04f,  2.75f),
-			new Vector3( 1.35f, 0.04f,  2.75f),
+			new Vector3(-1.42f, 0.04f, -2.75f),
+			new Vector3( 1.42f, 0.04f, -2.75f),
+			new Vector3(-1.42f, 0.04f,  2.85f),
+			new Vector3( 1.42f, 0.04f,  2.85f),
 			// Cintura media completa (y = 0.62) -> rampa natural de 45° para subir aceras y bordes de calle
-			new Vector3(-1.68f, 0.62f, -3.02f),
-			new Vector3( 1.68f, 0.62f, -3.02f),
-			new Vector3(-1.68f, 0.62f,  3.22f),
-			new Vector3( 1.68f, 0.62f,  3.22f),
-			// Techo del casco y torreta (y = 2.22)
-			new Vector3(-1.62f, 2.22f, -2.85f),
-			new Vector3( 1.62f, 2.22f, -2.85f),
-			new Vector3(-1.62f, 2.22f,  3.05f),
-			new Vector3( 1.62f, 2.22f,  3.05f),
+			new Vector3(-1.74f, 0.62f, -3.18f),
+			new Vector3( 1.74f, 0.62f, -3.18f),
+			new Vector3(-1.74f, 0.62f,  3.28f),
+			new Vector3( 1.74f, 0.62f,  3.28f),
+			// Techo del casco y torreta (y = 2.24)
+			new Vector3(-1.66f, 2.24f, -2.95f),
+			new Vector3( 1.66f, 2.24f, -2.95f),
+			new Vector3(-1.66f, 2.24f,  3.08f),
+			new Vector3( 1.66f, 2.24f,  3.08f),
 		};
 		AddChild(new CollisionShape3D
 		{
@@ -238,61 +238,85 @@ public partial class TanqueT72 : CharacterBody3D
 		}
 
 		Node3D modelo = packed.Instantiate<Node3D>();
-		modelo.Name = "ModeloT72";
-		// En tank.glb el frente apunta a +X; +90° alrededor de Y alinea +X con -Z (frente Godot)
-		modelo.RotationDegrees = new Vector3(0.0f, 90.0f, 0.0f);
+		modelo.Name = "ModeloT80BVM";
+		// El GLB articulado T-80BVM ya apunta nativamente a -Z (frente Godot), +Y arriba y orugas en Y = 0.
+		// Escala 0.92f => 3.71m ancho x 6.62m casco x 2.15m torreta (proporción real exacta en calles de Maracay).
+		const float escalaT80 = 0.92f;
+		modelo.Scale = Vector3.One * escalaT80;
+		modelo.RotationDegrees = Vector3.Zero;
 		_chasisVisual.AddChild(modelo);
 
-		// Configurar pivote limpio de torreta (Y-up en espacio del tanque) y pivote de cañón (X-elevación)
-		_pivoteTorreta = new Node3D { Name = "PivoteTorreta", Position = Vector3.Zero };
+		Node3D nodoTurret = BuscarNodoPorNombre(modelo, "Turret") ?? BuscarNodoPorNombre(modelo, "turret");
+		Vector3 posPivoteTorreta = new Vector3(0.0f, 0.0f, 0.20f * escalaT80);
+		if (nodoTurret != null && IsInsideTree())
+		{
+			posPivoteTorreta = _chasisVisual.ToLocal(nodoTurret.GlobalPosition);
+		}
+		_pivoteTorreta = new Node3D { Name = "PivoteTorreta", Position = posPivoteTorreta };
 		_chasisVisual.AddChild(_pivoteTorreta);
 
-		_pivoteCanon = new Node3D { Name = "PivoteCanon", Position = new Vector3(0.0f, 1.76f, -1.05f) };
-		_pivoteTorreta.AddChild(_pivoteCanon);
-
-		_retrocesoCanonNodo = new Node3D { Name = "RetrocesoCanon", Position = Vector3.Zero };
-		_pivoteCanon.AddChild(_retrocesoCanonNodo);
-
-		Node3D nodoTurret = BuscarNodoPorNombre(modelo, "turret");
 		if (nodoTurret != null)
 		{
 			nodoTurret.Reparent(_pivoteTorreta, true);
 		}
 		else
 		{
-			TelemetriaLive.Warn("TANQUE", "Nodo 'turret' no encontrado en tank.glb");
+			TelemetriaLive.Warn("TANQUE", "Nodo 'Turret' no encontrado en tank.glb");
 		}
 
-		Node3D nodoMount = _pivoteTorreta != null ? BuscarNodoPorNombre(_pivoteTorreta, "mount") : null;
-		if (nodoMount != null)
+		Node3D nodoBarrel = BuscarNodoPorNombre(_pivoteTorreta, "Barrel") ?? BuscarNodoPorNombre(_pivoteTorreta, "mount");
+		Vector3 posMantlet = new Vector3(0.0f, 1.712f * escalaT80, -1.62f * escalaT80);
+		if (nodoBarrel != null)
 		{
-			// Centrar el pivote del cañón justo en el muñón (mantlet) del modelo real
-			Vector3 posMantlet = EstimarCentroMantlet(nodoMount) ?? new Vector3(0.0f, 1.76f, -1.05f);
-			_pivoteCanon.Position = posMantlet;
-			nodoMount.Reparent(_retrocesoCanonNodo, true);
+			posMantlet = IsInsideTree()
+				? _pivoteTorreta.ToLocal(nodoBarrel.GlobalPosition)
+				: (EstimarCentroMantlet(nodoBarrel) ?? posMantlet);
+		}
+		_pivoteCanon = new Node3D { Name = "PivoteCanon", Position = posMantlet };
+		_pivoteTorreta.AddChild(_pivoteCanon);
+
+		_retrocesoCanonNodo = new Node3D { Name = "RetrocesoCanon", Position = Vector3.Zero };
+		_pivoteCanon.AddChild(_retrocesoCanonNodo);
+
+		if (nodoBarrel != null)
+		{
+			nodoBarrel.Reparent(_retrocesoCanonNodo, true);
 		}
 
-		// Ubicar la boca del cañón 125mm dinámicamente al extremo frontal del arma
-		_bocaCanon = new Node3D { Name = "BocaCanon125", Position = new Vector3(0.0f, 0.0f, -4.95f) };
+		// Ubicar la boca del cañón 125mm dinámicamente desde MuzzlePoint (o extremo frontal del arma)
+		_bocaCanon = new Node3D { Name = "BocaCanon125", Position = new Vector3(0.0f, -0.11f, -4.38f) };
 		_retrocesoCanonNodo.AddChild(_bocaCanon);
 
-		Node3D nodoWeapon = BuscarNodoPorNombre(_retrocesoCanonNodo, "weapon");
-		if (nodoWeapon is MeshInstance3D miW && miW.Mesh != null)
+		Node3D nodoMuzzle = BuscarNodoPorNombre(_retrocesoCanonNodo, "MuzzlePoint");
+		if (nodoMuzzle != null && IsInsideTree())
 		{
-			Aabb ab = ObtenerAabbEnEspacio(_retrocesoCanonNodo, miW);
-			_bocaCanon.Position = new Vector3(ab.GetCenter().X, ab.GetCenter().Y, ab.Position.Z - 0.18f);
+			_bocaCanon.Position = _retrocesoCanonNodo.ToLocal(nodoMuzzle.GlobalPosition);
+		}
+		else
+		{
+			Node3D nodoWeapon = BuscarNodoPorNombre(_retrocesoCanonNodo, "weapon") ?? nodoBarrel;
+			if (nodoWeapon is MeshInstance3D miW && miW.Mesh != null)
+			{
+				Aabb ab = ObtenerAabbEnEspacio(_retrocesoCanonNodo, miW);
+				_bocaCanon.Position = new Vector3(ab.GetCenter().X, ab.GetCenter().Y, ab.Position.Z - 0.14f);
+			}
 		}
 
-		// Boca de ametralladora pesada NSVT 12.7mm en el techo de la torreta
-		_bocaMg = new Node3D { Name = "BocaAmetralladora", Position = new Vector3(0.60f, 2.58f, -1.10f) };
+		// Boca de ametralladora pesada 12.7mm Kord/NSVT en el techo de la torreta
+		_bocaMg = new Node3D { Name = "BocaAmetralladora", Position = new Vector3(0.53f, 2.36f, -1.50f) };
 		_pivoteTorreta.AddChild(_bocaMg);
+		Node3D nodoMg = BuscarNodoPorNombre(_pivoteTorreta, "MgMuzzlePoint");
+		if (nodoMg != null && IsInsideTree())
+		{
+			_bocaMg.Position = _pivoteTorreta.ToLocal(nodoMg.GlobalPosition);
+		}
 
-		// Fusionar sub-mallas estáticas de tank.glb por material (87 draw calls -> ~12 por tanque, 100% idéntico visualmente!)
+		// Consolidar sub-mallas por material (en T-80BVM ya vienen consolidadas en 1 malla por parte)
 		var exclChasis = new HashSet<Node> { _pivoteTorreta };
 		var exclTorreta = new HashSet<Node> { _pivoteCanon };
-		ConsolidarMallasPorMaterial(modelo, exclChasis, "CascoT72_Batch", _esMovil ? 190.0f : 0.0f);
-		ConsolidarMallasPorMaterial(_pivoteTorreta, exclTorreta, "TorretaT72_Batch", _esMovil ? 190.0f : 0.0f);
-		ConsolidarMallasPorMaterial(_retrocesoCanonNodo, null, "CanonT72_Batch", _esMovil ? 190.0f : 0.0f);
+		ConsolidarMallasPorMaterial(modelo, exclChasis, "CascoT80_Batch", _esMovil ? 190.0f : 0.0f);
+		ConsolidarMallasPorMaterial(_pivoteTorreta, exclTorreta, "TorretaT80_Batch", _esMovil ? 190.0f : 0.0f);
+		ConsolidarMallasPorMaterial(_retrocesoCanonNodo, null, "CanonT80_Batch", _esMovil ? 190.0f : 0.0f);
 
 		ConstruirSistemasBlindajeVisual();
 		DesactivarSombrasRecursivo(_chasisVisual);
@@ -392,21 +416,21 @@ public partial class TanqueT72 : CharacterBody3D
 		_matOpticaSana = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.96f, 0.72f), EmissionEnabled = true, Emission = new Color(0.18f, 0.95f, 0.68f), EmissionEnergyMultiplier = 2.4f, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
 		_matOpticaRota = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.12f, 0.12f), Roughness = 0.90f };
 
-		// 1. Escotilla superior articulada (si está abierta, se puede colar 1 granada adentro)
-		_pivoteEscotilla = new Node3D { Name = "EscotillaComandante", Position = new Vector3(-0.32f, 2.42f, 0.18f) };
+		// 1. Escotilla superior articulada (ajustada al techo de torreta del T-80BVM)
+		_pivoteEscotilla = new Node3D { Name = "EscotillaComandante", Position = new Vector3(-0.30f, 2.22f, 0.12f) };
 		_pivoteTorreta.AddChild(_pivoteEscotilla);
-		_pivoteEscotilla.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.62f, 0.08f, 0.62f), Position = new Vector3(0.26f, 0.0f, 0.0f), MaterialOverride = matAcero });
+		_pivoteEscotilla.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.58f, 0.08f, 0.58f), Position = new Vector3(0.24f, 0.0f, 0.0f), MaterialOverride = matAcero });
 		_pivoteEscotilla.RotationDegrees = EscotillaAbierta ? new Vector3(0.0f, 0.0f, -78.0f) : Vector3.Zero;
 
-		// 2. Bloque visor térmico / telémetro láser (solo en tanques hostiles; en el del jugador estorba la cámara montada)
+		// 2. Bloque visor térmico / telémetro láser Sosna-U (solo en tanques hostiles; en el del jugador estorba la cámara montada)
 		if (EsHostil)
 		{
-			_visorOptica = new MeshInstance3D { Name = "VisorTermicoOptica", Mesh = box, Scale = new Vector3(0.32f, 0.18f, 0.24f), Position = new Vector3(0.55f, 2.34f, -0.78f), MaterialOverride = _matOpticaSana };
+			_visorOptica = new MeshInstance3D { Name = "VisorTermicoOptica", Mesh = box, Scale = new Vector3(0.32f, 0.18f, 0.24f), Position = new Vector3(0.52f, 2.18f, -0.78f), MaterialOverride = _matOpticaSana };
 			_pivoteTorreta.AddChild(_visorOptica);
 		}
 
 		// 3. Jaula antidrón / blindaje de rejilla superior (fusionada en 1 solo ArrayMesh = 1 draw call)
-		_nodoJaula = new Node3D { Name = "JaulaAntidron", Position = new Vector3(0.0f, 2.88f, 0.05f), Visible = TieneJaulaAntidron };
+		_nodoJaula = new Node3D { Name = "JaulaAntidron", Position = new Vector3(0.0f, 2.74f, 0.02f), Visible = TieneJaulaAntidron };
 		_pivoteTorreta.AddChild(_nodoJaula);
 		var stJaula = new SurfaceTool();
 		stJaula.Begin(Mesh.PrimitiveType.Triangles);
@@ -484,16 +508,16 @@ public partial class TanqueT72 : CharacterBody3D
 		};
 		_matRojoOff = new StandardMaterial3D { AlbedoColor = new Color(0.32f, 0.05f, 0.05f), Roughness = 0.45f };
 
-		var focoMesh = new SphereMesh { Radius = 0.12f, Height = 0.24f, RadialSegments = 8, Rings = 5 };
-		_lenteFaroIzq = new MeshInstance3D { Mesh = focoMesh, Position = new Vector3(-1.12f, 1.32f, -3.02f), MaterialOverride = _matFaroOff };
-		_lenteFaroDer = new MeshInstance3D { Mesh = focoMesh, Position = new Vector3( 1.12f, 1.32f, -3.02f), MaterialOverride = _matFaroOff };
+		var focoMesh = new SphereMesh { Radius = 0.11f, Height = 0.22f, RadialSegments = 8, Rings = 5 };
+		_lenteFaroIzq = new MeshInstance3D { Mesh = focoMesh, Position = new Vector3(-1.18f, 1.24f, -3.10f), MaterialOverride = _matFaroOff };
+		_lenteFaroDer = new MeshInstance3D { Mesh = focoMesh, Position = new Vector3( 1.18f, 1.24f, -3.10f), MaterialOverride = _matFaroOff };
 		_chasisVisual.AddChild(_lenteFaroIzq);
 		_chasisVisual.AddChild(_lenteFaroDer);
 
 		_faroDelantero = new SpotLight3D
 		{
 			Name = "FarosTanqueSpot",
-			Position = new Vector3(0.0f, 1.48f, -3.15f),
+			Position = new Vector3(0.0f, 1.38f, -3.22f),
 			RotationDegrees = new Vector3(-7.0f, 0.0f, 0.0f),
 			LightColor = new Color(1.0f, 0.95f, 0.82f),
 			LightEnergy = 5.6f,
@@ -506,8 +530,8 @@ public partial class TanqueT72 : CharacterBody3D
 		_chasisVisual.AddChild(_faroDelantero);
 
 		var rojoMesh = new BoxMesh { Size = new Vector3(0.32f, 0.12f, 0.08f) };
-		_lenteRojoIzq = new MeshInstance3D { Mesh = rojoMesh, Position = new Vector3(-1.18f, 1.28f, 3.36f), MaterialOverride = _matRojoOff };
-		_lenteRojoDer = new MeshInstance3D { Mesh = rojoMesh, Position = new Vector3( 1.18f, 1.28f, 3.36f), MaterialOverride = _matRojoOff };
+		_lenteRojoIzq = new MeshInstance3D { Mesh = rojoMesh, Position = new Vector3(-1.20f, 1.20f, 3.24f), MaterialOverride = _matRojoOff };
+		_lenteRojoDer = new MeshInstance3D { Mesh = rojoMesh, Position = new Vector3( 1.20f, 1.20f, 3.24f), MaterialOverride = _matRojoOff };
 		_chasisVisual.AddChild(_lenteRojoIzq);
 		_chasisVisual.AddChild(_lenteRojoDer);
 
@@ -642,7 +666,7 @@ void fragment() {
 			_camara.Current = true;
 		}
 		ActualizarCamara(0.016f);
-		TelemetriaLive.Info("TANQUE", $"Jugador abordó T-72 en ({GlobalPosition.X:F1},{GlobalPosition.Y:F1},{GlobalPosition.Z:F1})");
+		TelemetriaLive.Info("TANQUE", $"Jugador abordó T-80BVM en ({GlobalPosition.X:F1},{GlobalPosition.Y:F1},{GlobalPosition.Z:F1})");
 	}
 
 	public void Salir()
@@ -651,7 +675,7 @@ void fragment() {
 		_piloto = null;
 		if (_camara != null) _camara.Current = false;
 		_gestor?.Audio?.ActualizarAudioTanque(false, 0.0f);
-		TelemetriaLive.Info("TANQUE", $"Jugador descendió del T-72 en ({GlobalPosition.X:F1},{GlobalPosition.Y:F1},{GlobalPosition.Z:F1})");
+		TelemetriaLive.Info("TANQUE", $"Jugador descendió del T-80BVM en ({GlobalPosition.X:F1},{GlobalPosition.Y:F1},{GlobalPosition.Z:F1})");
 	}
 
 	public void AlternarCamara()
@@ -987,7 +1011,7 @@ void fragment() {
 						float dano = Mathf.Clamp(30.0f + spd * 6.8f, 34.0f, 118.0f);
 						Vector3 dirEmp = new Vector3(diff.X, 0.0f, diff.Z);
 						dirEmp = dirEmp.LengthSquared() > 0.05f ? dirEmp.Normalized() : -GlobalTransform.Basis.Z;
-						jug.RecibirAtropello(dano, GlobalPosition, dirEmp * Mathf.Clamp(spd * 1.15f + 5.0f, 6.0f, 16.0f) + Vector3.Up * 3.8f, EsHostil ? "UN TANQUE HOSTIL T-90M" : "UN TANQUE T-72");
+						jug.RecibirAtropello(dano, GlobalPosition, dirEmp * Mathf.Clamp(spd * 1.15f + 5.0f, 6.0f, 16.0f) + Vector3.Up * 3.8f, EsHostil ? "UN TANQUE HOSTIL T-80BVM" : "UN TANQUE T-80BVM");
 						_cooldownAtropelloJugador = 1.25f;
 					}
 				}

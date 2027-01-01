@@ -35,9 +35,13 @@ public partial class Mundo : Node3D
 	public EfectosCinematicosMision EfectosMision { get; private set; }
 	public MisionPersecucionDirector DirectorMision { get; private set; }
 	public MisionApocalipsisDirector DirectorApocalipsis { get; private set; }
+	public MisionFrancoDirector DirectorFranco { get; private set; }
+	public MisionParkourDirector DirectorParkour { get; private set; }
+	public CarreraCaoticaDirector DirectorCarrera { get; private set; }
 	public List<StaticBody3D> CuerposSuperficieSuelo { get; } = new();
 	public MenuPausaStartUi MenuPausaStart { get; private set; }
 	public ModoArManager ModoAr { get; private set; }
+	public bool EsBootLigeroAr { get; private set; } = false;
 	public Material MaterialEdificiosChunk => _matEdificios;
 	public WorldEnvironment EntornoMundo => _worldEnv;
 	public int ChunksVisiblesActivos { get; private set; } = 0;
@@ -52,6 +56,24 @@ public partial class Mundo : Node3D
 	private WorldEnvironment _worldEnv;
 	private readonly List<Material> _materialesAsfalto = new();
 	private Material _materialTerreno;
+	private Material _materialCebra;
+
+	private sealed class SuperficieColisionRecortable
+	{
+		public CollisionShape3D ColShape;
+		public Vector3[] CarasOriginales;
+		public float MinX, MaxX, MinZ, MaxZ;
+		public bool EstaRecortada = false;
+	}
+	private readonly List<SuperficieColisionRecortable> _superficiesRecortables = new();
+	private bool _aberturaGrietaActiva = false;
+	private Vector2 _aberturaGrietaA = Vector2.Zero;
+	private Vector2 _aberturaGrietaB = Vector2.Zero;
+	private float _aberturaGrietaAncho = 0.0f;
+	private bool _aberturaGrietaSinZigZag = false;
+	private bool _aberturaCraterActiva = false;
+	private Vector2 _aberturaCraterCentro = Vector2.Zero;
+	private float _aberturaCraterRadio = 0.0f;
 	private Node3D _contenedorChunks;
 	private Node3D _contenedorDestructibles;
 	private Node3D _casitaGiratoria;
@@ -217,7 +239,8 @@ public partial class Mundo : Node3D
 			else if (!activo) SetSistemaAr(m, true);
 		}
 
-		// Desactivar colisiones de edificios invisibles en AR para que nunca bloqueen balas, enemigos ni cámara 3P!
+		// Desactivar colisiones de edificios invisibles y superficies irregulares de la ciudad en AR:
+		// ModoArManager provee un suelo físico plano infinito invisible uniforme para TODOS los modos AR!
 		uint layerEdif = verCiudad ? 1u : 0u;
 		foreach (var kv in _estadosChunks)
 		{
@@ -226,6 +249,15 @@ public partial class Mundo : Node3D
 			{
 				est.Body.CollisionLayer = layerEdif;
 				est.Body.CollisionMask = layerEdif;
+			}
+		}
+		for (int i = 0; i < CuerposSuperficieSuelo.Count; i++)
+		{
+			var cuerpoSuelo = CuerposSuperficieSuelo[i];
+			if (cuerpoSuelo != null && GodotObject.IsInstanceValid(cuerpoSuelo))
+			{
+				cuerpoSuelo.CollisionLayer = layerEdif;
+				cuerpoSuelo.CollisionMask = layerEdif;
 			}
 		}
 		if (verCiudad)
@@ -278,6 +310,7 @@ public partial class Mundo : Node3D
 		public string Clase { get; init; }
 		public Vector2 CentroXZ { get; init; }
 		public float BaseY { get; init; }
+		public float MaxGroundY { get; init; }
 		public float TopY { get; init; }
 		public float Alto { get; init; }
 		public int Pisos { get; init; }
@@ -452,6 +485,12 @@ public partial class Mundo : Node3D
 	private static System.Threading.Tasks.Task<SectorData> _precargaMapa;
 	private static string _precargaRuta;
 
+	public static void DescartarPrecargaMapa()
+	{
+		_precargaMapa = null;
+		_precargaRuta = null;
+	}
+
 	/// <summary>
 	/// Lanza la lectura + deserialización del JSON del mapa (4 MB) en un hilo de fondo mientras corre la
 	/// pantalla de transición, para que Mundo._Ready no bloquee el hilo principal parseando el mapa.
@@ -495,6 +534,73 @@ public partial class Mundo : Node3D
 		_sol = GetNodeOrNull<DirectionalLight3D>("DirectionalLight3D");
 		_worldEnv = GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
 		_materialesAsfalto.Clear();
+
+		// FAST-BOOT LIGERO UNIVERSAL PARA TODOS LOS MODOS AR (Visor AR Libre, COLISIÓN AR y Operación Perímetro Real):
+		// Evita cargar 2,388 edificios, 129 autos, tanques, estadios, árboles e interiores (~850 MB RAM y 16s!)
+		// que se ocultaban inmediatamente en AR, eliminando cierres LOW_MEMORY y tirones iniciales en Moto G15!
+		if (SistemaMisiones.EsEntradaDirectaAr && DisplayServer.GetName() != "headless")
+		{
+			ulong tFast = Time.GetTicksMsec();
+			EsBootLigeroAr = true;
+			DescartarPrecargaMapa();
+
+			bool esPerimetro = (SistemaMisiones.EnModoMision && SistemaMisiones.MisionSeleccionadaId == SistemaMisiones.IdSideQuestArPerimetro)
+				|| (SistemaMisiones.EnModoArMixta && SistemaMisiones.ArSubModo == 2);
+			bool esColision = SistemaMisiones.EnModoArMixta && SistemaMisiones.ArSubModo == 1;
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.VisorArMixta;
+			NombreSector = esColision ? "COLISIÓN AR" : (esPerimetro ? "PERÍMETRO REAL AR" : "VISOR AR MIXTA");
+			AltitudBaseMsnm = 440.0f;
+
+			// Suelo físico plano base de arranque (reemplazado y seguido infinitamente por ModoArManager.SueloFisicoArGlobal)
+			var sueloArFast = new StaticBody3D
+			{
+				Name = "SueloArBaseFastBoot",
+				Position = new Vector3(0.0f, -1.0f, 0.0f),
+				CollisionLayer = 1,
+				CollisionMask = 0,
+			};
+			sueloArFast.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(4000.0f, 2.0f, 4000.0f) } });
+			AddChild(sueloArFast);
+
+			var jugFast = GetNodeOrNull<Jugador>("Jugador");
+			_jugador = jugFast;
+			if (jugFast != null)
+			{
+				jugFast.GlobalPosition = new Vector3(0.0f, 0.04f, 0.0f);
+				jugFast.Velocity = Vector3.Zero;
+			}
+
+			Gestor = new GestorDestruccion();
+			AddChild(Gestor);
+			Gestor.Inicializar(this, jugFast);
+
+			Combate = new GestorCombate();
+			AddChild(Combate);
+			Combate.Inicializar(this, jugFast, Gestor);
+			Gestor.AsignarCombate(Combate);
+
+			if (jugFast != null)
+			{
+				jugFast.ConfigurarMundo(this, _waypoints, _sol, Gestor, Combate, null);
+				MenuPausaStart = new MenuPausaStartUi();
+				MenuPausaStart.Inicializar(this, jugFast);
+				AddChild(MenuPausaStart);
+
+				ModoAr = new ModoArManager();
+				AddChild(ModoAr);
+				ModoAr.Inicializar(this, jugFast);
+				if (esColision)
+					ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoArConColision);
+				else if (esPerimetro)
+					ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoArConSideQuest);
+				else
+					ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoAr, false);
+			}
+
+			GC.Collect();
+			TelemetriaLive.Info("BOOT", $"[AR_FASTBOOT:{NombreSector}] Listo en {Time.GetTicksMsec() - tFast} ms (ciudad omitida -> RAM mínima, cero LOW_MEMORY)");
+			return;
+		}
 
 		if (!FileAccess.FileExists(RutaMapa))
 		{
@@ -551,7 +657,8 @@ public partial class Mundo : Node3D
 			Material matMenor = CrearMaterialAsfalto(1, new Color(0.20f, 0.21f, 0.23f));
 			Material matVereda = CrearMaterialAsfalto(0, new Color(0.56f, 0.55f, 0.52f));
 			Material matIntersec = CrearMaterialAsfalto(3, new Color(0.15f, 0.16f, 0.18f));
-			Material matCebra = CrearMaterial(new Color(0.92f, 0.92f, 0.90f), 0.84f);
+			Material matCebra = CrearMaterialCebraConCorte();
+			_materialCebra = matCebra;
 			_materialesAsfalto.Add(matMayor);
 			_materialesAsfalto.Add(matMenor);
 			_materialesAsfalto.Add(matVereda);
@@ -767,6 +874,7 @@ public partial class Mundo : Node3D
 		AddChild(Clima);
 		foreach (var mAsf in _materialesAsfalto) Clima.RegistrarMaterialAsfalto(mAsf);
 		if (_materialTerreno != null) Clima.RegistrarMaterialSuelo(_materialTerreno);
+		if (_materialCebra != null) Clima.RegistrarMaterialSuelo(_materialCebra);
 		Clima.RegistrarMaterialFachada(_matEdificios);
 		var matsDest = Gestor.ObtenerMaterialesFachada();
 		if (matsDest != null)
@@ -865,7 +973,7 @@ public partial class Mundo : Node3D
 		}
 
 		// 8I. Modo Misiones o Modo Visor AR Mixta
-		if (SistemaMisiones.EnModoMision && jugador != null)
+		if ((SistemaMisiones.EnModoMision || (RedMultijugador.Instancia != null && RedMultijugador.Instancia.SalaEnModoFranco)) && jugador != null)
 		{
 			if (SistemaMisiones.MisionSeleccionadaId == SistemaMisiones.IdSideQuestArPerimetro && ModoAr != null)
 			{
@@ -878,6 +986,18 @@ public partial class Mundo : Node3D
 				AddChild(DirectorApocalipsis);
 				DirectorApocalipsis.Inicializar(this, jugador);
 			}
+			else if (SistemaMisiones.EnCompetenciaParkour)
+			{
+				DirectorParkour = new MisionParkourDirector();
+				AddChild(DirectorParkour);
+				DirectorParkour.Inicializar(this, jugador);
+			}
+			else if (SistemaMisiones.MisionSeleccionadaId == SistemaMisiones.IdMision04Franco || (RedMultijugador.Instancia != null && RedMultijugador.Instancia.SalaEnModoFranco))
+			{
+				DirectorFranco = new MisionFrancoDirector();
+				AddChild(DirectorFranco);
+				DirectorFranco.Inicializar(this, jugador);
+			}
 			else
 			{
 				EfectosMision = new EfectosCinematicosMision();
@@ -888,9 +1008,36 @@ public partial class Mundo : Node3D
 				DirectorMision.Inicializar(this, jugador, EfectosMision);
 			}
 		}
+		else if (SistemaMisiones.EnModoCarreras && jugador != null)
+		{
+			DirectorCarrera = new CarreraCaoticaDirector();
+			AddChild(DirectorCarrera);
+			DirectorCarrera.Inicializar(this, jugador);
+		}
+		else if (SistemaMisiones.EnCompetenciaCorteAereo && jugador != null)
+		{
+			Vector3 arenaPos = Tactico != null && Tactico.PosicionArenaConcurso.LengthSquared() > 1.0f
+				? Tactico.PosicionArenaConcurso
+				: jugador.GlobalPosition;
+			float yArena = ObtenerAlturaSuelo(arenaPos.X, arenaPos.Z);
+			jugador.GlobalPosition = new Vector3(arenaPos.X, yArena + 0.08f, arenaPos.Z + 2.4f);
+			jugador.ActivarModoSamuraiParaCompetencia();
+			Tactico?.IniciarConcursoCorteAereo(arenaPos);
+		}
 		else if (SistemaMisiones.EnModoArMixta && ModoAr != null)
 		{
-			ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoAr, false);
+			if (SistemaMisiones.ArSubModo == 1)
+			{
+				ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoArConColision);
+			}
+			else if (SistemaMisiones.ArSubModo == 2)
+			{
+				ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoArConSideQuest);
+			}
+			else
+			{
+				ModoAr.CallDeferred(ModoArManager.MethodName.ActivarModoAr, false);
+			}
 		}
 
 		ulong elapsed = Time.GetTicksMsec() - t0;
@@ -1057,11 +1204,11 @@ public partial class Mundo : Node3D
 		if (frentePlano.LengthSquared() < 0.01f) frentePlano = Vector3.Forward;
 		frentePlano = frentePlano.Normalized();
 
-		// En Modo AR desplegar la moto justo frente a la cámara real en sala (sin desviar por edificios ocultos!)
+		// En Modo AR desplegar la moto justo frente a la cámara real sobre el suelo físico plano AR
 		if (ModoAr != null && ModoAr.ArActivo)
 		{
 			Vector3 cAr = posJugador + frentePlano * 4.2f;
-			posFinal = new Vector3(cAr.X, posJugador.Y + 0.25f, cAr.Z);
+			posFinal = new Vector3(cAr.X, ModoAr.AlturaSueloAr + 0.25f, cAr.Z);
 			yawFinal = Mathf.Atan2(-frentePlano.X, -frentePlano.Z) + Mathf.DegToRad(32.0f);
 			return true;
 		}
@@ -1238,19 +1385,28 @@ public partial class Mundo : Node3D
 				candidato = t;
 			}
 		}
-		if (candidato == null) return null;
-
 		Vector3 frentePlano = new Vector3(frenteJugador.X, 0.0f, frenteJugador.Z);
 		if (frentePlano.LengthSquared() < 0.01f) frentePlano = Vector3.Forward;
 		frentePlano = frentePlano.Normalized();
 
-		// En Modo AR desplegar el T-72 justo frente a tu cámara real (sin buscar calles lejanas!)
+		// En Modo AR Fast-Boot no se precargan tanques en boot: crear el T-72 bajo demanda frente al jugador sobre el suelo plano AR!
+		if (candidato == null && ModoAr != null && ModoAr.ArActivo)
+		{
+			Vector3 posArNuevo = posJugador + frentePlano * 6.5f;
+			posArNuevo.Y = ModoAr.AlturaSueloAr + 0.15f;
+			float yawArNuevo = Mathf.Atan2(-frentePlano.X, -frentePlano.Z) + Mathf.DegToRad(24.0f);
+			CrearTanqueEn(posArNuevo, yawArNuevo, esHostil: false, conJaula: true, cargasAps: 0, escotillaAbierta: true, conBarreminas: true);
+			return _tanques.Count > 0 ? _tanques[_tanques.Count - 1] : null;
+		}
+		if (candidato == null) return null;
+
+		// En Modo AR desplegar el T-72 justo frente a tu cámara real sobre el suelo físico plano AR (sin buscar calles lejanas!)
 		if (ModoAr != null && ModoAr.ArActivo)
 		{
 			candidato.Visible = true;
 			candidato.ProcessMode = ProcessModeEnum.Inherit;
 			Vector3 posAr = posJugador + frentePlano * 6.5f;
-			posAr.Y = posJugador.Y + 0.25f;
+			posAr.Y = ModoAr.AlturaSueloAr + 0.25f;
 			float yawAr = Mathf.Atan2(-frentePlano.X, -frentePlano.Z) + Mathf.DegToRad(24.0f);
 			candidato.GlobalPosition = posAr;
 			candidato.Rotation = new Vector3(0.0f, yawAr, 0.0f);
@@ -1416,8 +1572,32 @@ public partial class Mundo : Node3D
 		return res;
 	}
 
+	public Vector3 AjustarPuntoASuperficieExacta(Vector3 pos, float buscarArriba = 4.5f, float buscarAbajo = 12.0f, float margen = 0.02f)
+	{
+		var space = GetWorld3D()?.DirectSpaceState;
+		if (space != null)
+		{
+			var q = PhysicsRayQueryParameters3D.Create(
+				new Vector3(pos.X, pos.Y + buscarArriba, pos.Z),
+				new Vector3(pos.X, pos.Y - buscarAbajo, pos.Z));
+			q.CollisionMask = 1;
+			var hit = space.IntersectRay(q);
+			if (hit.Count > 0)
+			{
+				Vector3 n = hit["normal"].AsVector3();
+				if (n.Y >= 0.45f)
+				{
+					return new Vector3(pos.X, hit["position"].AsVector3().Y + margen, pos.Z);
+				}
+			}
+		}
+		return new Vector3(pos.X, ObtenerAlturaSuelo(pos.X, pos.Z) + margen, pos.Z);
+	}
+
 	public float ObtenerAlturaSuelo(float x, float z)
 	{
+		if (ModoAr != null && ModoAr.ArActivo) return ModoAr.AlturaSueloAr;
+		if (EsBootLigeroAr) return 0.0f;
 		if (_terrenoVerts.Length == 0) return 5.0f;
 
 		if (_terrenoGrid.Count > 0)
@@ -1489,14 +1669,14 @@ public partial class Mundo : Node3D
 				Vector2 p = tramo.Puntos[i];
 				if (EstaLibreDeEdificios(p.X, p.Y, 1.8f))
 				{
-					puntos.Add(new Vector3(p.X, ObtenerAlturaSuelo(p.X, p.Y) + 0.25f, p.Y));
+					puntos.Add(new Vector3(p.X, ObtenerAlturaSuelo(p.X, p.Y) + 0.02f, p.Y));
 				}
 				if (i + 1 < tramo.Puntos.Length)
 				{
 					Vector2 mid = (p + tramo.Puntos[i + 1]) * 0.5f;
 					if (p.DistanceTo(tramo.Puntos[i + 1]) > 14.0f && EstaLibreDeEdificios(mid.X, mid.Y, 1.8f))
 					{
-						puntos.Add(new Vector3(mid.X, ObtenerAlturaSuelo(mid.X, mid.Y) + 0.25f, mid.Y));
+						puntos.Add(new Vector3(mid.X, ObtenerAlturaSuelo(mid.X, mid.Y) + 0.02f, mid.Y));
 					}
 				}
 			}
@@ -1516,8 +1696,8 @@ public partial class Mundo : Node3D
 				Vector2 b = tramo.Puntos[i + 1];
 				if (a.DistanceSquaredTo(b) < 20.0f * 20.0f) continue;
 				if (!EstaLibreDeEdificios(a.X, a.Y, 1.4f) || !EstaLibreDeEdificios(b.X, b.Y, 1.4f)) continue;
-				pares.Add(new Vector3(a.X, ObtenerAlturaSuelo(a.X, a.Y) + 0.15f, a.Y));
-				pares.Add(new Vector3(b.X, ObtenerAlturaSuelo(b.X, b.Y) + 0.15f, b.Y));
+				pares.Add(new Vector3(a.X, ObtenerAlturaSuelo(a.X, a.Y) + 0.02f, a.Y));
+				pares.Add(new Vector3(b.X, ObtenerAlturaSuelo(b.X, b.Y) + 0.02f, b.Y));
 			}
 		}
 		return pares;
@@ -2212,6 +2392,59 @@ public partial class Mundo : Node3D
 	}
 
 	/// <summary>
+	/// Determina el nombre real del sector urbano de Maracay en la posición dada:
+	/// - Residencias Coromoto: cuadrante delimitado por Prol. Rómulo Gallegos (calle atrás de Casa #70),
+	///   Av. Ramón Narváez (hasta la Bomba), Av. Bolívar y Calle Colón (esquina de Casa #70).
+	/// - La Coromoto: al Oeste de Calle Colón (Av. 101–107, Av. Los Jabillos, Porkis Burguer).
+	/// - Sector El Tiuna: al Este de Av. Ramón Narváez, Sur del Parque (Transversales 1–3, Minas Grill, Don Divino).
+	/// - Parque Santos Michelena: al Este de Av. Ramón Narváez (canchas y áreas verdes).
+	/// - Estadios / Mercado Libre / Av. Ayacucho: extremo Este.
+	/// </summary>
+	public static string ObtenerSectorEnPosicion(Vector3 pos)
+	{
+		float x = pos.X;
+		float z = pos.Z;
+
+		// Polígono real de Residencias Coromoto:
+		// NW (-176, -456) [Prol. Rómulo Gallegos x 1 cuadra atrás de Casa #70]
+		// NE ( 352, -382) [Prol. Rómulo Gallegos x Av. Ramón Narváez]
+		// SE ( 168,  476) [Av. Ramón Narváez x Av. Bolívar — Bomba E/S]
+		// SW (-118,  422) [Calle Colón x Av. Bolívar]
+		ReadOnlySpan<Vector2> polyResCoromoto = stackalloc Vector2[]
+		{
+			new Vector2(-176.0f, -456.0f),
+			new Vector2( 352.0f, -382.0f),
+			new Vector2( 168.0f,  476.0f),
+			new Vector2(-118.0f,  422.0f),
+		};
+		bool enResCoromoto = false;
+		for (int i = 0, j = polyResCoromoto.Length - 1; i < polyResCoromoto.Length; j = i++)
+		{
+			var a = polyResCoromoto[i];
+			var b = polyResCoromoto[j];
+			if (((a.Y > z) != (b.Y > z)) && (x < (b.X - a.X) * (z - a.Y) / ((b.Y - a.Y) + 1e-6f) + a.X))
+			{
+				enResCoromoto = !enResCoromoto;
+			}
+		}
+		if (enResCoromoto) return "Residencias Coromoto";
+
+		// Borde Este de Av. Ramón Narváez (interpolado en Z)
+		float tZ = Mathf.Clamp((z - (-382.0f)) / (476.0f - (-382.0f)), 0.0f, 1.0f);
+		float xNarvaez = Mathf.Lerp(352.0f, 168.0f, tZ);
+		float xColon = Mathf.Lerp(-176.0f, -118.0f, tZ);
+
+		if (x < xColon) return "La Coromoto";
+		if (x >= 640.0f) return z < 110.0f ? "Estadios · Mercado Libre" : "Av. Ayacucho · Campo Elías";
+		if (x >= xNarvaez)
+		{
+			if (z >= 250.0f) return "Sector El Tiuna";
+			return "Parque Santos Michelena";
+		}
+		return "Residencias Coromoto";
+	}
+
+	/// <summary>
 	/// Devuelve el nombre real de la calle más cercana a la posición actual del jugador (O(1) con hash espacial).
 	/// </summary>
 	public string ObtenerCalleCercana(Vector3 pos, float maxDist = 24.0f)
@@ -2424,14 +2657,233 @@ public partial class Mundo : Node3D
 				MaterialOverride = matTerreno,
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 			});
-		}
 
-		var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
-		shape.SetFaces(ExtraerCarasColision(terreno.Vertices, terreno.Indices));
-		body.AddChild(new CollisionShape3D { Name = "ColisionTerreno", Shape = shape });
+			// Colisión por chunk de 256m -> permite perforar/restaurar huecos reales de grietas y cráteres en <1ms!
+			int nCarasC = indicesC.Count;
+			var carasC = new Vector3[nCarasC];
+			float cMinX = float.MaxValue, cMaxX = float.MinValue, cMinZ = float.MaxValue, cMaxZ = float.MinValue;
+			for (int k = 0; k < nCarasC; k++)
+			{
+				Vector3 vp = _terrenoVerts[indicesC[k]];
+				carasC[k] = vp;
+				if (vp.X < cMinX) cMinX = vp.X;
+				if (vp.X > cMaxX) cMaxX = vp.X;
+				if (vp.Z < cMinZ) cMinZ = vp.Z;
+				if (vp.Z > cMaxZ) cMaxZ = vp.Z;
+			}
+			var shapeC = new ConcavePolygonShape3D { BackfaceCollision = true };
+			shapeC.SetFaces(carasC);
+			var colC = new CollisionShape3D { Name = $"ColisionTerreno_{kv.Key.X}_{kv.Key.Y}", Shape = shapeC };
+			body.AddChild(colC);
+			_superficiesRecortables.Add(new SuperficieColisionRecortable
+			{
+				ColShape = colC,
+				CarasOriginales = carasC,
+				MinX = cMinX,
+				MaxX = cMaxX,
+				MinZ = cMinZ,
+				MaxZ = cMaxZ
+			});
+		}
 
 		AddChild(body);
 		CuerposSuperficieSuelo.Add(body);
+	}
+
+	private static Material CrearMaterialCebraConCorte()
+	{
+		var sh = new Shader
+		{
+			Code = @"shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+uniform float grieta_activa = 0.0;
+uniform vec4 grieta_seg = vec4(0.0);
+uniform float grieta_ancho = 0.0;
+uniform float grieta_sin_zigzag = 0.0;
+uniform vec4 crater_info = vec4(0.0);
+varying vec2 v_wp;
+void vertex() {
+	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
+void fragment() {
+	if (grieta_activa > 0.5 && grieta_ancho > 0.12) {
+		vec2 ab = grieta_seg.zw - grieta_seg.xy;
+		float len_ab = max(length(ab), 0.01);
+		vec2 dir_ab = ab / len_ab;
+		vec2 rel = v_wp - grieta_seg.xy;
+		float along = dot(rel, dir_ab);
+		float t_seg = clamp(along / len_ab, 0.0, 1.0);
+		vec2 perp = vec2(-dir_ab.y, dir_ab.x);
+		float zig = (grieta_sin_zigzag > 0.5) ? 0.0 : (sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95);
+		vec2 closest = grieta_seg.xy + dir_ab * (t_seg * len_ab) + perp * zig;
+		float d_g = length(v_wp - closest);
+		float taper = sin(t_seg * 3.14159265);
+		float half_w = (grieta_sin_zigzag > 0.5) ? (grieta_ancho * (0.86 + 0.14 * taper)) : (grieta_ancho * (0.28 + 0.72 * taper));
+		if (d_g < half_w + 0.15) discard;
+	}
+	if (crater_info.z > 0.5) {
+		vec2 dc = v_wp - crater_info.xy;
+		float ang = atan(dc.y, dc.x);
+		float r_c = crater_info.z + sin(ang * 7.0) * 1.45 + cos(ang * 13.0 + 0.9) * 0.75;
+		if (length(dc) < r_c + 0.15) discard;
+	}
+	ALBEDO = vec3(0.90, 0.90, 0.88);
+	ROUGHNESS = 0.84;
+	METALLIC = 0.0;
+}"
+		};
+		return new ShaderMaterial { Shader = sh };
+	}
+
+	public bool HayAberturaSueloActiva => (_aberturaGrietaActiva && _aberturaGrietaAncho > 0.45f) || (_aberturaCraterActiva && _aberturaCraterRadio > 0.8f);
+
+	public bool EstaDentroDeAberturaSuelo(float x, float z, float margenExtra = 0.0f)
+	{
+		if (!HayAberturaSueloActiva) return false;
+		Vector2 p = new Vector2(x, z);
+		if (_aberturaGrietaActiva && _aberturaGrietaAncho > 0.45f)
+		{
+			Vector2 ab = _aberturaGrietaB - _aberturaGrietaA;
+			float lenAb = Mathf.Max(ab.Length(), 0.01f);
+			Vector2 dir = ab / lenAb;
+			Vector2 rel = p - _aberturaGrietaA;
+			float along = rel.Dot(dir);
+			if (along >= -2.5f && along <= lenAb + 2.5f)
+			{
+				float tSeg = Mathf.Clamp(along / lenAb, 0.0f, 1.0f);
+				Vector2 perp = new Vector2(-dir.Y, dir.X);
+				float zig = _aberturaGrietaSinZigZag ? 0.0f : (Mathf.Sin(along * 0.19f) * 2.35f + Mathf.Sin(along * 0.53f + 1.4f) * 0.95f);
+				Vector2 closest = _aberturaGrietaA + dir * (tSeg * lenAb) + perp * zig;
+				float taper = Mathf.Sin(tSeg * Mathf.Pi);
+				float halfW = _aberturaGrietaSinZigZag
+					? _aberturaGrietaAncho * (0.86f + 0.14f * taper)
+					: _aberturaGrietaAncho * (0.28f + 0.72f * taper);
+				if (p.DistanceTo(closest) < Mathf.Max(0.35f, halfW + margenExtra))
+					return true;
+			}
+		}
+		if (_aberturaCraterActiva && _aberturaCraterRadio > 0.8f)
+		{
+			Vector2 dc = p - _aberturaCraterCentro;
+			float ang = Mathf.Atan2(dc.Y, dc.X);
+			float rC = _aberturaCraterRadio + Mathf.Sin(ang * 7.0f) * 1.45f + Mathf.Cos(ang * 13.0f + 0.9f) * 0.75f;
+			if (dc.Length() < Mathf.Max(0.8f, rC + margenExtra))
+				return true;
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// Recorta físicamente (o restaura) los triángulos de Jolt Physics de terreno, calles y aceras dentro
+	/// de la grieta sísmica / cráter de meteorito para que jugador, motos, carros y civiles caigan y puedan bajar adentro.
+	/// </summary>
+	public void ActualizarColisionGrietaYCrater(
+		bool grietaActiva, Vector2 grietaA, Vector2 grietaB, float grietaAncho, bool grietaSinZigZag,
+		bool craterActivo, Vector2 craterCentroXZ, float craterRadio)
+	{
+		_aberturaGrietaActiva = grietaActiva && grietaAncho > 0.45f;
+		_aberturaGrietaA = grietaA;
+		_aberturaGrietaB = grietaB;
+		_aberturaGrietaAncho = grietaAncho;
+		_aberturaGrietaSinZigZag = grietaSinZigZag;
+		_aberturaCraterActiva = craterActivo && craterRadio > 0.8f;
+		_aberturaCraterCentro = craterCentroXZ;
+		_aberturaCraterRadio = craterRadio;
+
+		bool hayCorte = HayAberturaSueloActiva;
+
+		// AABB combinado de la(s) abertura(s) para tocar ÚNICAMENTE los 1-2 chunks afectados (0ms en el resto!)
+		float gMinX = float.MaxValue, gMaxX = float.MinValue, gMinZ = float.MaxValue, gMaxZ = float.MinValue;
+		if (_aberturaGrietaActiva)
+		{
+			float padG = _aberturaGrietaAncho + 6.0f;
+			gMinX = Mathf.Min(gMinX, Mathf.Min(grietaA.X, grietaB.X) - padG);
+			gMaxX = Mathf.Max(gMaxX, Mathf.Max(grietaA.X, grietaB.X) + padG);
+			gMinZ = Mathf.Min(gMinZ, Mathf.Min(grietaA.Y, grietaB.Y) - padG);
+			gMaxZ = Mathf.Max(gMaxZ, Mathf.Max(grietaA.Y, grietaB.Y) + padG);
+		}
+		if (_aberturaCraterActiva)
+		{
+			float padC = craterRadio + 5.0f;
+			gMinX = Mathf.Min(gMinX, craterCentroXZ.X - padC);
+			gMaxX = Mathf.Max(gMaxX, craterCentroXZ.X + padC);
+			gMinZ = Mathf.Min(gMinZ, craterCentroXZ.Y - padC);
+			gMaxZ = Mathf.Max(gMaxZ, craterCentroXZ.Y + padC);
+		}
+
+		for (int i = 0; i < _superficiesRecortables.Count; i++)
+		{
+			var sup = _superficiesRecortables[i];
+			if (sup.ColShape == null || !IsInstanceValid(sup.ColShape) || sup.CarasOriginales == null) continue;
+
+			bool solapa = hayCorte && !(sup.MaxX < gMinX || sup.MinX > gMaxX || sup.MaxZ < gMinZ || sup.MinZ > gMaxZ);
+			if (!solapa)
+			{
+				if (sup.EstaRecortada)
+				{
+					var shOrig = new ConcavePolygonShape3D { BackfaceCollision = true };
+					shOrig.SetFaces(sup.CarasOriginales);
+					sup.ColShape.Shape = shOrig;
+					sup.EstaRecortada = false;
+				}
+				continue;
+			}
+
+			var filtradas = new List<Vector3>(sup.CarasOriginales.Length);
+			void AgregarTriRecortado(Vector3 a, Vector3 b, Vector3 c, int nivel)
+			{
+				float tMinX = Mathf.Min(a.X, Mathf.Min(b.X, c.X));
+				float tMaxX = Mathf.Max(a.X, Mathf.Max(b.X, c.X));
+				float tMinZ = Mathf.Min(a.Z, Mathf.Min(b.Z, c.Z));
+				float tMaxZ = Mathf.Max(a.Z, Mathf.Max(b.Z, c.Z));
+				if (tMaxX < gMinX || tMinX > gMaxX || tMaxZ < gMinZ || tMinZ > gMaxZ)
+				{
+					filtradas.Add(a); filtradas.Add(b); filtradas.Add(c);
+					return;
+				}
+
+				bool inA = EstaDentroDeAberturaSuelo(a.X, a.Z, -0.18f);
+				bool inB = EstaDentroDeAberturaSuelo(b.X, b.Z, -0.18f);
+				bool inC = EstaDentroDeAberturaSuelo(c.X, c.Z, -0.18f);
+				Vector3 cen = (a + b + c) * (1.0f / 3.0f);
+				bool inCen = EstaDentroDeAberturaSuelo(cen.X, cen.Z, -0.18f);
+
+				if (inA && inB && inC && inCen) return; // Completamente dentro del hueco -> eliminar!
+
+				float maxAristaSq = Mathf.Max((b - a).LengthSquared(), Mathf.Max((c - b).LengthSquared(), (a - c).LengthSquared()));
+				bool enBorde = inA || inB || inC || inCen || (nivel == 0 && maxAristaSq > 36.0f);
+				if (enBorde && nivel < 2 && maxAristaSq > 4.5f)
+				{
+					Vector3 ab = (a + b) * 0.5f;
+					Vector3 bc = (b + c) * 0.5f;
+					Vector3 ca = (c + a) * 0.5f;
+					AgregarTriRecortado(a, ab, ca, nivel + 1);
+					AgregarTriRecortado(ab, b, bc, nivel + 1);
+					AgregarTriRecortado(ca, bc, c, nivel + 1);
+					AgregarTriRecortado(ab, bc, ca, nivel + 1);
+					return;
+				}
+
+				int dentroCnt = (inA ? 1 : 0) + (inB ? 1 : 0) + (inC ? 1 : 0);
+				if (inCen || dentroCnt >= 2) return;
+
+				filtradas.Add(a); filtradas.Add(b); filtradas.Add(c);
+			}
+
+			Vector3[] orig = sup.CarasOriginales;
+			for (int t = 0; t + 2 < orig.Length; t += 3)
+			{
+				AgregarTriRecortado(orig[t], orig[t + 1], orig[t + 2], 0);
+			}
+
+			var shNuevo = new ConcavePolygonShape3D { BackfaceCollision = true };
+			if (filtradas.Count >= 3)
+			{
+				shNuevo.SetFaces(filtradas.ToArray());
+			}
+			sup.ColShape.Shape = shNuevo;
+			sup.EstaRecortada = true;
+		}
 	}
 
 	private static Texture2D _texAsfPbr, _normAsfPbr, _texAceraPbr, _normAceraPbr;
@@ -2572,6 +3024,131 @@ public partial class Mundo : Node3D
 			}
 			return new Vector2(lu, vSurf / Mathf.Max(0.75f, CosPitch));
 		}
+	}
+
+	public static float ObtenerAlturaParapeto(EdificioRegistro ed)
+	{
+		if (ed == null) return 0.0f;
+		if (TieneTechoInclinado(ed)) return 0.0f;
+		if (ed.Clase == "muro_perimetral") return 0.08f;
+		return (ed.Pisos >= 2 || ed.RoofStyle == 0) ? 0.92f : 0.28f;
+	}
+
+	public static float ObtenerAlturaFiloBordeTecho(EdificioRegistro ed, Vector2 puntoBordeXZ)
+	{
+		if (ed == null) return 0.0f;
+		var info = CalcularTechoInclinado(ed);
+		if (info.EsInclinado) return info.AlturaEn(puntoBordeXZ);
+		return ed.TopY + ObtenerAlturaParapeto(ed);
+	}
+
+	/// <summary>
+	/// Oclusión analítica 3D exacta contra muros exteriores, parapetos (0.92m) y techos de TODOS los edificios
+	/// reales del mapa (funciona a cualquier distancia aunque el chunk Jolt lejano esté descargado en GPU integrada/móvil!).
+	/// </summary>
+	public bool RayoBloqueadoPorEdificio(Vector3 origen, Vector3 destino, out Vector3 puntoImpacto)
+	{
+		puntoImpacto = destino;
+		Vector3 delta = destino - origen;
+		float lenSq = delta.LengthSquared();
+		if (lenSq < 0.01f) return false;
+
+		float minX = Mathf.Min(origen.X, destino.X) - 1.5f;
+		float maxX = Mathf.Max(origen.X, destino.X) + 1.5f;
+		float minZ = Mathf.Min(origen.Z, destino.Z) - 1.5f;
+		float maxZ = Mathf.Max(origen.Z, destino.Z) + 1.5f;
+		float minY = Mathf.Min(origen.Y, destino.Y);
+		float maxY = Mathf.Max(origen.Y, destino.Y);
+
+		int minCx = Mathf.FloorToInt(minX / TamanoChunk);
+		int maxCx = Mathf.FloorToInt(maxX / TamanoChunk);
+		int minCz = Mathf.FloorToInt(minZ / TamanoChunk);
+		int maxCz = Mathf.FloorToInt(maxZ / TamanoChunk);
+
+		Vector2 oXZ = new Vector2(origen.X, origen.Z);
+		Vector2 dXZ = new Vector2(delta.X, delta.Z);
+		float bestT = 2.0f;
+
+		for (int cx = minCx; cx <= maxCx; cx++)
+		{
+			for (int cz = minCz; cz <= maxCz; cz++)
+			{
+				if (!_chunksEdificios.TryGetValue(new Vector2I(cx, cz), out var lista)) continue;
+				for (int bi = 0; bi < lista.Count; bi++)
+				{
+					var ed = lista[bi];
+					if (ed == null || ed.Destruido || ed.Footprint == null || ed.Footprint.Length < 3) continue;
+					if (ed.MaxX < minX || ed.MinX > maxX || ed.MaxZ < minZ || ed.MinZ > maxZ) continue;
+
+					var ti = CalcularTechoInclinado(ed);
+					float topMax = ti.EsInclinado ? (ed.TopY + ti.Rise + 0.15f) : (ed.TopY + ObtenerAlturaParapeto(ed) + 0.04f);
+					if (minY > topMax || maxY < ed.BaseY - 0.5f) continue;
+
+					// 1. Intersección exacta contra cada muro exterior + parapeto del polígono Footprint
+					var fp = ed.Footprint;
+					for (int ei = 0; ei < fp.Length; ei++)
+					{
+						Vector2 a = fp[ei];
+						Vector2 e = fp[(ei + 1) % fp.Length] - a;
+						float denom = dXZ.X * e.Y - dXZ.Y * e.X;
+						if (Mathf.Abs(denom) < 1e-6f) continue;
+						Vector2 ao = a - oXZ;
+						float t = (ao.X * e.Y - ao.Y * e.X) / denom;
+						if (t <= 0.008f || t >= 0.992f || t >= bestT) continue;
+						float u = (ao.X * dXZ.Y - ao.Y * dXZ.X) / denom;
+						if (u < -0.005f || u > 1.005f) continue;
+
+						float yHit = origen.Y + delta.Y * t;
+						Vector2 pHitXZ = oXZ + dXZ * t;
+						float yMuroTop = ti.EsInclinado ? (ti.AlturaEn(pHitXZ) + 0.08f) : topMax;
+						if (yHit >= ed.BaseY - 0.5f && yHit <= yMuroTop)
+						{
+							bestT = t;
+						}
+					}
+
+					// 2. Intersección contra la losa horizontal del techo (evita rayos atravesando una azotea desde abajo/arriba)
+					if (Mathf.Abs(delta.Y) > 0.01f)
+					{
+						float tTecho = (ed.TopY - origen.Y) / delta.Y;
+						if (tTecho > 0.008f && tTecho < 0.992f && tTecho < bestT)
+						{
+							Vector2 pRoof = oXZ + dXZ * tTecho;
+							if (pRoof.X >= ed.MinX && pRoof.X <= ed.MaxX && pRoof.Y >= ed.MinZ && pRoof.Y <= ed.MaxZ &&
+								EdificioInterior.PuntoEnPoligono(pRoof, fp))
+							{
+								bestT = tTecho;
+							}
+						}
+					}
+					else if (ti.EsInclinado)
+					{
+						// Muestreo en techo inclinado para rayos casi horizontales que rozan una cumbrera
+						for (int si = 1; si <= 3; si++)
+						{
+							float tS = si * 0.25f;
+							if (tS >= bestT) break;
+							Vector2 pS = oXZ + dXZ * tS;
+							if (pS.X < ed.MinX || pS.X > ed.MaxX || pS.Y < ed.MinZ || pS.Y > ed.MaxZ) continue;
+							if (!EdificioInterior.PuntoEnPoligono(pS, fp)) continue;
+							float yS = origen.Y + delta.Y * tS;
+							if (yS <= ti.AlturaEn(pS) + 0.08f && yS >= ed.BaseY - 0.5f)
+							{
+								bestT = tS;
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if (bestT < 1.0f)
+		{
+			puntoImpacto = origen + delta * bestT;
+			return true;
+		}
+		return false;
 	}
 
 	public static bool TieneTechoInclinado(EdificioRegistro ed)
@@ -3089,7 +3666,8 @@ public partial class Mundo : Node3D
 		if (conColision)
 		{
 			var body = new StaticBody3D { Name = nombre };
-			if (nombre.StartsWith("Calles_", StringComparison.OrdinalIgnoreCase) || nombre == "Veredas")
+			bool esSuperficieVial = nombre.StartsWith("Calles_", StringComparison.OrdinalIgnoreCase) || nombre == "Veredas";
+			if (esSuperficieVial)
 			{
 				body.SetMeta("is_road_surface", true);
 				CuerposSuperficieSuelo.Add(body);
@@ -3106,9 +3684,58 @@ public partial class Mundo : Node3D
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
 			});
 
-			var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
-			shape.SetFaces(ExtraerCarasColision(data.Vertices, data.Indices));
-			body.AddChild(new CollisionShape3D { Name = "Collision", Shape = shape });
+			if (esSuperficieVial)
+			{
+				// Trocear colisión vial en bloques de 256m para perforar grietas/cráteres físicos en <1ms
+				const float vialChunkSz = 256.0f;
+				var carasPorChunk = new Dictionary<Vector2I, List<Vector3>>(32);
+				for (int i = 0; i + 2 < data.Indices.Count; i += 3)
+				{
+					Vector3 v0 = ToVec3(data.Vertices[data.Indices[i]]);
+					Vector3 v1 = ToVec3(data.Vertices[data.Indices[i + 1]]);
+					Vector3 v2 = ToVec3(data.Vertices[data.Indices[i + 2]]);
+					Vector3 cTri = (v0 + v1 + v2) * (1.0f / 3.0f);
+					var ck = new Vector2I(Mathf.FloorToInt(cTri.X / vialChunkSz), Mathf.FloorToInt(cTri.Z / vialChunkSz));
+					if (!carasPorChunk.TryGetValue(ck, out var lst))
+					{
+						lst = new List<Vector3>(512);
+						carasPorChunk[ck] = lst;
+					}
+					lst.Add(v0); lst.Add(v1); lst.Add(v2);
+				}
+				foreach (var kv in carasPorChunk)
+				{
+					var carasArr = kv.Value.ToArray();
+					float cMinX = float.MaxValue, cMaxX = float.MinValue, cMinZ = float.MaxValue, cMaxZ = float.MinValue;
+					for (int k = 0; k < carasArr.Length; k++)
+					{
+						Vector3 vp = carasArr[k];
+						if (vp.X < cMinX) cMinX = vp.X;
+						if (vp.X > cMaxX) cMaxX = vp.X;
+						if (vp.Z < cMinZ) cMinZ = vp.Z;
+						if (vp.Z > cMaxZ) cMaxZ = vp.Z;
+					}
+					var shapeC = new ConcavePolygonShape3D { BackfaceCollision = true };
+					shapeC.SetFaces(carasArr);
+					var colC = new CollisionShape3D { Name = $"Col_{kv.Key.X}_{kv.Key.Y}", Shape = shapeC };
+					body.AddChild(colC);
+					_superficiesRecortables.Add(new SuperficieColisionRecortable
+					{
+						ColShape = colC,
+						CarasOriginales = carasArr,
+						MinX = cMinX,
+						MaxX = cMaxX,
+						MinZ = cMinZ,
+						MaxZ = cMaxZ
+					});
+				}
+			}
+			else
+			{
+				var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
+				shape.SetFaces(ExtraerCarasColision(data.Vertices, data.Indices));
+				body.AddChild(new CollisionShape3D { Name = "Collision", Shape = shape });
+			}
 			AddChild(body);
 		}
 		else
@@ -3237,12 +3864,19 @@ public partial class Mundo : Node3D
 				duplicadosResueltos++;
 			}
 
-			// Calcular cimiento profundo real respecto al terreno más bajo bajo TODA la huella (cero edificios flotando en pendientes!)
+			// Calcular cimiento profundo (minGroundFp) y cota máxima real del terreno bajo TODA la huella (maxGroundFp)
+			// para garantizar 0 edificios flotando en pendientes y 0 intrusiones de terreno a mitad del piso interior!
 			float minGroundFp = ObtenerAlturaSuelo(dto.Cx, dto.Cz);
+			float maxGroundFp = minGroundFp;
 			for (int i = 0; i < fp.Length; i++)
 			{
 				float yg = ObtenerAlturaSuelo(fp[i].X, fp[i].Y);
 				if (yg < minGroundFp) minGroundFp = yg;
+				if (yg > maxGroundFp) maxGroundFp = yg;
+				Vector2 midEdge = (fp[i] + fp[(i + 1) % fp.Length]) * 0.5f;
+				float ym = ObtenerAlturaSuelo(midEdge.X, midEdge.Y);
+				if (ym < minGroundFp) minGroundFp = ym;
+				if (ym > maxGroundFp) maxGroundFp = ym;
 			}
 			float baseYCimentada = Mathf.Min(dto.BaseY, minGroundFp - 2.4f);
 
@@ -3255,6 +3889,42 @@ public partial class Mundo : Node3D
 			float maxX = dto.Aabb != null && dto.Aabb.Length >= 4 ? dto.Aabb[2] : dto.Cx + 5.0f;
 			float maxZ = dto.Aabb != null && dto.Aabb.Length >= 4 ? dto.Aabb[3] : dto.Cz + 5.0f;
 
+			// Muestreo interior 3x3 dentro del polígono para edificios grandes sobre laderas (evita lomas brotando por la sala!)
+			if (!esMuroDto && (maxX - minX) > 10.0f && (maxZ - minZ) > 10.0f)
+			{
+				for (int gx = 1; gx <= 3; gx++)
+				{
+					float sx = Mathf.Lerp(minX, maxX, gx * 0.25f);
+					for (int gz = 1; gz <= 3; gz++)
+					{
+						float sz = Mathf.Lerp(minZ, maxZ, gz * 0.25f);
+						if (EdificioInterior.PuntoEnPoligono(new Vector2(sx, sz), fp))
+						{
+							float yi = ObtenerAlturaSuelo(sx, sz);
+							if (yi < minGroundFp) minGroundFp = yi;
+							if (yi > maxGroundFp) maxGroundFp = yi;
+						}
+					}
+				}
+				baseYCimentada = Mathf.Min(baseYCimentada, minGroundFp - 2.4f);
+			}
+
+			int pisosReg = Math.Max(1, dto.Floors);
+			float topYAjustada = dto.TopY;
+			float altoAjustado = dto.Height;
+			// Si el terreno en pendiente sube por encima del piso teórico (topY - height), elevar suavemente el techo
+			// manteniendo la altura libre completa por piso para que NINGÚN interior quede medio enterrado!
+			if (!esMuroDto && dto.Id != 517 && dto.Id != 519 && dto.Id != 521 && dto.Id != 4)
+			{
+				float pisoMinNecesario = maxGroundFp + 0.18f;
+				float topMinNecesario = pisoMinNecesario + Mathf.Max(2.85f, pisosReg * 2.80f);
+				if (topYAjustada < topMinNecesario)
+				{
+					topYAjustada = topMinNecesario;
+					altoAjustado = Mathf.Max(altoAjustado, topYAjustada - maxGroundFp);
+				}
+			}
+
 			var reg = new EdificioRegistro
 			{
 				Id = idAsignado,
@@ -3262,9 +3932,10 @@ public partial class Mundo : Node3D
 				Clase = dto.BClass ?? "residential",
 				CentroXZ = new Vector2(dto.Cx, dto.Cz),
 				BaseY = baseYCimentada,
-				TopY = dto.TopY,
-				Alto = dto.Height,
-				Pisos = Math.Max(1, dto.Floors),
+				MaxGroundY = maxGroundFp,
+				TopY = topYAjustada,
+				Alto = altoAjustado,
+				Pisos = pisosReg,
 				Area = dto.Area,
 				ColorIdx = dto.ColorIdx,
 				RoofStyle = dto.RoofStyle ?? (dto.Id * 3 + Math.Max(1, dto.Floors)) % 4,
@@ -3719,13 +4390,18 @@ public partial class Mundo : Node3D
 		}
 
 		bool esIntegrada = !_esMovil && GestorGraficosMaracay.EsGpuIntegradaActual;
+		bool enFranco = DirectorFranco != null && GodotObject.IsInstanceValid(DirectorFranco);
 		float radioVisual = (enSatelite || enBinoc)
 			? (_esMovil ? 420.0f : 780.0f)
-			: (_esMovil ? 86.0f : (esIntegrada ? 118.0f : 760.0f));
+			: (enFranco
+				? (_esMovil ? 108.0f : (esIntegrada ? 152.0f : 760.0f))
+				: (_esMovil ? 86.0f : (esIntegrada ? 118.0f : 760.0f)));
 		float radioColisionJug = _esMovil ? 50.0f : (esIntegrada ? 82.0f : 225.0f);
 		float radioColisionFoco = enSatelite ? (_esMovil ? 120.0f : 260.0f) : (_esMovil ? 46.0f : (esIntegrada ? 76.0f : 165.0f));
 		float radioColisionBus = _esMovil ? 34.0f : (esIntegrada ? 56.0f : 115.0f);
-		float radioJugVis = _esMovil ? 80.0f : (esIntegrada ? 112.0f : 240.0f);
+		float radioJugVis = enFranco
+			? (_esMovil ? 104.0f : (esIntegrada ? 148.0f : 260.0f))
+			: (_esMovil ? 80.0f : (esIntegrada ? 112.0f : 240.0f));
 
 		int visCount = 0;
 		int colCount = 0;
@@ -3994,7 +4670,7 @@ public partial class Mundo : Node3D
 
 	public override void _Process(double delta)
 	{
-		if (ModoAr != null && ModoAr.ArActivo) return;
+		if (EsBootLigeroAr || (ModoAr != null && ModoAr.ArActivo)) return;
 		float dt = (float)delta;
 		_acumCullingChunks += dt;
 		if (_acumCullingChunks >= (_esMovil ? 0.35f : 0.22f))

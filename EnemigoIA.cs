@@ -8,8 +8,18 @@ using System;
 /// </summary>
 public partial class EnemigoIA : CharacterBody3D
 {
+	public enum RolSniperFranco
+	{
+		Ninguno = 0,
+		Estatico = 1,
+		Flanqueador = 2,
+		Blindado = 3
+	}
+
 	public bool EsPesado { get; private set; }
 	public bool EsSniper { get; private set; }
+	public bool ModoMisionFranco { get; private set; } = false;
+	public RolSniperFranco RolFranco { get; private set; } = RolSniperFranco.Ninguno;
 	public bool ModoEmboscadaMision { get; private set; } = false;
 	public bool EstaDisparandoAhora => _tiempoFlash > 0.0f || _balasEnRafaga > 0;
 	public int EdificioAzoteaId { get; private set; } = -1;
@@ -67,6 +77,155 @@ public partial class EnemigoIA : CharacterBody3D
 	private bool _esMovil = false;
 	private int _tickMovilLod = 0;
 
+	// Estado de duelo exacto de 2 tiros para Misión 04 · FRANCO
+	private MisionFrancoDirector _directorFranco;
+	private float _francoRangoMax = 210.0f;
+	private int _francoTirosRealizados = 0;
+	private bool _francoJugadorFalloContraMi = false;
+	private bool _francoBeepAlertaEmitido = false;
+	private bool _francoPermisoLaser = false;
+	private bool _francoFueFlanqueado = false;
+	private float _francoTiempoSinLos = 0.0f;
+	private float _francoFlankCooldown = 0.0f;
+	private float _alturaBlancoVisible = 1.18f;
+	private float _grabStunTimer = 0.0f;
+
+	public void InmovilizarPorAgarre(float duracion, Vector3 posObjetivo, float yawMirar)
+	{
+		if (Muerto) return;
+		_grabStunTimer = Mathf.Max(_grabStunTimer, duracion);
+		GlobalPosition = GlobalPosition.Lerp(posObjetivo, 0.55f);
+		Rotation = new Vector3(0.0f, yawMirar, 0.0f);
+		Velocity = Vector3.Zero;
+	}
+
+	public void LiberarDeAgarre()
+	{
+		_grabStunTimer = 0.0f;
+	}
+
+	public void ConfigurarSniperFranco(MisionFrancoDirector director, RolSniperFranco rol, float rangoMax = 210.0f)
+	{
+		_directorFranco = director;
+		ModoMisionFranco = true;
+		RolFranco = rol;
+		_francoRangoMax = rangoMax;
+		_francoTirosRealizados = 0;
+		_francoJugadorFalloContraMi = false;
+		_francoBeepAlertaEmitido = false;
+		_francoPermisoLaser = false;
+		_francoFueFlanqueado = false;
+		_francoTiempoSinLos = 0.0f;
+		_francoFlankCooldown = 0.0f;
+		_cooldownDisparoJugador = (float)GD.RandRange(0.35, 0.95);
+
+		if (rol == RolSniperFranco.Blindado)
+		{
+			HpMax = 240.0f;
+			Hp = HpMax;
+			_velocidad = 1.4f;
+			if (_cuerpoVisual != null) _cuerpoVisual.Scale = new Vector3(1.12f, 1.05f, 1.12f);
+		}
+		else if (rol == RolSniperFranco.Flanqueador)
+		{
+			HpMax = 45.0f;
+			Hp = HpMax;
+			_velocidad = 3.6f;
+		}
+		else
+		{
+			HpMax = 45.0f;
+			Hp = HpMax;
+			_velocidad = 1.3f;
+		}
+	}
+
+	public void NotificarFalloJugadorFranco()
+	{
+		if (!ModoMisionFranco || Muerto) return;
+		_francoJugadorFalloContraMi = true;
+		_cooldownDisparoJugador = Mathf.Min(_cooldownDisparoJugador, 0.35f);
+		if (RolFranco == RolSniperFranco.Flanqueador)
+		{
+			if (_francoFlankCooldown <= 0.0f && _directorFranco != null && _directorFranco.IntentarFlanquearAzoteaContigua(this))
+			{
+				_francoFlankCooldown = 14.0f;
+				_francoFueFlanqueado = true;
+			}
+			else if (!_francoFueFlanqueado)
+			{
+				_francoFueFlanqueado = true;
+				float ang = (float)GD.RandRange(0.0, Mathf.Tau);
+				float rad = Mathf.Max(1.8f, _radioAzotea * 0.88f);
+				_destinoPatrulla = _centroAzotea + new Vector3(Mathf.Cos(ang) * rad, 0.0f, Mathf.Sin(ang) * rad);
+			}
+		}
+	}
+
+	public float FrancoTiempoSinLos => _francoTiempoSinLos;
+	public bool TieneVisionJugadorActual => _tieneVisionJugador;
+
+	public void ReubicarEnAzoteaFranco(Vector3 nuevaPos, int nuevoEdificioId, float nuevoRadio, bool mantenerAlertaFallo = false)
+	{
+		if (Muerto) return;
+		EdificioAzoteaId = nuevoEdificioId;
+		_centroAzotea = nuevaPos;
+		_radioAzotea = Mathf.Clamp(nuevoRadio, 1.5f, 18.0f);
+		_alturaAzotea = nuevaPos.Y;
+		GlobalPosition = nuevaPos;
+		Velocity = Vector3.Zero;
+		_destinoPatrulla = nuevaPos;
+		_tiempoNuevoDestino = 0.25f;
+		_francoTiempoSinLos = 0.0f;
+		if (!mantenerAlertaFallo)
+		{
+			_francoTirosRealizados = 0;
+			_francoJugadorFalloContraMi = false;
+		}
+		_timerApuntadoJugador = 0.0f;
+		_francoBeepAlertaEmitido = false;
+		_cooldownDisparoJugador = (float)GD.RandRange(0.45, 0.95);
+		if (_francoPermisoLaser)
+		{
+			_francoPermisoLaser = false;
+			_directorFranco?.LiberarPermisoLaser(this);
+		}
+		if (_hazLaser != null) _hazLaser.Visible = false;
+	}
+
+	private void PosicionarHazLaserMundo(Vector3 origen, Vector3 fin, float grosor)
+	{
+		if (_hazLaser == null) return;
+		Vector3 dL = fin - origen;
+		float distL = dL.Length();
+		if (distL < 0.05f)
+		{
+			_hazLaser.Visible = false;
+			return;
+		}
+		Vector3 dirN = dL / distL;
+		Vector3 upRef = Mathf.Abs(dirN.Dot(Vector3.Up)) > 0.96f ? Vector3.Right : Vector3.Up;
+		Vector3 rgt = dirN.Cross(upRef).Normalized();
+		Vector3 up = rgt.Cross(dirN).Normalized();
+		Basis bas = new Basis(rgt * grosor, up * grosor, -dirN * distL);
+		_hazLaser.GlobalTransform = new Transform3D(bas, origen + dirN * (distL * 0.5f));
+	}
+
+	public void ForzarEjecucionSuelo(Vector3 blanco)
+	{
+		if (Muerto || !EsSniper) return;
+		Vector3 origen = GlobalPosition + new Vector3(0, 1.44f, 0) + (-GlobalTransform.Basis.Z) * 0.55f;
+		if (_combate?.MundoActual != null && _combate.MundoActual.RayoBloqueadoPorEdificio(origen, blanco, out _)) return;
+		if (_hazLaser != null)
+		{
+			_hazLaser.Visible = true;
+			PosicionarHazLaserMundo(origen, blanco, 0.036f);
+			if (_matHazLaser != null) _matHazLaser.AlbedoColor = new Color(1.0f, 0.04f, 0.04f, 0.95f);
+		}
+		if (_flashBoca != null) { _flashBoca.Visible = true; _tiempoFlash = 0.12f; }
+		_combate?.CrearTrazadora(origen, blanco, esEnemiga: true);
+	}
+
 	public void Inicializar(Vector3 pos, bool pesado, int oleada, Jugador jugador, GestorCombate combate, GestorDestruccion gestorDest, int bando = 0)
 	{
 		EsPesado = pesado;
@@ -85,7 +244,12 @@ public partial class EnemigoIA : CharacterBody3D
 		_dirStrafe = GD.Randf() > 0.5f ? 1.0f : -1.0f;
 
 		Name = $"NPC_Bando{(bando == 0 ? "Rojo" : "Azul")}_{(pesado ? "Pesado" : "Asalto")}";
+		if (combate?.MundoActual != null)
+		{
+			pos = combate.MundoActual.AjustarPuntoASuperficieExacta(pos, 2.5f, 6.0f, 0.01f);
+		}
 		Position = pos;
+		Velocity = Vector3.Zero;
 		_ultimaPosChequeo = pos;
 		_destinoPatrulla = combate.ObtenerPuntoCalleAleatorio(pos, 110.0f);
 		_tiempoNuevoDestino = (float)GD.RandRange(7.0, 14.0);
@@ -148,12 +312,17 @@ public partial class EnemigoIA : CharacterBody3D
 		_cooldownRafaga = (float)GD.RandRange(1.6, 3.0);
 		_dirStrafe = GD.Randf() > 0.5f ? 1.0f : -1.0f;
 
+		if (combate?.MundoActual != null)
+		{
+			pos = combate.MundoActual.AjustarPuntoASuperficieExacta(pos, 4.0f, 4.0f, 0.01f);
+		}
 		_centroAzotea = pos;
-		_radioAzotea = Mathf.Clamp(radioAzotea, 1.5f, 8.5f);
+		_radioAzotea = Mathf.Clamp(radioAzotea, 1.5f, 18.0f);
 		_alturaAzotea = pos.Y;
 
 		Name = $"NPC_Sniper_Azotea_{edificioId}";
 		Position = pos;
+		Velocity = Vector3.Zero;
 		_ultimaPosChequeo = pos;
 		_destinoPatrulla = pos;
 		_tiempoNuevoDestino = (float)GD.RandRange(4.0, 8.0);
@@ -199,20 +368,20 @@ public partial class EnemigoIA : CharacterBody3D
 			Mesh = combate.ObtenerMallaCuerpoNpc(Bando, EsPesado, EsSniper),
 			MaterialOverride = combate.MatCuerpoNpcBatch,
 			CastShadow = sombraBody,
-			VisibilityRangeEnd = _esMovil ? 175.0f : 0.0f
+			VisibilityRangeEnd = _esMovil ? (EsSniper ? 350.0f : 175.0f) : 0.0f
 		});
 
 		if (EsSniper)
 		{
-			// Destello óptico (scope glint) + láser táctico rojo visible a distancia
+			// Destello óptico (scope glint) claro y visible para poder ubicar al tirador al seguir su láser!
 			_glintMira = new MeshInstance3D
 			{
-				Mesh = new SphereMesh { Radius = 0.16f, Height = 0.32f, RadialSegments = 6, Rings = 4 },
-				Position = new Vector3(0.26f, 1.26f, -0.58f),
+				Mesh = new SphereMesh { Radius = 0.24f, Height = 0.48f, RadialSegments = 8, Rings = 5 },
+				Position = new Vector3(0.26f, 1.34f, -0.58f),
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 				MaterialOverride = new StandardMaterial3D
 				{
-					AlbedoColor = new Color(1.0f, 0.94f, 0.62f, 0.92f),
+					AlbedoColor = new Color(1.0f, 0.96f, 0.68f, 0.96f),
 					Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
 					ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
 				}
@@ -221,20 +390,19 @@ public partial class EnemigoIA : CharacterBody3D
 
 			_matHazLaser = new StandardMaterial3D
 			{
-				AlbedoColor = new Color(1.0f, 0.14f, 0.14f, 0.48f),
+				AlbedoColor = new Color(1.0f, 0.14f, 0.14f, 0.56f),
 				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
 				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
 			};
 			_hazLaser = new MeshInstance3D
 			{
 				Mesh = box,
-				Scale = new Vector3(0.018f, 0.018f, 55.0f),
-				Position = new Vector3(0.26f, 1.18f, -28.2f),
+				TopLevel = true, // CRÍTICO: independiente de la escala/rotación del sniper (evita estirar el láser detrás del jugador!)
 				Visible = false,
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 				MaterialOverride = _matHazLaser
 			};
-			_cuerpoVisual.AddChild(_hazLaser);
+			AddChild(_hazLaser);
 		}
 
 		// Silueta holográfica "Rayos X" visible a través de paredes cuando lo alcanza el Pulso de Sonar
@@ -317,6 +485,15 @@ public partial class EnemigoIA : CharacterBody3D
 			Morir(headshot, esExplosion, deJugador);
 			return true;
 		}
+		// Si un Flanqueador recibe daño/explosión en cobertura y sobrevive, cambia a una azotea pegada de su manzana (<= 25m)
+		if (ModoMisionFranco && RolFranco == RolSniperFranco.Flanqueador && _francoFlankCooldown <= 0.0f && _directorFranco != null)
+		{
+			if (_directorFranco.IntentarFlanquearAzoteaContigua(this))
+			{
+				_francoFlankCooldown = 14.0f;
+				_francoFueFlanqueado = true;
+			}
+		}
 		return false;
 	}
 
@@ -324,6 +501,11 @@ public partial class EnemigoIA : CharacterBody3D
 	{
 		if (Muerto) return;
 		Muerto = true;
+		if (ModoMisionFranco)
+		{
+			_directorFranco?.LiberarPermisoLaser(this);
+			_directorFranco?.NotificarBajaNpc(this, headshot, porExplosion, porJugador);
+		}
 		_combate?.NotificarMuerteEnemigo(this, GlobalPosition, headshot, porExplosion, porJugador);
 		QueueFree();
 	}
@@ -332,6 +514,48 @@ public partial class EnemigoIA : CharacterBody3D
 	{
 		if (Muerto || _combate == null) return;
 		float dt = (float)delta;
+
+		if (_grabStunTimer > 0.0f)
+		{
+			_grabStunTimer = Mathf.Max(0.0f, _grabStunTimer - dt);
+			Velocity = Vector3.Zero;
+			return;
+		}
+
+		if (_francoFlankCooldown > 0.0f) _francoFlankCooldown = Mathf.Max(0.0f, _francoFlankCooldown - dt);
+
+		// Activación por sector en Misión FRANCO: snipers fuera de rango visible (_francoRangoMax) quedan dormidos
+		// (pero si el jugador saca Binoculares [F8], animan su destello _glintMira hasta 340m para reconocimiento táctico!)
+		if (ModoMisionFranco && _jugador != null && IsInstanceValid(_jugador))
+		{
+			float distSqF = GlobalPosition.DistanceSquaredTo(_jugador.GlobalPosition);
+			float wakeR = _francoRangoMax + 8.0f;
+			if (distSqF > wakeR * wakeR)
+			{
+				if (_hazLaser != null) _hazLaser.Visible = false;
+				if (_francoPermisoLaser)
+				{
+					_francoPermisoLaser = false;
+					_directorFranco?.LiberarPermisoLaser(this);
+				}
+				if (_glintMira != null)
+				{
+					if (_jugador.BinocularesActivos && distSqF <= 340.0f * 340.0f)
+					{
+						float dBin = Mathf.Sqrt(distSqF);
+						float escDist = Mathf.Lerp(1.35f, 2.75f, Mathf.Clamp((dBin - 100.0f) / 240.0f, 0.0f, 1.0f));
+						float pulsoBin = 0.72f + 0.55f * Mathf.Abs(Mathf.Sin((float)Time.GetTicksMsec() * 0.0065f + GetInstanceId() * 0.13f));
+						_glintMira.Visible = true;
+						_glintMira.Scale = Vector3.One * (escDist * pulsoBin);
+					}
+					else
+					{
+						_glintMira.Scale = Vector3.One;
+					}
+				}
+				return;
+			}
+		}
 
 		// En móvil: enemigos lejanos (> 52m) en el suelo ejecutan física/MoveAndSlide a mitad de frecuencia (15 Hz) -> ahorra ~40% Phys Jolt
 		if (_esMovil && _jugador != null && IsInstanceValid(_jugador) && IsOnFloor() && _tiempoFlash <= 0.0f && _tiempoEcoSonar <= 0.0f)
@@ -372,22 +596,34 @@ public partial class EnemigoIA : CharacterBody3D
 			}
 		}
 
-		// Efecto óptico del Sniper de Azotea (destello de mira pulsante + muerte si colapsa su edificio)
+		// Efecto óptico del Sniper de Azotea (destello de mira pulsante + soporte seguro si el chunk lejano no tiene colisión Jolt)
 		if (EsSniper)
 		{
 			if (_glintMira != null)
 			{
-				float g = 0.65f + 0.55f * Mathf.Abs(Mathf.Sin((float)Time.GetTicksMsec() * 0.0045f + GetInstanceId() * 0.1f));
+				bool lockActivo = ModoMisionFranco && _tieneVisionJugador && _francoPermisoLaser;
+				float g = lockActivo
+					? (1.35f + 0.85f * Mathf.Abs(Mathf.Sin((float)Time.GetTicksMsec() * 0.014f)))
+					: (0.75f + 0.55f * Mathf.Abs(Mathf.Sin((float)Time.GetTicksMsec() * 0.0045f + GetInstanceId() * 0.1f)));
 				_glintMira.Scale = Vector3.One * g;
 			}
-			if (GlobalPosition.Y < _alturaAzotea - 5.2f)
+			var edAzotea = _combate?.MundoActual?.ObtenerEdificioPorId(EdificioAzoteaId);
+			bool edificioDestruido = edAzotea != null && edAzotea.Destruido;
+			if (!edificioDestruido && GlobalPosition.Y < _alturaAzotea)
+			{
+				// En GPU integrada (82m) y móvil (50m) los chunks lejanos no cargan colisión Jolt:
+				// sostener al sniper sobre su azotea intacta para que JAMÁS caiga al vacío ni muera solo!
+				GlobalPosition = new Vector3(GlobalPosition.X, _alturaAzotea, GlobalPosition.Z);
+				if (Velocity.Y < 0.0f) Velocity = new Vector3(Velocity.X, 0.0f, Velocity.Z);
+			}
+			else if (edificioDestruido && GlobalPosition.Y < _alturaAzotea - 5.2f)
 			{
 				Morir(false, true, true);
 				return;
 			}
 		}
 
-		if (!_combate.CombateActivo && !ModoEmboscadaMision)
+		if (!_combate.CombateActivo && !ModoEmboscadaMision && !ModoMisionFranco)
 		{
 			if (_hazLaser != null) _hazLaser.Visible = false;
 			Vector3 vQuiet = Velocity;
@@ -420,13 +656,46 @@ public partial class EnemigoIA : CharacterBody3D
 		{
 			_acumSensor = 0.0f;
 
-			// Buscar rival de otro bando (Snipers escanean hasta 165m desde azoteas; infantería 48m)
-			float rangoVision = EsSniper ? 165.0f : 48.0f;
-			_objetivoNpc = _combate.BuscarObjetivoNpcRival(this, rangoVision);
-			_tieneVisionObjetivo = _objetivoNpc != null && ComprobarLineaVisionNpc(_objetivoNpc);
+			// Buscar rival de otro bando (Snipers escanean hasta 165m desde azoteas; FRANCO hasta _francoRangoMax; infantería 48m)
+			float rangoVision = ModoMisionFranco ? _francoRangoMax : (EsSniper ? 165.0f : 48.0f);
+			if (!ModoMisionFranco)
+			{
+				_objetivoNpc = _combate.BuscarObjetivoNpcRival(this, rangoVision);
+				_tieneVisionObjetivo = _objetivoNpc != null && ComprobarLineaVisionNpc(_objetivoNpc);
+			}
+			else
+			{
+				_objetivoNpc = null;
+				_tieneVisionObjetivo = false;
+			}
 			if (EsSniper)
 			{
 				_tieneVisionJugador = ComprobarLineaVisionJugador();
+				if (ModoMisionFranco)
+				{
+					if (_tieneVisionJugador)
+					{
+						_francoTiempoSinLos = 0.0f;
+						_francoPermisoLaser = _directorFranco == null || _directorFranco.SolicitarPermisoLaser(this);
+					}
+					else
+					{
+						_francoTiempoSinLos += intervaloSensor;
+						if (_francoPermisoLaser)
+						{
+							_francoPermisoLaser = false;
+							_directorFranco?.LiberarPermisoLaser(this);
+						}
+						if (_francoTiempoSinLos >= 4.0f)
+						{
+							// Romper LOS cambiando de techo/humo reinicia el duelo de apuntado
+							_francoTirosRealizados = 0;
+							_francoJugadorFalloContraMi = false;
+							_timerApuntadoJugador = 0.0f;
+							_francoBeepAlertaEmitido = false;
+						}
+					}
+				}
 			}
 
 			if (!EsSniper)
@@ -460,13 +729,28 @@ public partial class EnemigoIA : CharacterBody3D
 			_tiempoNuevoDestino -= dt;
 			if (_tiempoNuevoDestino <= 0.0f)
 			{
-				float ang = (float)GD.RandRange(0.0, Mathf.Tau);
-				float rad = (float)GD.RandRange(0.4, _radioAzotea * 0.72f);
-				_destinoPatrulla = _centroAzotea + new Vector3(Mathf.Cos(ang) * rad, 0.0f, Mathf.Sin(ang) * rad);
-				_tiempoNuevoDestino = (float)GD.RandRange(4.0, 8.5);
+				if (ModoMisionFranco && !_tieneVisionJugador && _jugador != null && IsInstanceValid(_jugador))
+				{
+					// Asomarse activamente hacia el borde de la azotea orientado al jugador para buscar línea de tiro!
+					Vector3 haciaJug = new Vector3(_jugador.GlobalPosition.X - _centroAzotea.X, 0.0f, _jugador.GlobalPosition.Z - _centroAzotea.Z);
+					Vector3 dirBorde = haciaJug.LengthSquared() > 0.25f ? haciaJug.Normalized() : Vector3.Forward;
+					Vector3 latBorde = new Vector3(-dirBorde.Z, 0.0f, dirBorde.X);
+					float offLat = (float)GD.RandRange(-0.45, 0.45) * _radioAzotea;
+					_destinoPatrulla = _centroAzotea + dirBorde * (_radioAzotea * 0.88f) + latBorde * offLat;
+					_tiempoNuevoDestino = (float)GD.RandRange(2.0, 3.6);
+				}
+				else
+				{
+					float ang = (float)GD.RandRange(0.0, Mathf.Tau);
+					float rad = (float)GD.RandRange(0.4, _radioAzotea * 0.72f);
+					_destinoPatrulla = _centroAzotea + new Vector3(Mathf.Cos(ang) * rad, 0.0f, Mathf.Sin(ang) * rad);
+					_tiempoNuevoDestino = (float)GD.RandRange(4.0, 8.5);
+				}
 			}
 
-			bool apuntandoAJugador = _tieneVisionJugador && _jugador != null && IsInstanceValid(_jugador) && !_jugador.EstaMuerto && !_jugador.EnModoDron && !_jugador.ModoSandbox && !_jugador.EnInspectorSandbox;
+			bool apuntandoAJugador = _tieneVisionJugador
+				&& (!ModoMisionFranco || _francoPermisoLaser)
+				&& _jugador != null && IsInstanceValid(_jugador) && !_jugador.EstaMuerto && !_jugador.EnModoDron && !_jugador.ModoSandbox && !_jugador.EnInspectorSandbox;
 
 			Vector3 dirSniper = apuntandoAJugador
 				? ((_jugador.GlobalPosition - GlobalPosition) with { Y = 0.0f }).Normalized()
@@ -479,41 +763,95 @@ public partial class EnemigoIA : CharacterBody3D
 
 			if (_cooldownDisparoJugador > 0.0f) _cooldownDisparoJugador -= dt;
 			bool listoParaApuntarJug = apuntandoAJugador && _cooldownDisparoJugador <= 0.0f;
+			float tiempoTelegrafia = ModoMisionFranco ? 1.15f : 2.55f;
+			float umbralAlertaFinal = ModoMisionFranco ? 0.70f : 1.85f;
 			if (listoParaApuntarJug)
 			{
 				_timerApuntadoJugador += dt;
+				if (ModoMisionFranco && !_francoBeepAlertaEmitido && _timerApuntadoJugador >= umbralAlertaFinal)
+				{
+					_francoBeepAlertaEmitido = true;
+					_gestorDest?.Audio?.ReproducirC4Beep();
+				}
 			}
 			else
 			{
 				_timerApuntadoJugador = Mathf.Max(0.0f, _timerApuntadoJugador - dt * 1.6f);
+				if (_timerApuntadoJugador < 0.3f) _francoBeepAlertaEmitido = false;
 			}
 
 			if (_hazLaser != null)
 			{
-				bool mostrarLaser = apuntandoAJugador || (_objetivoNpc != null && _tieneVisionObjetivo);
-				_hazLaser.Visible = mostrarLaser;
+				// En FRANCO el láser se enciende únicamente al apuntar para disparar (1.15s exactos hasta el tiro)
+				bool mostrarLaser = (ModoMisionFranco ? listoParaApuntarJug : apuntandoAJugador)
+					|| (_objetivoNpc != null && _tieneVisionObjetivo);
 				if (mostrarLaser)
 				{
-					float altJugLaser = _jugador != null ? ObtenerAlturaBlancoJugador() : 1.15f;
+					float altJugLaser = _jugador != null ? (_jugador.EnProne ? Mathf.Min(_alturaBlancoVisible, 0.46f) : _alturaBlancoVisible) : 1.18f;
 					Vector3 targetPos = apuntandoAJugador
 						? _jugador.GlobalPosition + Vector3.Up * altJugLaser
 						: _objetivoNpc.GlobalPosition + Vector3.Up * 1.2f;
-					Vector3 oriLaser = _cuerpoVisual.GlobalPosition + GlobalTransform.Basis * new Vector3(0.26f, 1.18f, -0.52f);
-					Vector3 dL = targetPos - oriLaser;
-					float distL = Mathf.Clamp(dL.Length(), 4.0f, 165.0f);
-					Vector3 midL = oriLaser + dL.Normalized() * (distL * 0.5f);
-					Vector3 upRef = Mathf.Abs(dL.Normalized().Dot(Vector3.Up)) > 0.96f ? Vector3.Right : Vector3.Up;
-					_hazLaser.LookAtFromPosition(midL, targetPos, upRef);
-					// Aviso visual claro en el último tramo de apuntado antes del disparo
-					bool alertaFinal = listoParaApuntarJug && _timerApuntadoJugador >= 1.85f;
-					float grosor = alertaFinal ? 0.030f : 0.018f;
-					_hazLaser.Scale = new Vector3(grosor, grosor, distL);
-					if (_matHazLaser != null)
+					Vector3 oriLaser = GlobalPosition + new Vector3(0.0f, 1.44f, 0.0f) + (-GlobalTransform.Basis.Z) * 0.55f;
+
+					// Verificación física + analítica en tiempo real: el láser JAMÁS atraviesa muros sólidos ni traspasa al jugador!
+					bool bloqueado = false;
+					Vector3 finLaser = targetPos;
+					if (_combate?.MundoActual != null && _combate.MundoActual.RayoBloqueadoPorEdificio(oriLaser, targetPos, out _))
 					{
-						_matHazLaser.AlbedoColor = alertaFinal
-							? new Color(1.0f, 0.08f, 0.05f, 0.88f)
-							: new Color(1.0f, 0.14f, 0.14f, 0.48f);
+						bloqueado = true;
 					}
+					else
+					{
+						var spaceL = GetWorld3D()?.DirectSpaceState;
+						if (spaceL != null)
+						{
+							var hitL = IntersectarIgnorandoMalla(spaceL, oriLaser, targetPos, 1);
+							if (hitL.Count > 0)
+							{
+								var colL = hitL["collider"].Obj;
+								if (apuntandoAJugador && EsColliderDelJugador(colL))
+								{
+									finLaser = hitL["position"].AsVector3();
+								}
+								else if (!apuntandoAJugador && _objetivoNpc != null && colL == _objetivoNpc)
+								{
+									finLaser = hitL["position"].AsVector3();
+								}
+								else
+								{
+									bloqueado = true;
+								}
+							}
+						}
+					}
+
+					if (bloqueado)
+					{
+						_hazLaser.Visible = false;
+						if (apuntandoAJugador)
+						{
+							_tieneVisionJugador = false;
+							listoParaApuntarJug = false;
+						}
+					}
+					else
+					{
+						_hazLaser.Visible = true;
+						bool alertaFinal = listoParaApuntarJug && _timerApuntadoJugador >= umbralAlertaFinal;
+						float pulsoF = alertaFinal && ModoMisionFranco ? (0.80f + 0.45f * Mathf.Abs(Mathf.Sin(_timerApuntadoJugador * 28.0f))) : 1.0f;
+						float grosor = (alertaFinal ? 0.026f : 0.015f) * pulsoF;
+						PosicionarHazLaserMundo(oriLaser, finLaser, grosor);
+						if (_matHazLaser != null)
+						{
+							_matHazLaser.AlbedoColor = alertaFinal
+								? new Color(1.0f, 0.06f, 0.04f, 0.94f)
+								: new Color(1.0f, 0.16f, 0.12f, 0.56f);
+						}
+					}
+				}
+				else
+				{
+					_hazLaser.Visible = false;
 				}
 			}
 
@@ -521,7 +859,7 @@ public partial class EnemigoIA : CharacterBody3D
 			dPatS.Y = 0.0f;
 			Vector3 velS = Velocity;
 			if (!IsOnFloor()) velS.Y -= _gravedad * dt;
-			if (dPatS.Length() > 0.45f && !apuntandoAJugador && !(_objetivoNpc != null && _tieneVisionObjetivo))
+			if (dPatS.Length() > 0.45f && (!apuntandoAJugador || (ModoMisionFranco && RolFranco == RolSniperFranco.Flanqueador && _francoFueFlanqueado)) && !(_objetivoNpc != null && _tieneVisionObjetivo))
 			{
 				Vector3 nPat = dPatS.Normalized();
 				velS.X = Mathf.Lerp(velS.X, nPat.X * _velocidad, dt * 5.0f);
@@ -542,13 +880,25 @@ public partial class EnemigoIA : CharacterBody3D
 			}
 			Velocity = velS;
 			MoveAndSlide();
+			var edPost = _combate?.MundoActual?.ObtenerEdificioPorId(EdificioAzoteaId);
+			if ((edPost == null || !edPost.Destruido) && GlobalPosition.Y < _alturaAzotea)
+			{
+				GlobalPosition = new Vector3(GlobalPosition.X, _alturaAzotea, GlobalPosition.Z);
+				if (Velocity.Y < 0.0f) Velocity = new Vector3(Velocity.X, 0.0f, Velocity.Z);
+			}
 
-			// Disparo de francotirador contra el jugador (aviso láser ~2.5s -> disparo real con EXACTAMENTE 25% de eficacia!)
-			if (listoParaApuntarJug && _timerApuntadoJugador >= 2.55f)
+			if (IsOnFloor() && !Muerto && (velS.X * velS.X + velS.Z * velS.Z) > 0.25f)
+			{
+				_combate?.MundoActual?.Clima?.Nieve?.RegistrarPasoNieve(GetInstanceId(), GlobalPosition, new Vector3(velS.X, 0.0f, velS.Z), esProne: false);
+			}
+
+			// Disparo de francotirador contra el jugador
+			if (listoParaApuntarJug && _timerApuntadoJugador >= tiempoTelegrafia)
 			{
 				DispararSniperContraJugador();
 				_timerApuntadoJugador = 0.0f;
-				_cooldownDisparoJugador = (float)GD.RandRange(3.2, 4.8);
+				_francoBeepAlertaEmitido = false;
+				_cooldownDisparoJugador = ModoMisionFranco ? 0.95f : (float)GD.RandRange(3.2, 4.8);
 			}
 			else if (!apuntandoAJugador && _objetivoNpc != null && _tieneVisionObjetivo)
 			{
@@ -611,6 +961,11 @@ public partial class EnemigoIA : CharacterBody3D
 		Velocity = vel;
 		MoveAndSlide();
 
+		if (IsOnFloor() && !Muerto && (vel.X * vel.X + vel.Z * vel.Z) > 0.25f)
+		{
+			_combate?.MundoActual?.Clima?.Nieve?.RegistrarPasoNieve(GetInstanceId(), GlobalPosition, dirMov, esProne: false);
+		}
+
 		if (GlobalPosition.Y < -20.0f)
 		{
 			QueueFree();
@@ -651,6 +1006,32 @@ public partial class EnemigoIA : CharacterBody3D
 			|| (col is PickupTorretaM2 pk && pk == _jugador.PickupTorretaActual);
 	}
 
+	private Godot.Collections.Dictionary IntersectarIgnorandoMalla(PhysicsDirectSpaceState3D space, Vector3 origen, Vector3 destino, uint mask = 1)
+	{
+		var excl = new Godot.Collections.Array<Rid> { GetRid() };
+		Vector3 dir = destino - origen;
+		float len = dir.Length();
+		if (len < 0.001f) return new Godot.Collections.Dictionary();
+		Vector3 dirN = dir / len;
+		var q = PhysicsRayQueryParameters3D.Create(origen, destino);
+		q.CollisionMask = mask;
+		q.Exclude = excl;
+		for (int i = 0; i < 4; i++)
+		{
+			var h = space.IntersectRay(q);
+			if (h.Count == 0) return h;
+			if (h["collider"].Obj is Node colM && colM.HasMeta("es_malla_permeable_balas"))
+			{
+				if (colM is CollisionObject3D coM) excl.Add(coM.GetRid());
+				q.Exclude = excl;
+				q.From = h["position"].AsVector3() + dirN * 0.08f;
+				continue;
+			}
+			return h;
+		}
+		return new Godot.Collections.Dictionary();
+	}
+
 	private bool ComprobarLineaVisionJugador()
 	{
 		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto || _jugador.EnModoDron || _jugador.ModoSandbox || _jugador.EnInspectorSandbox || _jugador.EscondidoEnTanqueAgua || DialogoMemeUi.EstaAbiertoGlobal)
@@ -661,26 +1042,27 @@ public partial class EnemigoIA : CharacterBody3D
 		{
 			return distSq <= 42.0f * 42.0f && distSq >= 0.8f;
 		}
-		float minDist = ModoEmboscadaMision ? 1.2f : 12.0f;
-		float maxDist = ModoEmboscadaMision ? 120.0f : 170.0f;
+		float minDist = ModoMisionFranco ? 2.0f : (ModoEmboscadaMision ? 1.2f : 12.0f);
+		float maxDist = ModoMisionFranco ? _francoRangoMax : (ModoEmboscadaMision ? 120.0f : 170.0f);
 		if (distSq > maxDist * maxDist || distSq < minDist * minDist) return false;
 		var space = GetWorld3D().DirectSpaceState;
-		Vector3 origen = GlobalPosition + new Vector3(0, 1.48f, 0);
+		// Comprobar línea de visión: tanto física Jolt como oclusión analítica 3D de TODOS los edificios/parapetos!
+		Vector3 origen = GlobalPosition + new Vector3(0, 1.44f, 0) + (-GlobalTransform.Basis.Z) * 0.55f;
 		float altBase = ObtenerAlturaBlancoJugador();
 		Vector3 destino = _jugador.GlobalPosition + new Vector3(0, altBase, 0);
 		if (_gestorDest != null && _gestorDest.SegmentoBloqueadoPorHumo(origen, destino)) return false;
 
-		// Comprobar tanto centro como parte superior real según postura (Prone = 0.30m/0.46m, De pie = 1.18m/1.50m)
-		float[] alturasTest = _jugador.EnProne ? new[] { 0.30f, 0.46f } : new[] { altBase, 1.50f };
+		float[] alturasTest = _jugador.EnProne ? new[] { 0.32f, 0.46f } : new[] { altBase, 1.48f };
 		foreach (float h in alturasTest)
 		{
 			Vector3 dstH = _jugador.GlobalPosition + new Vector3(0.0f, h, 0.0f);
-			var q = PhysicsRayQueryParameters3D.Create(origen, dstH);
-			q.CollisionMask = 1;
-			q.Exclude = ObtenerExclSelf();
-			var hit = space.IntersectRay(q);
-			if (hit.Count == 0) return true;
-			if (EsColliderDelJugador(hit["collider"].Obj)) return true;
+			if (_combate?.MundoActual != null && _combate.MundoActual.RayoBloqueadoPorEdificio(origen, dstH, out _)) continue;
+			var hit = IntersectarIgnorandoMalla(space, origen, dstH, 1);
+			if (hit.Count == 0 || EsColliderDelJugador(hit["collider"].Obj))
+			{
+				_alturaBlancoVisible = h;
+				return true;
+			}
 		}
 		return false;
 	}
@@ -689,8 +1071,8 @@ public partial class EnemigoIA : CharacterBody3D
 	{
 		if (_jugador == null || !IsInstanceValid(_jugador) || _jugador.EstaMuerto || DialogoMemeUi.EstaAbiertoGlobal) return;
 
-		Vector3 origen = GlobalPosition + new Vector3(0, 1.38f, 0) + (-GlobalTransform.Basis.Z) * 0.55f;
-		float altBlanco = ObtenerAlturaBlancoJugador();
+		Vector3 origen = GlobalPosition + new Vector3(0, 1.44f, 0) + (-GlobalTransform.Basis.Z) * 0.55f;
+		float altBlanco = _jugador.EnProne ? Mathf.Min(_alturaBlancoVisible, 0.46f) : _alturaBlancoVisible;
 		Vector3 blancoBase = _jugador.GlobalPosition + new Vector3(0, altBlanco, 0);
 		float dist = origen.DistanceTo(blancoBase);
 
@@ -702,51 +1084,73 @@ public partial class EnemigoIA : CharacterBody3D
 		float escalaDist = Mathf.Clamp(1.0f - (dist / 190.0f), 0.25f, 1.0f);
 		_gestorDest?.Audio?.ReproducirDisparoEnemigo(escalaDist);
 
-		// Regla exacta: del 100% de los disparos de francotirador lanzados al jugador, SOLO el 25% son eficaces!
-		bool intentoEficaz = GD.Randf() < 0.25f;
+		// Regla exacta:
+		// - En Misión FRANCO (duelo máximo 2 tiros): el 1er tiro puede fallar/astillar cobertura abriendo 2.2s de ventana;
+		//   el 2do tiro (o tras fallo previo del jugador) es 100% LETAL si el jugador sigue expuesto.
+		// - En Mundo Abierto: 25% eficacia.
+		bool intentoEficaz;
+		float danoSniper = 24.0f;
+		if (ModoMisionFranco)
+		{
+			_francoTirosRealizados++;
+			intentoEficaz = _francoJugadorFalloContraMi || _francoTirosRealizados >= 2;
+			danoSniper = 999.0f;
+		}
+		else
+		{
+			intentoEficaz = GD.Randf() < 0.25f;
+		}
 		var space = GetWorld3D().DirectSpaceState;
 
 		if (intentoEficaz)
 		{
 			Vector3 dir = (blancoBase - origen).Normalized();
-			var q = PhysicsRayQueryParameters3D.Create(origen, origen + dir * Mathf.Min(185.0f, dist + 6.0f));
-			q.CollisionMask = 1;
-			q.Exclude = ObtenerExclSelf();
-			var hit = space.IntersectRay(q);
+			float alcRay = ModoMisionFranco ? Mathf.Min(_francoRangoMax + 15.0f, dist + 6.0f) : Mathf.Min(185.0f, dist + 6.0f);
 			Vector3 puntoFin = blancoBase;
 			bool golpeoJugador = false;
 
-			if (hit.Count > 0)
+			if (_combate?.MundoActual != null && _combate.MundoActual.RayoBloqueadoPorEdificio(origen, blancoBase, out Vector3 pEd))
 			{
-				puntoFin = hit["position"].AsVector3();
-				var col = hit["collider"].Obj;
-				if (EsColliderDelJugador(col))
-				{
-					golpeoJugador = true;
-				}
-				else
-				{
-					// El muro, parapeto, árbol o edificio detuvo la bala de forma 100% física!
-					golpeoJugador = false;
-					_gestorDest?.CrearPuffVfx(puntoFin, Vector3.Up * 1.2f, 0.14f, 0.55f, 0.35f, new Color(0.95f, 0.85f, 0.55f, 0.85f), true);
-				}
+				// Un edificio o parapeto real bloqueó la bala (incluso más allá del radio de colisión Jolt!)
+				puntoFin = pEd;
+				golpeoJugador = false;
+				_gestorDest?.CrearPuffVfx(puntoFin, Vector3.Up * 1.2f, 0.14f, 0.55f, 0.35f, new Color(0.95f, 0.85f, 0.55f, 0.85f), true);
 			}
 			else
 			{
-				// Verificar que absolutamente ningún muro bloquea el segmento exacto hasta el cuerpo del jugador
-				var qCheck = PhysicsRayQueryParameters3D.Create(origen, blancoBase);
-				qCheck.CollisionMask = 1;
-				qCheck.Exclude = ObtenerExclSelf();
-				var hitCheck = space.IntersectRay(qCheck);
-				if (hitCheck.Count == 0 || EsColliderDelJugador(hitCheck["collider"].Obj))
+				var hit = IntersectarIgnorandoMalla(space, origen, origen + dir * alcRay, 1);
+				if (hit.Count > 0)
 				{
-					golpeoJugador = !_jugador.EnProne;
+					puntoFin = hit["position"].AsVector3();
+					var col = hit["collider"].Obj;
+					if (EsColliderDelJugador(col))
+					{
+						golpeoJugador = true;
+					}
+					else
+					{
+						// El muro, parapeto, árbol o edificio detuvo la bala de forma 100% física!
+						golpeoJugador = false;
+						_gestorDest?.CrearPuffVfx(puntoFin, Vector3.Up * 1.2f, 0.14f, 0.55f, 0.35f, new Color(0.95f, 0.85f, 0.55f, 0.85f), true);
+					}
 				}
 				else
 				{
-					puntoFin = hitCheck["position"].AsVector3();
-					golpeoJugador = false;
-					_gestorDest?.CrearPuffVfx(puntoFin, Vector3.Up * 1.2f, 0.14f, 0.55f, 0.35f, new Color(0.95f, 0.85f, 0.55f, 0.85f), true);
+					// Verificar que absolutamente ningún muro bloquea el segmento exacto hasta el cuerpo del jugador
+					var qCheck = PhysicsRayQueryParameters3D.Create(origen, blancoBase);
+					qCheck.CollisionMask = 1;
+					qCheck.Exclude = ObtenerExclSelf();
+					var hitCheck = space.IntersectRay(qCheck);
+					if (hitCheck.Count == 0 || EsColliderDelJugador(hitCheck["collider"].Obj))
+					{
+						golpeoJugador = ModoMisionFranco ? true : !_jugador.EnProne;
+					}
+					else
+					{
+						puntoFin = hitCheck["position"].AsVector3();
+						golpeoJugador = false;
+						_gestorDest?.CrearPuffVfx(puntoFin, Vector3.Up * 1.2f, 0.14f, 0.55f, 0.35f, new Color(0.95f, 0.85f, 0.55f, 0.85f), true);
+					}
 				}
 			}
 
@@ -772,31 +1176,49 @@ public partial class EnemigoIA : CharacterBody3D
 				}
 				else
 				{
-					_jugador.RecibirDano(24.0f, origen);
-					_combate?.MostrarAlerta("🎯 ¡IMPACTO DE FRANCOTIRADOR! (-24 HP)", 2.4f);
+					_jugador.RecibirDano(danoSniper, origen);
+					_combate?.MostrarAlerta(ModoMisionFranco ? "☠ ¡TIRO LETAL DE FRANCOTIRADOR!" : "🎯 ¡IMPACTO DE FRANCOTIRADOR! (-24 HP)", 2.4f);
 				}
 				TelemetriaLive.Info("SNIPER", $"Disparo eficaz (25%) desde azotea Ed#{EdificioAzoteaId} a {dist:F0}m");
 			}
 			return;
 		}
 
-		// 75% restante: disparo fallido cercano (pasa silbando cerca con trazadora e impacto visible en suelo/muro!)
+		// Disparo fallido de advertencia: en FRANCO roza muy cerca (0.40..0.90m) con astillado de cobertura y sacudida!
 		Vector3 dirBase = (blancoBase - origen).Normalized();
 		Vector3 lat = dirBase.Cross(Vector3.Up);
 		if (lat.LengthSquared() < 0.01f) lat = Vector3.Right; else lat = lat.Normalized();
 		float lado = GD.Randf() < 0.5f ? -1.0f : 1.0f;
-		Vector3 desvio = lat * (lado * (float)GD.RandRange(1.25, 2.85)) + Vector3.Up * (float)GD.RandRange(-0.45, 1.35);
+		Vector3 desvio = ModoMisionFranco
+			? (lat * (lado * (float)GD.RandRange(0.40, 0.90)) + Vector3.Up * (float)GD.RandRange(-0.18, 0.42))
+			: (lat * (lado * (float)GD.RandRange(1.25, 2.85)) + Vector3.Up * (float)GD.RandRange(-0.45, 1.35));
 		Vector3 dirFallo = ((blancoBase + desvio) - origen).Normalized();
+		Vector3 destinoFallo = origen + dirFallo * Mathf.Min(185.0f, dist + 22.0f);
 
-		var qMiss = PhysicsRayQueryParameters3D.Create(origen, origen + dirFallo * 185.0f);
-		qMiss.CollisionMask = 1;
-		qMiss.Exclude = ObtenerExclSelf();
-		var hitMiss = space.IntersectRay(qMiss);
-		Vector3 finMiss = hitMiss.Count > 0 ? hitMiss["position"].AsVector3() : (origen + dirFallo * Mathf.Min(180.0f, dist + 18.0f));
-		_combate?.CrearTrazadora(origen, finMiss, esEnemiga: true);
-		if (hitMiss.Count > 0)
+		Vector3 finMiss = destinoFallo;
+		bool impactoSolidoMiss = false;
+		if (_combate?.MundoActual != null && _combate.MundoActual.RayoBloqueadoPorEdificio(origen, destinoFallo, out Vector3 pEdMiss))
 		{
-			_gestorDest?.CrearPuffVfx(finMiss, Vector3.Up * 1.1f, 0.12f, 0.48f, 0.30f, new Color(0.88f, 0.80f, 0.62f, 0.78f), false);
+			finMiss = pEdMiss;
+			impactoSolidoMiss = true;
+		}
+		var hitMiss = IntersectarIgnorandoMalla(space, origen, finMiss, 1);
+		if (hitMiss.Count > 0 && !EsColliderDelJugador(hitMiss["collider"].Obj))
+		{
+			finMiss = hitMiss["position"].AsVector3();
+			impactoSolidoMiss = true;
+		}
+
+		_combate?.CrearTrazadora(origen, finMiss, esEnemiga: true);
+		if (impactoSolidoMiss)
+		{
+			_gestorDest?.CrearPuffVfx(finMiss, Vector3.Up * 1.15f, 0.14f, 0.56f, 0.36f, new Color(0.92f, 0.84f, 0.64f, 0.86f), true);
+		}
+		if (ModoMisionFranco)
+		{
+			_jugador.AplicarSacudida(0.16f);
+			_gestorDest?.Audio?.ReproducirImpacto();
+			_combate?.MostrarAlerta("⚡ ¡DISPARO ROZÁNDOTE! — EL PRÓXIMO TIRO ES LETAL", 1.7f);
 		}
 	}
 
@@ -946,6 +1368,11 @@ public partial class EnemigoIA : CharacterBody3D
 		vel.Z = Mathf.Lerp(vel.Z, dirMov.Z * velObj, Mathf.Clamp(dt * 8.5f, 0.0f, 1.0f));
 		Velocity = vel;
 		MoveAndSlide();
+
+		if (IsOnFloor() && !Muerto && (vel.X * vel.X + vel.Z * vel.Z) > 0.25f)
+		{
+			_combate?.MundoActual?.Clima?.Nieve?.RegistrarPasoNieve(GetInstanceId(), GlobalPosition, dirMov, esProne: false);
+		}
 
 		// Ráfagas automáticas intensas contra el jugador con trazadoras visibles, fuego de supresión y cobertura física real
 		if (_tieneVisionJugador && distJ <= 92.0f)

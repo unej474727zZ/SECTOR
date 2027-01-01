@@ -668,7 +668,7 @@ class ChannelHub:
         is_http = media_url.startswith("http://") or media_url.startswith("https://")
         frames_emitted = 0
 
-        cmd = ["nice", "-n", "10", FFMPEG_BIN, "-nostdin", "-loglevel", "error", "-threads", "1", "-re"]
+        cmd = [FFMPEG_BIN, "-nostdin", "-loglevel", "error", "-threads", "2", "-re"]
         if is_http:
             cmd += [
                 "-user_agent", "Mozilla/5.0",
@@ -681,20 +681,24 @@ class ChannelHub:
         if seek_sec > 0 and not media_url.lower().endswith(".m3u8"):
             cmd += ["-ss", str(seek_sec)]
         vf = (
-            f"scale={self.width}:{self.height}:force_original_aspect_ratio=decrease,"
-            f"pad={self.width}:{self.height}:(ow-iw)/2:(oh-ih)/2:black,"
-            f"fps={self.fps}"
+            f"fps={self.fps},"
+            f"scale={self.width}:{self.height}:flags=fast_bilinear:force_original_aspect_ratio=decrease,"
+            f"pad={self.width}:{self.height}:(ow-iw)/2:(oh-ih)/2:black"
         )
         cmd += [
+            "-fflags", "+nobuffer+discardcorrupt",
+            "-flags", "low_delay",
             "-i", media_url,
             "-map", "0:v:0",
             "-vf", vf,
             "-c:v", "mjpeg",
-            "-q:v", "7",
+            "-q:v", "8",
+            "-flush_packets", "1",
             "-f", "image2pipe",
             "pipe:1",
             "-map", "0:a:0?",
             "-vn",
+            "-flush_packets", "1",
             "-f", "s16le",
             "-ac", "1",
             "-ar", "22050",
@@ -703,12 +707,13 @@ class ChannelHub:
 
         proc = None
         try:
+            # bufsize=0 + os.read() evita el bloqueo de BufferedReader.read(16384) que retenía 3-4 frames (300-500ms) antes de soltarlos!
             proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 pass_fds=(audio_w,),
-                bufsize=32768,
+                bufsize=0,
             )
             os.close(audio_w)
             audio_w = -1
@@ -716,32 +721,37 @@ class ChannelHub:
             with self.lock:
                 if self.generation != gen_start:
                     proc.kill()
-                    return
+                    return False
                 self._proc = proc
                 self.state = "playing"
 
-            def audio_reader():
+            def audio_reader(fd_a: int):
                 try:
-                    with os.fdopen(audio_r, "rb", buffering=4096) as af:
-                        while True:
-                            chunk = af.read(4096)
-                            if not chunk:
-                                break
-                            self._push_audio(chunk)
+                    while True:
+                        chunk = os.read(fd_a, 2048)
+                        if not chunk:
+                            break
+                        self._push_audio(chunk)
                 except Exception:
                     pass
+                finally:
+                    try:
+                        os.close(fd_a)
+                    except Exception:
+                        pass
 
-            at = threading.Thread(target=audio_reader, daemon=True)
+            at = threading.Thread(target=audio_reader, args=(audio_r,), daemon=True)
             at.start()
             audio_r = -1  # owned by audio_reader
 
+            stdout_fd = proc.stdout.fileno() if proc.stdout else -1
             buf = bytearray()
             SOI = b"\xff\xd8"
             EOI = b"\xff\xd9"
             last_check = time.time()
 
-            while True:
-                chunk = proc.stdout.read(16384) if proc.stdout else b""
+            while stdout_fd >= 0:
+                chunk = os.read(stdout_fd, 16384)
                 if not chunk:
                     break
                 buf.extend(chunk)
@@ -798,9 +808,9 @@ class ChannelHub:
 
 
 HUBS: dict[str, ChannelHub] = {
-    "playstation": ChannelHub("playstation", width=320, height=180, fps=12, is_casa70=False),
-    "freak3d": ChannelHub("freak3d", width=320, height=180, fps=12, is_casa70=False),
-    "casa70": ChannelHub("casa70", width=384, height=216, fps=12, is_casa70=True),
+    "playstation": ChannelHub("playstation", width=320, height=180, fps=20, is_casa70=False),
+    "freak3d": ChannelHub("freak3d", width=320, height=180, fps=20, is_casa70=False),
+    "casa70": ChannelHub("casa70", width=384, height=216, fps=24, is_casa70=True),
 }
 
 
@@ -869,9 +879,14 @@ class TvRequestHandler(BaseHTTPRequestHandler):
                 return
 
             hub.register_video_viewer()
+            try:
+                self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except Exception:
+                pass
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=sector5frame")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Connection", "close")
             self.end_headers()
@@ -889,14 +904,12 @@ class TvRequestHandler(BaseHTTPRequestHandler):
                     if mode_now == "cosmic" or not frame:
                         continue
                     last_seq = seq
-                    header = (
+                    packet = (
                         f"--sector5frame\r\n"
                         f"Content-Type: image/jpeg\r\n"
                         f"Content-Length: {len(frame)}\r\n\r\n"
-                    ).encode("ascii")
-                    self.wfile.write(header)
-                    self.wfile.write(frame)
-                    self.wfile.write(b"\r\n")
+                    ).encode("ascii") + frame + b"\r\n"
+                    self.wfile.write(packet)
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
@@ -912,9 +925,14 @@ class TvRequestHandler(BaseHTTPRequestHandler):
                 return
 
             q = hub.register_audio_listener()
+            try:
+                self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except Exception:
+                pass
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Connection", "close")
             self.end_headers()

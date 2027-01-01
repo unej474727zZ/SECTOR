@@ -22,6 +22,7 @@ public partial class GestorMonopatinesNpc : Node3D
 	private sealed class RiderNpc
 	{
 		public Node3D Raiz;
+		public AnimatableBody3D ColBody;
 		public Node3D CuerpoMoto;
 		public Node3D CuerpoHumano;
 		public Node3D BrazoIzq;
@@ -183,6 +184,14 @@ public partial class GestorMonopatinesNpc : Node3D
 		float visNpc = _esMovil ? 85.0f : 220.0f;
 		var raiz = new Node3D { Name = $"ScooterNpc_{grupoIdx}_{slot}", Position = posIni };
 		AddChild(raiz);
+		// Colisionador físico sólido en capa 4 para no atravesar a los jóvenes en monopatín!
+		var colRider = new AnimatableBody3D { Name = "ColRiderScooter", CollisionLayer = 4, CollisionMask = 0, SyncToPhysics = false };
+		colRider.AddChild(new CollisionShape3D
+		{
+			Position = new Vector3(0.0f, 0.90f, 0.0f),
+			Shape = new CapsuleShape3D { Radius = 0.34f, Height = 1.72f }
+		});
+		raiz.AddChild(colRider);
 
 		// Monopatín compacto
 		var moto = new Node3D { Name = "ScooterVisual" };
@@ -222,6 +231,7 @@ public partial class GestorMonopatinesNpc : Node3D
 		return new RiderNpc
 		{
 			Raiz = raiz,
+			ColBody = colRider,
 			CuerpoMoto = moto,
 			CuerpoHumano = hum,
 			BrazoIzq = brazoI,
@@ -355,7 +365,12 @@ public partial class GestorMonopatinesNpc : Node3D
 			bool activoPorHora = !grp.SoloNocturno || esTardeONoche;
 			if (!activoPorHora)
 			{
-				if (r.VisibleActivo) { r.VisibleActivo = false; r.Raiz.Visible = false; }
+				if (r.VisibleActivo)
+				{
+					r.VisibleActivo = false;
+					r.Raiz.Visible = false;
+					if (r.ColBody != null) r.ColBody.CollisionLayer = 0;
+				}
 				continue;
 			}
 
@@ -367,6 +382,7 @@ public partial class GestorMonopatinesNpc : Node3D
 			{
 				r.VisibleActivo = visDist;
 				r.Raiz.Visible = visDist;
+				if (r.ColBody != null) r.ColBody.CollisionLayer = visDist ? 4u : 0u;
 			}
 
 			if (r.VisibleActivo && (cambioLuces || cambioVis))
@@ -480,6 +496,12 @@ public partial class GestorMonopatinesNpc : Node3D
 				}
 			}
 
+			// Esquivar grietas/cráteres abiertos para no flotar sobre el vacío!
+			if (_mundo.EstaDentroDeAberturaSuelo(r.Pos.X, r.Pos.Z, 1.5f))
+			{
+				r.Pos += new Vector3(Mathf.Cos(r.Yaw + 1.57f), 0.0f, -Mathf.Sin(r.Yaw + 1.57f)) * (10.5f * dt);
+				r.TimerEspanto = Mathf.Max(r.TimerEspanto, 1.8f);
+			}
 			r.Pos.Y = _mundo.ObtenerAlturaSuelo(r.Pos.X, r.Pos.Z) + 0.02f;
 			if (r.VisibleActivo)
 			{

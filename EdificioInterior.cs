@@ -81,8 +81,11 @@ public partial class EdificioInterior : Node3D
 			altoPiso = altoTotalMg / pisos;
 			return;
 		}
-		// Elevar losa de planta baja +18cm sobre el terreno más alto de la huella para que la grama/tierra jamás traspase la sala
-		pisoBaseY = Mathf.Clamp((reg.TopY - reg.Alto) + 0.18f, reg.BaseY + 0.45f, reg.TopY - 2.60f);
+		// Elevar losa de planta baja +18cm sobre el terreno más alto REAL de toda la huella (reg.MaxGroundY)
+		// para que la grama/tierra/calle JAMÁS traspase la sala ni deje escaleras o puertas a mitad del piso!
+		float pisoPorAlto = (reg.TopY - reg.Alto) + 0.18f;
+		float pisoPorTerreno = reg.MaxGroundY > -5000.0f ? (reg.MaxGroundY + 0.18f) : pisoPorAlto;
+		pisoBaseY = Mathf.Clamp(Mathf.Max(pisoPorAlto, pisoPorTerreno), reg.BaseY + 0.45f, reg.TopY - 2.60f);
 		float altoTotal = Mathf.Max(2.85f, reg.TopY - pisoBaseY);
 		altoPiso = altoTotal / pisos;
 	}
@@ -267,7 +270,20 @@ public partial class EdificioInterior : Node3D
 						else if (dP < 2.65f) penPuerta += (2.65f - dP) * 1.9f;
 					}
 
-					float score = minDistBorde + minDesp * 1.40f + Mathf.Max(despPos, despNeg) * 0.45f - penPuerta;
+					// Para escaleras: adosarlas ordenadamente junto a una pared lateral interior (0.35..1.25m de holgura lateral)
+					// en vez de dejarlas plantadas en el medio del salón ("a mitad del piso"), conservando desembarcos despejados!
+					float score;
+					if (quiereAscensor)
+					{
+						score = minDistBorde + minDesp * 1.40f + Mathf.Max(despPos, despNeg) * 0.45f - penPuerta;
+					}
+					else
+					{
+						float holguraParedLat = Mathf.Max(0.0f, minDistBorde - Mathf.Min(candHx, candHz));
+						float bonoPared = -Mathf.Abs(holguraParedLat - 0.55f) * 2.20f;
+						float penCentro = Mathf.Max(0.0f, holguraParedLat - 1.45f) * 1.65f;
+						score = bonoPared - penCentro + Mathf.Min(minDesp, 2.2f) * 1.55f + Mathf.Min(Mathf.Max(despPos, despNeg), 3.0f) * 0.30f - penPuerta;
+					}
 					if (score > mejorScore)
 					{
 						mejorScore = score;
@@ -615,9 +631,17 @@ public partial class EdificioInterior : Node3D
 
 						if (!arrancada)
 						{
+							bool esPrivadoCerrado = !SistemaMisiones.EnModoMision && !SistemaMisiones.EnModoCarreras
+								&& !(_manager?.ObtenerPlanAccesos(reg.Id)?.EsPublicoOComercial ?? false)
+								&& reg.Id != 1 && reg.Id != 517 && reg.Id != 519
+								&& v.TipoPuerta != TipoPuertaInteractiva.SantaMariaComercial
+								&& v.TipoPuerta != TipoPuertaInteractiva.PuertaInteriorMadera;
+							bool yaDesbloqueada = estado != null && (estado.PuertasAbiertas.Contains(v.IndicePersistente) || estado.PuertasDesbloqueadas.Contains(v.IndicePersistente));
+							bool cerradaLlave = esPrivadoCerrado && !abiertaIni && !yaDesbloqueada;
+
 							var puerta = new PuertaInteractiva();
 							_contenedorPuertas.AddChild(puerta);
-							puerta.Inicializar(reg.Id, v.IndicePersistente, v.TipoPuerta, posCentroVano, wallBasis, anchoV, altoV, abiertaIni, _manager);
+							puerta.Inicializar(reg.Id, v.IndicePersistente, v.TipoPuerta, posCentroVano, wallBasis, anchoV, altoV, abiertaIni, _manager, cerradaLlave);
 							_puertas.Add(puerta);
 						}
 					}
@@ -822,6 +846,13 @@ public partial class EdificioInterior : Node3D
 						esAzotea ? colTecho : colPisoInt, colCieloInt,
 						esAzotea, reg.CentroXZ, cosR, sinR, roofUv2);
 				}
+			}
+
+			// Sellar el canto/espesor vertical de 14cm en las 4 caras interiores del recorte de losa
+			// (elimina por completo bordes flotantes o barandas desconectadas del techo!)
+			if (aplicarRecorte)
+			{
+				EmitirCantoHuecoLosa(stInt, carasCol, hueco.MinX, hueco.MaxX, hueco.MinZ, hueco.MaxZ, ySlab - 0.14f, ySlab, colJamba * 0.72f);
 			}
 		}
 
@@ -1030,8 +1061,8 @@ public partial class EdificioInterior : Node3D
 			float alturaTramo = yTop - yBot;
 
 			Vector3 dirS = dirSubidaBase;
-			float anchoRampa = Mathf.Clamp(anchoHueco * 0.78f, 0.98f, 1.50f);
-			float largoProy = Mathf.Max(1.85f, largoHueco - 0.14f);
+			float anchoRampa = Mathf.Clamp(anchoHueco - 0.08f, 1.04f, 1.74f);
+			float largoProy = Mathf.Max(1.85f, largoHueco - 0.06f);
 
 			Vector3 posIni = new Vector3(hueco.Centro.X, yBot, hueco.Centro.Y) - dirS * (largoProy * 0.5f);
 			Vector3 posFin = new Vector3(hueco.Centro.X, yTop, hueco.Centro.Y) + dirS * (largoProy * 0.5f);
@@ -1379,22 +1410,22 @@ public partial class EdificioInterior : Node3D
 		bool ejeX = Mathf.Abs(dirSubida.X) > 0.5f;
 		if (ejeX)
 		{
-			CrearBarandaAbierta($"Baranda_P{piso}_A", new Vector3(hueco.Centro.X, yPiso + hBar * 0.5f, hueco.MinZ - 0.08f), wX + 0.16f, false);
-			CrearBarandaAbierta($"Baranda_P{piso}_B", new Vector3(hueco.Centro.X, yPiso + hBar * 0.5f, hueco.MaxZ + 0.08f), wX + 0.16f, false);
+			CrearBarandaAbierta($"Baranda_P{piso}_A", new Vector3(hueco.Centro.X, yPiso + hBar * 0.5f, hueco.MinZ - 0.02f), wX + 0.08f, false);
+			CrearBarandaAbierta($"Baranda_P{piso}_B", new Vector3(hueco.Centro.X, yPiso + hBar * 0.5f, hueco.MaxZ + 0.02f), wX + 0.08f, false);
 			// Marco/brocal trasero de seguridad al borde de la losa (sin tapar entrada ni salida de escalera)
 			float sgnS = Mathf.Sign(dirSubida.X);
-			float xBack = sgnS > 0 ? hueco.MinX - 0.08f : hueco.MaxX + 0.08f;
+			float xBack = sgnS > 0 ? hueco.MinX - 0.02f : hueco.MaxX + 0.02f;
 			AgregarPiezaVertical($"Brocal_P{piso}", TipoPiezaEstructural.Baranda, piso,
-				new Vector3(xBack, yPiso + 0.045f, hueco.Centro.Y), new Vector3(0.09f, 0.09f, wZ + 0.18f), 26.0f, BibliotecaInteriores.MatMarcoHuecoEscalera);
+				new Vector3(xBack, yPiso + 0.045f, hueco.Centro.Y), new Vector3(0.08f, 0.09f, wZ + 0.08f), 26.0f, BibliotecaInteriores.MatMarcoHuecoEscalera);
 		}
 		else
 		{
-			CrearBarandaAbierta($"Baranda_P{piso}_A", new Vector3(hueco.MinX - 0.08f, yPiso + hBar * 0.5f, hueco.Centro.Y), wZ + 0.16f, true);
-			CrearBarandaAbierta($"Baranda_P{piso}_B", new Vector3(hueco.MaxX + 0.08f, yPiso + hBar * 0.5f, hueco.Centro.Y), wZ + 0.16f, true);
+			CrearBarandaAbierta($"Baranda_P{piso}_A", new Vector3(hueco.MinX - 0.02f, yPiso + hBar * 0.5f, hueco.Centro.Y), wZ + 0.08f, true);
+			CrearBarandaAbierta($"Baranda_P{piso}_B", new Vector3(hueco.MaxX + 0.02f, yPiso + hBar * 0.5f, hueco.Centro.Y), wZ + 0.08f, true);
 			float sgnS = Mathf.Sign(dirSubida.Z);
-			float zBack = sgnS > 0 ? hueco.MinZ - 0.08f : hueco.MaxZ + 0.08f;
+			float zBack = sgnS > 0 ? hueco.MinZ - 0.02f : hueco.MaxZ + 0.02f;
 			AgregarPiezaVertical($"Brocal_P{piso}", TipoPiezaEstructural.Baranda, piso,
-				new Vector3(hueco.Centro.X, yPiso + 0.045f, zBack), new Vector3(wX + 0.18f, 0.09f, 0.09f), 26.0f, BibliotecaInteriores.MatMarcoHuecoEscalera);
+				new Vector3(hueco.Centro.X, yPiso + 0.045f, zBack), new Vector3(wX + 0.08f, 0.09f, 0.08f), 26.0f, BibliotecaInteriores.MatMarcoHuecoEscalera);
 		}
 	}
 
@@ -3463,6 +3494,22 @@ public partial class EdificioInterior : Node3D
 		}
 	}
 
+	private static void EmitirCantoHuecoLosa(
+		SurfaceTool stInt, List<Vector3> col,
+		float x0, float x1, float z0, float z1, float yBot, float yTop, Color colCanto)
+	{
+		Vector3 p00B = new Vector3(x0, yBot, z0); Vector3 p00T = new Vector3(x0, yTop, z0);
+		Vector3 p10B = new Vector3(x1, yBot, z0); Vector3 p10T = new Vector3(x1, yTop, z0);
+		Vector3 p11B = new Vector3(x1, yBot, z1); Vector3 p11T = new Vector3(x1, yTop, z1);
+		Vector3 p01B = new Vector3(x0, yBot, z1); Vector3 p01T = new Vector3(x0, yTop, z1);
+		Color cBot = colCanto * 0.84f;
+		// 4 caras mirando HACIA ADENTRO del hueco para dar espesor real a la losa
+		EmitirQuadPlano(stInt, col, p00T, p10T, p10B, p00B, Vector3.Back, colCanto, cBot, true);
+		EmitirQuadPlano(stInt, col, p11T, p01T, p01B, p11B, Vector3.Forward, colCanto, cBot, true);
+		EmitirQuadPlano(stInt, col, p01T, p00T, p00B, p01B, Vector3.Right, colCanto, cBot, true);
+		EmitirQuadPlano(stInt, col, p10T, p11T, p11B, p10B, Vector3.Left, colCanto, cBot, true);
+	}
+
 	private static void EmitirQuadPlano(SurfaceTool st, List<Vector3> col, Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, Vector3 n, Color cA, Color cB, bool conCol)
 	{
 		st.SetNormal(n); st.SetColor(cA); st.AddVertex(v0);
@@ -3750,7 +3797,7 @@ public partial class EdificioInterior : Node3D
 	public Vector3 ObtenerPuntoSpawnSeguroEnPiso(int pisoIdx, Random rng = null)
 	{
 		int piso = Mathf.Clamp(pisoIdx, 0, Math.Max(0, Pisos - 1));
-		float ySpawn = PisoBaseY + piso * AltoPiso + 0.16f;
+		float ySpawn = PisoBaseY + piso * AltoPiso + 0.02f;
 		var reg = Registro;
 		if (reg == null || reg.Footprint == null || reg.Footprint.Length < 3)
 		{

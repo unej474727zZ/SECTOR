@@ -307,8 +307,8 @@ public partial class MarcadoresHud : Control
 				if (sp.X < mXTq || sp.X > tamPant.X - mXTq || sp.Y < mYTqTop || sp.Y > tamPant.Y - mYTqBot) continue;
 
 				string txtT = t.EsHostil
-					? $"▼ T-90M HOSTIL [{t.ObtenerResumenEstado()}] ({distT:F0} m)"
-					: (distT <= 9.0f && !t.Destruido ? $"★ T-72 URAL [E] SUBIR ({distT:F0} m)" : $"◆ TANQUE T-72 [{t.ObtenerResumenEstado()}] ({distT:F0} m)");
+					? $"▼ T-80BVM HOSTIL [{t.ObtenerResumenEstado()}] ({distT:F0} m)"
+					: (distT <= 9.0f && !t.Destruido ? $"★ T-80BVM [E] SUBIR ({distT:F0} m)" : $"◆ TANQUE T-80BVM [{t.ObtenerResumenEstado()}] ({distT:F0} m)");
 				Color colT = t.EsHostil
 					? new Color(1.0f, 0.28f, 0.22f, 0.98f)
 					: new Color(1.0f, 0.86f, 0.26f, 0.96f);

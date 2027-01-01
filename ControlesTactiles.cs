@@ -43,6 +43,7 @@ public partial class ControlesTactiles : Control
 		QueueRedraw();
 	}
 	public bool FrenandoVehiculo => _btnFrenoPresionado;
+	public bool DrifteandoVehiculo => _btnDriftPresionado;
 	public bool HablandoMic => _btnMicPresionado;
 	public bool DronSubiendo => _btnDronSubirPresionado && _jugador != null && _jugador.EnModoDron;
 	public bool DronBajando => _btnDronBajarPresionado && _jugador != null && _jugador.EnModoDron;
@@ -101,6 +102,7 @@ public partial class ControlesTactiles : Control
 	private bool _btnKfBloqPresionado = false;
 	private bool _btnTurboPresionado = false;
 	private bool _btnFrenoPresionado = false;
+	private bool _btnDriftPresionado = false;
 	private bool _btnMicPresionado = false;
 	private bool _btnDronSubirPresionado = false;
 	private bool _btnDronBajarPresionado = false;
@@ -389,6 +391,66 @@ public partial class ControlesTactiles : Control
 			Rect = new Rect2(xKfCol, yC4 - hSec - gap, wSec, hSec),
 			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
 		});
+		_botones.Add(new RectBoton
+		{
+			Id = "KF_GRAB",
+			Texto = "AGARRE",
+			ColorFondo = new Color(0.86f, 0.24f, 0.32f, 0.28f),
+			ColorBorde = new Color(1.0f, 0.52f, 0.58f, 0.92f),
+			Rect = new Rect2(xIzq, yC4 - hSec - gap, wSec, hSec),
+			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
+		});
+
+		// Botones dedicados de PARKOUR EN MARACAY (visibles en Android durante la misión Parkour)
+		float wPk = 86.0f * _escala;
+		float hPk = 56.0f * _escala;
+		float yPkRow1 = yC4 - hSec - gap;
+		float yPkRow2 = yPkRow1 - hPk - gap * 0.65f;
+		_botones.Add(new RectBoton
+		{
+			Id = "PK_FLIP",
+			Texto = "FLIP",
+			ColorFondo = new Color(0.08f, 0.72f, 0.56f, 0.34f),
+			ColorBorde = new Color(0.32f, 1.00f, 0.80f, 0.92f),
+			Rect = new Rect2(xIzq, yPkRow2, wPk, hPk),
+			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "PK_BACK",
+			Texto = "BACKFLIP",
+			ColorFondo = new Color(0.14f, 0.56f, 0.94f, 0.34f),
+			ColorBorde = new Color(0.46f, 0.88f, 1.00f, 0.92f),
+			Rect = new Rect2(xKfCol, yPkRow2, wPk, hPk),
+			FontSize = Mathf.Max(11, Mathf.RoundToInt(12.0f * _escala))
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "PK_ROLL",
+			Texto = "ROLL",
+			ColorFondo = new Color(0.92f, 0.62f, 0.14f, 0.34f),
+			ColorBorde = new Color(1.00f, 0.86f, 0.34f, 0.92f),
+			Rect = new Rect2(xKfCol - gap - wPk, yPkRow2, wPk, hPk),
+			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "PK_DIVE",
+			Texto = "DIVE",
+			ColorFondo = new Color(0.76f, 0.28f, 0.88f, 0.34f),
+			ColorBorde = new Color(0.94f, 0.62f, 1.00f, 0.92f),
+			Rect = new Rect2(xKfCol - gap - wPk, yPkRow1, wPk, hPk),
+			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
+		});
+		_botones.Add(new RectBoton
+		{
+			Id = "PK_PUSH",
+			Texto = "EMPUJAR",
+			ColorFondo = new Color(0.90f, 0.26f, 0.20f, 0.34f),
+			ColorBorde = new Color(1.00f, 0.58f, 0.44f, 0.92f),
+			Rect = new Rect2(xFuego, yPkRow2, wFuego, hPk),
+			FontSize = Mathf.Max(12, Mathf.RoundToInt(13.0f * _escala))
+		});
 
 		// ▲ SUBIR y ▼ BAJAR (EXCLUSIVOS al volar el DRON FPV)
 		_botones.Add(new RectBoton
@@ -500,7 +562,7 @@ public partial class ControlesTactiles : Control
 		_botones.Add(new RectBoton
 		{
 			Id = "TANQUE",
-			Texto = "T-72",
+			Texto = "T-80",
 			ColorFondo = new Color(0.95f, 0.72f, 0.16f, 0.22f),
 			ColorBorde = new Color(1.0f, 0.86f, 0.36f, 0.65f),
 			Rect = new Rect2(xTanque, yHud, wTanque, hHud),
@@ -649,8 +711,39 @@ public partial class ControlesTactiles : Control
 	{
 		if (_jugador == null) return true;
 		if (_jugador.BinocularesActivos) return false;
+		if (_jugador.ModoMisionParkour)
+		{
+			if (btn.Id == "PK_FLIP" || btn.Id == "PK_BACK" || btn.Id == "PK_ROLL" || btn.Id == "PK_DIVE" || btn.Id == "PK_PUSH")
+				return !_jugador.EnVehiculo && !_jugador.EstaMuerto;
+			if (btn.Id == "ARMAS" || btn.Id == "MOCHILA" || btn.Id == "DRON" || btn.Id == "DRON_UP" || btn.Id == "DRON_DN" ||
+				btn.Id == "TANQUE" || btn.Id == "MOTO" || btn.Id == "SONAR" || btn.Id == "SAT" || btn.Id == "NVG" ||
+				btn.Id == "ZOOM" || btn.Id == "KF_KATANA" || btn.Id == "DETONAR" || btn.Id == "CLIMA")
+			{
+				return false;
+			}
+		}
+		else if (btn.Id == "PK_FLIP" || btn.Id == "PK_BACK" || btn.Id == "PK_ROLL" || btn.Id == "PK_DIVE" || btn.Id == "PK_PUSH")
+		{
+			return false;
+		}
+		if (_jugador.ModoMisionFranco)
+		{
+			if (btn.Id == "DRON" || btn.Id == "DRON_UP" || btn.Id == "DRON_DN" ||
+				btn.Id == "TANQUE" || btn.Id == "MOTO" || btn.Id == "SONAR" ||
+				btn.Id == "SAT" || btn.Id == "CLIMA" || btn.Id == "FIGHT" || btn.Id == "MOCHILA" ||
+				btn.Id == "KF_PATADA" || btn.Id == "KF_BLOQ" || btn.Id == "KF_ROLL" ||
+				btn.Id == "KF_TAUNT" || btn.Id == "KF_KATANA" || btn.Id == "KF_GRAB")
+			{
+				return false;
+			}
+		}
 		if (_jugador.EnModoAr)
 		{
+			if (_jugador.ModoColisionAr)
+			{
+				// En COLISIÓN AR: el icono ARMAS se quita (reemplazado por los 3 iconos arriba-derecha: Rifle, Sierra, Lanzallamas)
+				return btn.Id == "FUEGO" || btn.Id == "RECARGAR" || btn.Id == "SALTAR" || btn.Id == "RADIO";
+			}
 			bool enVehAr = _jugador.EnVehiculo;
 			// En Visor AR mostrar controles esenciales + invocar vehículos (MOTO / T-72) + DETONAR C4 al plantar!
 			if (btn.Id == "FUEGO" || btn.Id == "ZOOM" || btn.Id == "TANQUE" || btn.Id == "MOTO") return true;
@@ -661,25 +754,31 @@ public partial class ControlesTactiles : Control
 		}
 		bool enVeh = _jugador.EnVehiculo;
 		bool enPickup = _jugador.EnPickupTorreta;
-		if (btn.Id == "ZOOM") return true;
-		if (btn.Id == "ARMAS") return !enVeh && !_jugador.ArmasBloqueadasPorMision;
-		if (btn.Id == "MOCHILA") return !enVeh && !_jugador.EscondidoEnTanqueAgua;
+		bool enSuper = _jugador.EnVehiculoUrbano && _jugador.VehiculoActual.EsSuperdeportivo;
+		bool enCarreras = SistemaMisiones.EnModoCarreras;
+		if (btn.Id == "ZOOM") return !enCarreras;
+		if (btn.Id == "ARMAS") return !enVeh && !enCarreras && !_jugador.ArmasBloqueadasPorMision;
+		if (btn.Id == "MOCHILA") return !enVeh && !enCarreras && !_jugador.EscondidoEnTanqueAgua;
 		if (btn.Id == "FRENO") return enVeh && !enPickup;
 		if (btn.Id == "TURBO") return !enPickup;
 		if (btn.Id == "DRON") return !enPickup;
-		if (btn.Id == "SALTAR") return !enVeh && !_jugador.EnModoDron;
+		if (btn.Id == "SALTAR") return !enVeh && !enCarreras && !_jugador.EnModoDron;
 		if (btn.Id == "DRON_UP" || btn.Id == "DRON_DN") return !enVeh && _jugador.EnModoDron;
-		if (btn.Id == "USAR") return !enPickup && _jugador.NecesitaUsar;
-		if (btn.Id == "DETONAR") return (_jugador.EnTanque || _jugador.EnMoto) || (!enVeh && !_jugador.EnModoDron && !_jugador.EnModoKungFu && !_jugador.ArmasBloqueadasPorMision && (_jugador.CargandoObjeto || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados));
-		if (btn.Id == "FUEGO") return enPickup || enVeh || !_jugador.ArmasBloqueadasPorMision;
-		if (btn.Id == "KF_PATADA" || btn.Id == "KF_BLOQ" || btn.Id == "KF_ROLL" || btn.Id == "KF_TAUNT" || btn.Id == "KF_KATANA")
+		if (btn.Id == "USAR") return !enPickup && (enCarreras || _jugador.NecesitaUsar);
+		if (btn.Id == "DETONAR") return enSuper || (_jugador.EnTanque || _jugador.EnMoto) || (!enVeh && !enCarreras && !_jugador.EnModoDron && !_jugador.EnModoKungFu && !_jugador.ArmasBloqueadasPorMision && (_jugador.CargandoObjeto || _jugador.ArmaActualEsC4 || _jugador.TieneC4Plantados));
+		if (btn.Id == "FUEGO") return !enCarreras && (enPickup || enVeh || !_jugador.ArmasBloqueadasPorMision);
+		if (btn.Id == "KF_GRAB")
+			return _jugador.EnModoKungFu && !_jugador.EnModoKatanaFight;
+		if (btn.Id == "KF_KATANA")
+			return !enVeh && !enCarreras && !_jugador.EnModoDron && !_jugador.EnAsiento && !_jugador.ArmasBloqueadasPorMision && !_jugador.ModoMisionParkour && (_jugador.EnModoKungFu || _jugador.EnModoCasual);
+		if (btn.Id == "KF_PATADA" || btn.Id == "KF_BLOQ" || btn.Id == "KF_ROLL" || btn.Id == "KF_TAUNT")
 			return _jugador.EnModoKungFu;
 		if (btn.Id == "SUBIR_M" || btn.Id == "BAJAR_M")
 			return false;
 		if (btn.Id == "VISTA") return !enVeh && !_jugador.EnModoDron;
-		if (btn.Id == "FIGHT") return !enVeh && !_jugador.EnModoDron && !_jugador.EnAsiento && !_jugador.ArmasBloqueadasPorMision;
-		if (btn.Id == "TANQUE") return !SistemaMisiones.EnModoMision && (!_jugador.EsPartidaVps || _jugador.EnTanque || _jugador.CercaDeTanque);
-		if (btn.Id == "MOTO") return !_jugador.EnMiniTanque && !enPickup && (!SistemaMisiones.EnModoMision || _jugador.EnMoto || _jugador.CercaDeMoto);
+		if (btn.Id == "FIGHT") return !enVeh && !enCarreras && !_jugador.EnModoDron && !_jugador.EnAsiento && !_jugador.ArmasBloqueadasPorMision;
+		if (btn.Id == "TANQUE") return !enCarreras && !SistemaMisiones.EnModoMision && (!_jugador.EsPartidaVps || _jugador.EnTanque || _jugador.CercaDeTanque);
+		if (btn.Id == "MOTO") return !enCarreras && !_jugador.EnMiniTanque && !enPickup && (!SistemaMisiones.EnModoMision || _jugador.EnMoto || _jugador.CercaDeMoto);
 		return true;
 	}
 
@@ -710,8 +809,10 @@ public partial class ControlesTactiles : Control
 		_btnSecundarioPresionado = false;
 		_btnKfBloqPresionado = false;
 		_jugador?.EstablecerBloqueoKungFuMovil(false);
+		_jugador?.EstablecerEmpujeParkourMovil(false);
 		_btnTurboPresionado = false;
 		_btnFrenoPresionado = false;
+		_btnDriftPresionado = false;
 		_btnMicPresionado = false;
 		_btnDronSubirPresionado = false;
 		_btnDronBajarPresionado = false;
@@ -858,11 +959,11 @@ public partial class ControlesTactiles : Control
 	{
 		if (!Activo || _jugador == null) return;
 
-		if (_jugador.EstaMuerto || _jugador.EnPausaGlobal || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto)
+		if (_jugador.EstaMuerto || _jugador.EnPausaGlobal || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto || _jugador.PanelParkourAbierto)
 		{
 			if (_dedoMovimiento != -1 || _dedosCamara.Count > 0 || _toquesPantalla.Count > 0 ||
 				_autoFireActivo || _dedoDisparoPantalla != -1 || _btnSecundarioPresionado ||
-				_btnTurboPresionado || _btnFrenoPresionado || _btnMicPresionado || _turboToggle || _armasDedo != -1 || _vistaDedo != -1 || _turboHoldDedo != -1)
+				_btnTurboPresionado || _btnFrenoPresionado || _btnDriftPresionado || _btnMicPresionado || _turboToggle || _armasDedo != -1 || _vistaDedo != -1 || _turboHoldDedo != -1)
 			{
 				ResetearEstadoTactil();
 			}
@@ -1140,7 +1241,7 @@ public partial class ControlesTactiles : Control
 				if (_padCenterLastTapMs > 0 && (nowMs - _padCenterLastTapMs) <= PadDoubleTapMaxMs)
 				{
 					_padCenterLastTapMs = 0;
-					_jugador.AlternarBinocularesMovil();
+					if (!_jugador.ModoColisionAr) _jugador.AlternarBinocularesMovil();
 				}
 				else
 				{
@@ -1329,6 +1430,12 @@ public partial class ControlesTactiles : Control
 		}
 		if (enVeh && id == "DETONAR")
 		{
+			if (enVehUrb && _jugador.VehiculoActual.EsSuperdeportivo)
+			{
+				_btnDriftPresionado = presionado;
+				QueueRedraw();
+				return;
+			}
 			_btnSecundarioPresionado = presionado;
 			if (presionado) _disparoMgPendiente = true;
 			return;
@@ -1340,8 +1447,20 @@ public partial class ControlesTactiles : Control
 			QueueRedraw();
 			return;
 		}
+		if (id == "PK_PUSH")
+		{
+			_jugador.EstablecerEmpujeParkourMovil(presionado && _jugador.ModoMisionParkour);
+			QueueRedraw();
+			return;
+		}
 		if (!presionado) return;
 
+		if (id == "PK_FLIP") { _jugador.EjecutarParkourMovil(1); QueueRedraw(); return; }
+		if (id == "PK_BACK") { _jugador.EjecutarParkourMovil(3); QueueRedraw(); return; }
+		if (id == "PK_ROLL") { _jugador.EjecutarParkourMovil(4); QueueRedraw(); return; }
+		if (id == "PK_DIVE") { _jugador.EjecutarParkourMovil(5); QueueRedraw(); return; }
+
+		if (id == "KF_GRAB") { _jugador.EjecutarAgarreKungFu(); QueueRedraw(); return; }
 		if (id == "KF_PATADA") { _jugador.EjecutarPatadaKungFu(); QueueRedraw(); return; }
 		if (id == "KF_ROLL") { _jugador.EjecutarEsquiveKungFu(); QueueRedraw(); return; }
 		if (id == "KF_TAUNT") { _jugador.EjecutarTauntKungFu(); QueueRedraw(); return; }
@@ -1484,6 +1603,9 @@ public partial class ControlesTactiles : Control
 					else if (enMoto) _jugador.AlternarCamaraMotoMovil();
 					else if (enVehUrb) _jugador.AlternarCamaraVehiculoUrbanoMovil();
 					break;
+				case "USAR":
+					if (SistemaMisiones.EnModoCarreras) _jugador.RecolocarAutoCarreraMovil();
+					break;
 				case "MOTO":
 					if (enTanque) _jugador.AlternarBarreminasTanqueMovil();
 					else _jugador.AlternarVehiculoMovil();
@@ -1501,6 +1623,7 @@ public partial class ControlesTactiles : Control
 				if (_jugador.CargandoObjeto)
 				{
 					if (_jugador.CargandoBotiquin) _jugador.UsarBotiquinEnMano();
+					else if (_jugador.CargandoBebidaOComida) _jugador.UsarBebidaEnMano();
 					else _jugador.SoltarObjetoSuave();
 				}
 				else _jugador.DetonarC4Movil();
@@ -1518,7 +1641,7 @@ public partial class ControlesTactiles : Control
 
 	public override void _Draw()
 	{
-		if (!Activo || (_jugador != null && (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto))) return;
+		if (!Activo || (_jugador != null && (_jugador.EstaMuerto || _jugador.EnModoGeneral || _jugador.EnInspectorSandbox || _jugador.ChatAbierto || _jugador.ControlTvAbierto || _jugador.DialogoMemeAbierto || _jugador.PanelParkourAbierto))) return;
 		if (_botones.Count == 0 || GetViewportRect().Size.DistanceSquaredTo(_ultimoViewport) > 4.0f)
 		{
 			RecalcularBotones();
@@ -1578,6 +1701,8 @@ public partial class ControlesTactiles : Control
 		string etqUsar = _jugador?.EtiquetaInteraccionCercana ?? "";
 		bool tieneInteraccion = !enVeh && !string.IsNullOrEmpty(etqUsar);
 
+		bool enSuperVeh = enVehUrb && _jugador != null && _jugador.VehiculoActual.EsSuperdeportivo;
+		bool enCarrerasHud = SistemaMisiones.EnModoCarreras;
 		foreach (var btn in _botones)
 		{
 			if (!BotonVisible(btn)) continue;
@@ -1595,12 +1720,12 @@ public partial class ControlesTactiles : Control
 
 			string textoVis = btn.Id switch
 			{
-				"DETONAR" => enTanque ? "MG 12.7" : (enMoto ? "FRAG" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoBotiquin ? "CURAR +" : "SOLTAR") : ((_jugador != null && _jugador.TieneC4Plantados) ? $"💥 C4! ({_jugador.CantidadC4Plantados})" : btn.Texto))),
+				"DETONAR" => enSuperVeh ? (_btnDriftPresionado ? "DRIFT ON" : "DRIFT") : (enTanque ? "MG 12.7" : (enMoto ? "FRAG" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoBotiquin ? "CURAR +" : (_jugador.CargandoBebidaOComida ? "BEBER ⚡" : "SOLTAR")) : ((_jugador != null && _jugador.TieneC4Plantados) ? $"💥 C4! ({_jugador.CantidadC4Plantados})" : btn.Texto)))),
 				"MOCHILA" => _jugador != null ? $"BAG ({_jugador.ItemsMochilaCount}/4 · {_jugador.PesoActualMochilaKg:F1}kg)" : "BAG",
 				"FRENO" => "FRENO",
 				"SALTAR" => btn.Texto,
 				"TURBO" => (enVeh || enDron)
-					? (_turboToggle ? "TURBO ON" : "TURBO")
+					? (enSuperVeh ? (_turboToggle ? "NITRO ON" : "NITRO") : (_turboToggle ? "TURBO ON" : "TURBO"))
 					: ((_jugador != null && _jugador.EnProne) || ModoMarchaMovil == 3
 						? "PRONE"
 						: ((_jugador != null && _jugador.AgotadoEstamina)
@@ -1613,21 +1738,22 @@ public partial class ControlesTactiles : Control
 				"CHAT" => (ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0)
 					? $"CHAT({ChatSocialManager.Instancia.TotalNoLeidos})"
 					: "CHAT",
-				"USAR" => enVeh ? "SALIR" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoObjetoPesado ? "SOLTAR" : "GUARDAR") : (tieneInteraccion ? etqUsar : (cercaMiniTanque ? "PUMA ↑" : (cercaTanque ? "T-72 ↑" : (cercaMoto ? "MOTO ↑" : "USAR"))))),
+				"USAR" => enCarrerasHud ? "↺ PISTA" : (enVeh ? "SALIR" : ((_jugador != null && _jugador.CargandoObjeto) ? (_jugador.CargandoObjetoPesado ? "SOLTAR" : "GUARDAR") : (tieneInteraccion ? etqUsar : (cercaMiniTanque ? "ARAÑA ↑" : (cercaTanque ? "T-80 ↑" : (cercaMoto ? "MOTO ↑" : "USAR")))))),
 				"DRON" => enTanque ? "MIRA" : ((enMoto || enVehUrb || enMiniTanque) ? "VISTA" : (enDron ? "SALIR" : "DRON")),
 				"CLIMA" => _jugador != null
 					? (_jugador.ClimaExtremoActivo ? _jugador.EtiquetaClimaCortaMovil : $"☀ {_jugador.EtiquetaClimaCortaMovil}")
 					: "☀ REAL",
-				"TANQUE" => enTanque ? "SALIR" : (cercaTanque ? "T-72 ↑" : "T-72"),
+				"TANQUE" => enTanque ? "SALIR" : (cercaTanque ? "T-80 ↑" : "T-80"),
 				"MOTO" => enTanque ? "BARREM" : (enMoto ? "SALIR" : (cercaMoto ? ((_jugador != null && _jugador.CercaDeMotoAjena) ? "ROBAR ↑" : "MOTO ↑") : ((_jugador != null && _jugador.EsMultijugador) ? (_jugador.TotalMotosFlota > 0 ? $"MOTO({_jugador.TotalMotosFlota})" : "SIN MOTO") : "MOTO"))),
 				"LOGS" => _feedbackLogsTimer > 0.0f ? "COPIADO!" : btn.Texto,
 				"GFX" => _jugador != null ? _jugador.EtiquetaCalidadGrafica : "GFX",
 				"VISTA" => (_jugador != null && _jugador.EnTerceraPersona) ? "3ªP ⇄ 1ªP" : "1ªP ⇄ 3ªP",
-				"FIGHT" => (_jugador != null && _jugador.EnModoKungFu) ? (_jugador.EnModoKatanaFight ? "KATANA ON" : "FIGHT ON") : "FIGHT",
-				"KF_KATANA" => (_jugador != null && _jugador.EnModoKatanaFight) ? "⚔ PUÑOS" : "⚔ KATANA",
-				"KF_PATADA" => (_jugador != null && _jugador.EnModoKatanaFight) ? "KICK/DASH" : "PATADA",
+				"FIGHT" => (_jugador != null && _jugador.EnModoKungFu) ? (_jugador.EnModoKatanaFight ? (_jugador.ModoFightBanderaActiva ? "FIGHT ON" : "FIGHT") : "FIGHT ON") : "FIGHT",
+				"KF_KATANA" => (_jugador != null && _jugador.EnModoKatanaFight) ? "⚔ LIBRE" : "⚔ SAMURAI",
+				"KF_GRAB" => (_jugador != null && _jugador.EnAgarreKungFu) ? "LANZAR" : "AGARRE",
+				"KF_PATADA" => (_jugador != null && _jugador.EnModoKatanaFight) ? "PATADAS" : ((_jugador != null && _jugador.EnAgarreKungFu) ? "LANZAR" : "PATADA"),
 				"KF_BLOQ" => (_jugador != null && _jugador.EnModoKatanaFight) ? "PARRY" : "BLOQ",
-				"KF_TAUNT" => (_jugador != null && _jugador.EnModoKatanaFight) ? "⚡ PODER" : "TAUNT",
+				"KF_TAUNT" => (_jugador != null && _jugador.ComboCorteEspecialListo) ? "⚡ ESPECIAL!" : ((_jugador != null && _jugador.EnModoKatanaFight) ? "⚡ PODER" : "TAUNT"),
 				"SONAR" => (_jugador != null && !_jugador.SonarListo) ? $"{_jugador.CooldownSonar:F0}s" : "SONAR",
 				"NVG" => (_jugador != null && _jugador.VisionNocturnaActiva) ? "NVG ON" : "NVG",
 				"RADIO" => RadioTranceManager.Instancia != null && RadioTranceManager.Instancia.EstaSonando
@@ -1651,8 +1777,10 @@ public partial class ControlesTactiles : Control
 			bool esCasualBtn = (btn.Id == "TURBO" && !enVeh && !enDron && !esProneBtn && _jugador != null && _jugador.EnModoCasual);
 			bool turboActivo = (btn.Id == "TURBO" && !esProneBtn && ((enVeh || enDron) ? _turboToggle : (ModoMarchaMovil == 1 || ModoMarchaMovil == 2))) ||
 							   (btn.Id == "ZOOM" && _jugador != null && _jugador.ZoomOpticoActivo) ||
-							   (btn.Id == "FIGHT" && _jugador != null && _jugador.EnModoKungFu) ||
+							   (btn.Id == "FIGHT" && _jugador != null && _jugador.ModoFightBanderaActiva) ||
 							   (btn.Id == "KF_KATANA" && _jugador != null && _jugador.EnModoKatanaFight) ||
+							   (btn.Id == "KF_GRAB" && _jugador != null && _jugador.EnAgarreKungFu) ||
+							   (btn.Id == "KF_TAUNT" && _jugador != null && _jugador.ComboCorteEspecialListo) ||
 							   (btn.Id == "VISTA") ||
 							   (btn.Id == "MIC" && _btnMicPresionado) ||
 							   (btn.Id == "CHAT" && ChatSocialManager.Instancia != null && ChatSocialManager.Instancia.TotalNoLeidos > 0) ||
@@ -1760,18 +1888,18 @@ public partial class ControlesTactiles : Control
 			: (enKatana
 				? "CORTE"
 				: (enKungFu
-					? "PUÑO"
+					? ((_jugador != null && _jugador.EnAgarreKungFu) ? "RODILLAZO" : "PUÑO")
 					: (enCasual
 						? "CASUAL"
 						: (_autoFireActivo
 							? "FUEGO: FIJADO"
-							: (enTanque ? "125mm AUTO" : (enMiniTanque ? (pumaLock ? "30mm LOCK" : "AUTOFIRE 30mm") : (_jugador != null && _jugador.EnPickupTorreta ? "M2 .50" : (enMoto ? "TIRO AUTO" : "FUEGO"))))))));
+							: (enTanque ? "125mm AUTO" : (enMiniTanque ? (pumaLock ? "9 CAÑONES" : "FUEGO ×9") : (_jugador != null && _jugador.EnPickupTorreta ? "M2 .50" : (enMoto ? "TIRO AUTO" : "FUEGO"))))))));
 		string sub = cargandoObj
 			? $"{_jugador.MasaObjetoCargadoKg:F1} KG"
 			: (enKatana
-				? "COMBO KATANA"
+				? "MODO SAMURAI 7×"
 				: (enKungFu
-					? "COMBO KUNG FU"
+					? ((_jugador != null && _jugador.EnAgarreKungFu) ? "GOLPE EN AGARRE" : "COMBO 6× ARTES MARCIALES")
 					: (enCasual
 						? "SIN ARMA"
 						: (_autoFireActivo ? "TOCA PARA PARAR" : (enMiniTanque ? (pumaLock ? "DISPARANDO SOLO" : "BUSCA ENEMIGOS") : "DISPARO AUTO")))));

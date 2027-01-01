@@ -169,7 +169,12 @@ public partial class CivilPanico : CharacterBody3D
 		_timerCambioRumbo = (float)GD.RandRange(0.75, 1.85);
 
 		Name = $"CivilPanico_{GD.Randi() % 100000}";
+		if (mundo != null)
+		{
+			posSpawn = mundo.AjustarPuntoASuperficieExacta(posSpawn, 2.5f, 5.0f, 0.01f);
+		}
 		Position = posSpawn;
+		Velocity = Vector3.Zero;
 		_ultimaPos = posSpawn;
 
 		Vector3 away = posSpawn - epicentroExplosion;
@@ -190,10 +195,9 @@ public partial class CivilPanico : CharacterBody3D
 
 		ConstruirModeloArticulado(escalaAltura, anchoHombros, perfil, esMovil);
 
-		// Capa 4 (bit 2): detectable por raycasts de armas, lanzallamas, motosierra y retícula;
-		// NO bloquea al jugador a pie (CollisionMask = 1).
+		// Capa 4 (bit 2): detectable por raycasts de armas, lanzallamas, motosierra, retícula Y colisión sólida con el jugador!
 		CollisionLayer = 4;
-		CollisionMask = 1;
+		CollisionMask = 1 | 4;
 		FloorMaxAngle = Mathf.DegToRad(52.0f);
 		FloorSnapLength = 0.35f;
 
@@ -521,6 +525,11 @@ public partial class CivilPanico : CharacterBody3D
 		Velocity = vel;
 		MoveAndSlide();
 
+		if (IsOnFloor() && !Muerto && (vel.X * vel.X + vel.Z * vel.Z) > 0.25f)
+		{
+			_mundo?.Clima?.Nieve?.RegistrarPasoNieve(GetInstanceId(), GlobalPosition, _dirActual, esProne: false);
+		}
+
 		if (IsOnWall())
 		{
 			Vector3 wn = GetWallNormal();
@@ -551,10 +560,18 @@ public partial class CivilPanico : CharacterBody3D
 			_ultimaPos = GlobalPosition;
 		}
 
-		if (_mundo != null && GlobalPosition.Y < _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z) - 3.5f)
+		if (_mundo != null && !_mundo.EstaDentroDeAberturaSuelo(GlobalPosition.X, GlobalPosition.Z, 1.2f) &&
+			GlobalPosition.Y < _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z) - 3.5f)
 		{
 			float sy = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
 			GlobalPosition = new Vector3(GlobalPosition.X, sy + 0.35f, GlobalPosition.Z);
+		}
+		else if (_mundo != null && GlobalPosition.Y < _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z) - 32.0f)
+		{
+			// Red de seguridad solo si cayera al vacío fuera del fondo del abismo
+			float sy = _mundo.ObtenerAlturaSuelo(GlobalPosition.X, GlobalPosition.Z);
+			GlobalPosition = new Vector3(GlobalPosition.X, sy - 10.5f, GlobalPosition.Z);
+			Velocity = Vector3.Zero;
 		}
 
 		float yawDest = Mathf.Atan2(-_dirActual.X, -_dirActual.Z);

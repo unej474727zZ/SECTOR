@@ -100,9 +100,12 @@ public static class BibliotecaInteriores
 		MatPisoCeramica = new StandardMaterial3D
 		{
 			VertexColorUseAsAlbedo = true,
-			AlbedoColor = new Color(0.74f, 0.70f, 0.64f),
+			AlbedoColor = new Color(0.80f, 0.77f, 0.71f),
 			Roughness = 0.72f,
-			Metallic = 0.04f
+			Metallic = 0.04f,
+			EmissionEnabled = true,
+			Emission = new Color(0.86f, 0.82f, 0.74f),
+			EmissionEnergyMultiplier = 0.06f
 		};
 
 		MatConcretoEscalera = new StandardMaterial3D

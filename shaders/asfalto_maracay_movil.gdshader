@@ -4,10 +4,12 @@ render_mode diffuse_lambert, specular_disabled;
 // Shader vial dedicado Mali-G52 / móvil: solo 2 samplers albedo (sin normal maps, sin anisotropic, sin noise2d, sin exp/pow)
 uniform int tipo_via = 1;
 uniform float humedad_lluvia : hint_range(0.0, 1.0) = 0.0;
+uniform float nieve_cobertura : hint_range(0.0, 1.0) = 0.0;
 uniform bool modo_movil = true;
 uniform float grieta_activa = 0.0;
 uniform vec4 grieta_seg = vec4(0.0);
 uniform float grieta_ancho = 0.0;
+uniform float grieta_sin_zigzag = 0.0;
 uniform vec4 crater_info = vec4(0.0);
 
 uniform sampler2D tex_asfalto : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -34,10 +36,11 @@ void fragment() {
 		float along = dot(rel, dir_ab);
 		float t_seg = clamp(along / len_ab, 0.0, 1.0);
 		vec2 perp = vec2(-dir_ab.y, dir_ab.x);
-		float zig = sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95;
+		float zig = (grieta_sin_zigzag > 0.5) ? 0.0 : (sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95);
 		vec2 closest = grieta_seg.xy + dir_ab * (t_seg * len_ab) + perp * zig;
 		float d_g = length(v_world_pos.xz - closest);
-		float half_w = grieta_ancho * (0.28 + 0.72 * sin(t_seg * 3.14159265));
+		float taper = sin(t_seg * 3.14159265);
+		float half_w = (grieta_sin_zigzag > 0.5) ? (grieta_ancho * (0.86 + 0.14 * taper)) : (grieta_ancho * (0.28 + 0.72 * taper));
 		if (d_g < half_w) {
 			discard;
 		}
@@ -111,8 +114,11 @@ void fragment() {
 		}
 	}
 
-	if (humedad_lluvia > 0.01) {
-		col *= mix(1.0, 0.68, humedad_lluvia * 0.82);
+	if (humedad_lluvia > 0.01 && nieve_cobertura < 0.85) {
+		col *= mix(1.0, 0.68, humedad_lluvia * (1.0 - nieve_cobertura) * 0.82);
+	}
+	if (nieve_cobertura > 0.01) {
+		col = mix(col, vec3(0.89, 0.93, 0.97), clamp(nieve_cobertura * 0.92, 0.0, 0.95));
 	}
 	if (borde_grieta_osc > 0.01) {
 		col = mix(col, vec3(0.08, 0.06, 0.05), borde_grieta_osc * 0.85);

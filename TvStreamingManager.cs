@@ -46,7 +46,10 @@ public partial class TvStreamingManager : Node
 	private AudioStreamGeneratorPlayback _audioPlayback;
 
 	private readonly object _lock = new();
-	private Image _pendingImage;
+	private readonly Queue<Image> _colaFrames = new(8);
+	private const int MaxFramesCola = 6;
+	private double _acumRitmoFrame = 0.0;
+	private double _intervaloFrameSeg = 1.0 / 24.0;
 	private readonly List<byte> _pcmCola = new(MaxPcmBytes);
 	private bool _pcmBuffering = true;
 	private CancellationTokenSource _cts;
@@ -126,14 +129,26 @@ public partial class TvStreamingManager : Node
 		if (_esHeadless) return;
 		float dt = (float)delta;
 
-		// 1. Subir último fotograma decodificado en hilo background a ImageTexture (máx. 1 por frame -> 0 lag)
+		// 1. Subir fotogramas decodificados con pacing fluido (jitter buffer de 2-6 frames -> reproduce suave sin tirones ni saltos!)
 		Image imgLista = null;
+		int enCola = 0;
 		lock (_lock)
 		{
-			if (_pendingImage != null)
+			enCola = _colaFrames.Count;
+			if (enCola > 0)
 			{
-				imgLista = _pendingImage;
-				_pendingImage = null;
+				_acumRitmoFrame += delta;
+				// Si se acumulan >= 4 frames por ráfaga TCP, acelerar ligeramente para mantener baja latencia; si hay 1-3, dosificar parejo!
+				double paso = enCola >= 4 ? (_intervaloFrameSeg * 0.55) : (enCola == 1 ? 0.0 : _intervaloFrameSeg * 0.88);
+				if (_acumRitmoFrame >= paso)
+				{
+					_acumRitmoFrame = Math.Min(_acumRitmoFrame - paso, _intervaloFrameSeg);
+					imgLista = _colaFrames.Dequeue();
+				}
+			}
+			else
+			{
+				_acumRitmoFrame = _intervaloFrameSeg;
 			}
 		}
 		if (imgLista != null && !string.IsNullOrEmpty(CanalActivo))
@@ -193,6 +208,12 @@ public partial class TvStreamingManager : Node
 		var world3d = cam.GetWorld3D();
 		var space = world3d?.DirectSpaceState;
 
+		// Si el jugador está sentado en un sofá/sillón vinculado a un TV operativo, mantener ese TV siempre activo!
+		var jugLocal = GetTree()?.CurrentScene?.GetNodeOrNull<Jugador>("Jugador");
+		TvPantallaLive tvAsientoVinculado = (jugLocal != null && GodotObject.IsInstanceValid(jugLocal) && jugLocal.EnAsiento)
+			? jugLocal.AsientoActual?.TvAsociado
+			: null;
+
 		TvPantallaLive mejorTv = null;
 		float mejorScore = float.MaxValue;
 
@@ -215,38 +236,50 @@ public partial class TvStreamingManager : Node
 			float dist = camPos.DistanceTo(tvPos);
 			if (dist > tv.RangoActivacion) continue;
 
-			Vector3 toCam = (camPos - tvPos) / Mathf.Max(dist, 0.001f);
-			// Debe estar frente a la pantalla (+Z del TV)
-			if (tv.DireccionFrontalWorld.Dot(toCam) < 0.08f) continue;
-
-			// Debe estar en el campo de visión (o muy cerca en la misma sala mirando aproximadamente hacia ella)
-			bool enVista = cam.IsPositionInFrustum(tvPos) || (dist < 4.8f && camFwd.Dot(-toCam) > 0.20f);
-			if (!enVista) continue;
-
-			// Comprobación rápida de línea de vista: solo bloquear si hay una pared/estructura sólida (StaticBody3D),
-			// nunca por NPCs, jugador (CharacterBody3D) ni muebles/sillas (RigidBody3D) dentro de Minas Grill o Casa #70.
-			if (space != null && dist > 3.2f)
+			bool sentadoViendoEsteTv = tvAsientoVinculado == tv;
+			if (!sentadoViendoEsteTv)
 			{
-				Vector3 finRayo = tvPos + tv.DireccionFrontalWorld * 0.28f;
-				var q = PhysicsRayQueryParameters3D.Create(camPos, finRayo);
-				q.CollisionMask = 1;
-				var hit = space.IntersectRay(q);
-				if (hit.Count > 0)
+				Vector3 toCam = (camPos - tvPos) / Mathf.Max(dist, 0.001f);
+				// Debe estar frente a la pantalla (+Z del TV)
+				if (tv.DireccionFrontalWorld.Dot(toCam) < 0.08f) continue;
+
+				// Debe estar en el campo de visión (o muy cerca en la misma sala mirando aproximadamente hacia ella)
+				bool enVista = cam.IsPositionInFrustum(tvPos) || (dist < 4.8f && camFwd.Dot(-toCam) > 0.20f);
+				if (!enVista) continue;
+
+				// Comprobación rápida de línea de vista: solo bloquear si hay una PARED sólida (StaticBody3D),
+				// jamás por sofá (AsientoInteractivo), mesita de centro (mueble_bajo_tv), NPCs, jugador ni corotos!
+				if (space != null && dist > 3.2f)
 				{
-					var hitObj = hit["collider"].AsGodotObject();
-					if (hitObj is StaticBody3D)
+					Vector3 finRayo = tvPos + tv.DireccionFrontalWorld * 0.28f;
+					var exclLos = new Godot.Collections.Array<Rid>();
+					var q = PhysicsRayQueryParameters3D.Create(camPos, finRayo);
+					q.CollisionMask = 1;
+					bool paredEnMedio = false;
+					for (int paso = 0; paso < 4; paso++)
 					{
-						Vector3 hp = hit["position"].AsVector3();
-						if (hp.DistanceTo(tvPos) > 1.35f)
+						q.Exclude = exclLos;
+						var hit = space.IntersectRay(q);
+						if (hit.Count == 0) break;
+						var hitObj = hit["collider"].AsGodotObject();
+						if (hitObj is Node nHit && (nHit is AsientoInteractivo || nHit.HasMeta("asiento_interactivo") || nHit.HasMeta("mueble_bajo_tv") || nHit is CorotoReactivo))
 						{
-							// Hay una pared sólida en medio -> no activar desde afuera
+							if (hitObj is CollisionObject3D coH) exclLos.Add(coH.GetRid());
+							q.From = hit["position"].AsVector3() + (finRayo - camPos).Normalized() * 0.08f;
 							continue;
 						}
+						if (hitObj is StaticBody3D)
+						{
+							Vector3 hp = hit["position"].AsVector3();
+							if (hp.DistanceTo(tvPos) > 1.35f) paredEnMedio = true;
+						}
+						break;
 					}
+					if (paredEnMedio) continue;
 				}
 			}
 
-			float score = dist - (tv.EsCasa70 ? 2.5f : 0.0f);
+			float score = dist - (tv.EsCasa70 ? 2.5f : 0.0f) - (sentadoViendoEsteTv ? 8.0f : 0.0f);
 			if (score < mejorScore)
 			{
 				mejorScore = score;
@@ -275,7 +308,7 @@ public partial class TvStreamingManager : Node
 		else if (!string.IsNullOrEmpty(CanalActivo))
 		{
 			_tiempoSinVista += stepSec;
-			if (_tiempoSinVista >= 2.5f)
+			if (_tiempoSinVista >= 4.5f)
 			{
 				DetenerStream();
 			}
@@ -316,7 +349,8 @@ public partial class TvStreamingManager : Node
 		{
 			_sessionId++;
 			mySid = _sessionId;
-			_pendingImage = null;
+			_colaFrames.Clear();
+			_acumRitmoFrame = _intervaloFrameSeg;
 			_pcmCola.Clear();
 			_pcmBuffering = true;
 			_cts = new CancellationTokenSource();
@@ -345,7 +379,7 @@ public partial class TvStreamingManager : Node
 			_sessionId++;
 			try { _cts?.Cancel(); } catch { }
 			_cts = null;
-			_pendingImage = null;
+			_colaFrames.Clear();
 			_pcmCola.Clear();
 			_pcmBuffering = true;
 		}
@@ -384,13 +418,14 @@ public partial class TvStreamingManager : Node
 	private async Task WorkerVideoAsync(string baseUrl, string canal, int mySid, CancellationToken ct)
 	{
 		byte[] readBuf = new byte[16384];
-		var acc = new List<byte>(65536);
+		byte[] acc = new byte[262144];
+		int accLen = 0;
 
 		while (!EstaCancelado(mySid, ct))
 		{
 			try
 			{
-				acc.Clear();
+				accLen = 0;
 				using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/video?ch={Uri.EscapeDataString(canal)}");
 				using var resp = await _httpStream.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 				if (!resp.IsSuccessStatusCode)
@@ -407,42 +442,61 @@ public partial class TvStreamingManager : Node
 					int n = await stream.ReadAsync(readBuf, 0, readBuf.Length, readTo.Token).ConfigureAwait(false);
 					if (n <= 0) break;
 
-					for (int i = 0; i < n; i++) acc.Add(readBuf[i]);
-
-					// Extraer frames JPEG (FFD8 .. FFD9)
-					while (true)
+					if (accLen + n > acc.Length)
 					{
-						int soi = BuscarMarcador(acc, 0, 0xFF, 0xD8);
+						int newCap = Math.Max(acc.Length * 2, accLen + n);
+						if (newCap > 1024 * 1024) { accLen = 0; }
+						else Array.Resize(ref acc, newCap);
+					}
+					Buffer.BlockCopy(readBuf, 0, acc, accLen, n);
+					accLen += n;
+
+					// Extraer frames JPEG (FFD8 .. FFD9) sin copias byte-a-byte lentas
+					int cursor = 0;
+					while (cursor < accLen - 1)
+					{
+						int soi = BuscarMarcadorArr(acc, cursor, accLen, 0xFF, 0xD8);
 						if (soi < 0)
 						{
-							if (acc.Count > 2) acc.RemoveRange(0, acc.Count - 2);
+							cursor = Math.Max(0, accLen - 1);
 							break;
 						}
-						if (soi > 0) acc.RemoveRange(0, soi);
-
-						int eoi = BuscarMarcador(acc, 2, 0xFF, 0xD9);
+						int eoi = BuscarMarcadorArr(acc, soi + 2, accLen, 0xFF, 0xD9);
 						if (eoi < 0)
 						{
-							if (acc.Count > 512 * 1024) acc.Clear();
+							cursor = soi;
 							break;
 						}
 
-						int frameLen = eoi + 2;
-						byte[] jpg = acc.GetRange(0, frameLen).ToArray();
-						acc.RemoveRange(0, frameLen);
+						int frameLen = (eoi + 2) - soi;
+						cursor = eoi + 2;
 
 						if (frameLen >= 128)
 						{
+							byte[] jpg = new byte[frameLen];
+							Buffer.BlockCopy(acc, soi, jpg, 0, frameLen);
 							var img = new Image();
 							if (img.LoadJpgFromBuffer(jpg) == Error.Ok)
 							{
 								lock (_lock)
 								{
-									if (_sessionId == mySid) _pendingImage = img;
+									if (_sessionId == mySid)
+									{
+										while (_colaFrames.Count >= MaxFramesCola) _colaFrames.Dequeue();
+										_colaFrames.Enqueue(img);
+									}
 								}
 							}
 						}
 					}
+
+					if (cursor > 0)
+					{
+						int rem = accLen - cursor;
+						if (rem > 0) Buffer.BlockCopy(acc, cursor, acc, 0, rem);
+						accLen = rem;
+					}
+					if (accLen > 512 * 1024) accLen = 0;
 				}
 			}
 			catch (OperationCanceledException)
@@ -458,9 +512,9 @@ public partial class TvStreamingManager : Node
 		}
 	}
 
-	private static int BuscarMarcador(List<byte> buf, int start, byte b0, byte b1)
+	private static int BuscarMarcadorArr(byte[] buf, int start, int len, byte b0, byte b1)
 	{
-		int lim = buf.Count - 1;
+		int lim = len - 1;
 		for (int i = start; i < lim; i++)
 		{
 			if (buf[i] == b0 && buf[i + 1] == b1) return i;
@@ -573,9 +627,11 @@ public partial class TvStreamingManager : Node
 			string url = chEl.TryGetProperty("url", out var uEl) ? uEl.GetString() ?? "" : "";
 			string tunedBy = chEl.TryGetProperty("tuned_by", out var bEl) ? bEl.GetString() ?? "" : "";
 			int viewers = chEl.TryGetProperty("viewers", out var vEl) ? vEl.GetInt32() : 0;
+			int fpsSrv = chEl.TryGetProperty("fps", out var fEl) ? fEl.GetInt32() : 24;
 
 			Callable.From(() =>
 			{
+				if (fpsSrv >= 8 && fpsSrv <= 60) _intervaloFrameSeg = 1.0 / fpsSrv;
 				if (canal == "casa70")
 				{
 					ModoCasa70 = string.IsNullOrEmpty(mode) ? ModoCasa70 : mode;

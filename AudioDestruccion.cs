@@ -97,6 +97,22 @@ public partial class AudioDestruccion : Node
 	private double _ultImpactoArSeg = -10.0;
 	private double _ultSierraArSeg = -10.0;
 
+	// SFX dedicados de tablas podridas y andamios defectuosos en Misión 04 FRANCO (ElevenLabs)
+	private AudioStream _sfxFrancoTablaCruje;
+	private AudioStream _sfxFrancoTablaRompe;
+	private AudioStream _sfxFrancoAndamioCruje;
+	private AudioStream _sfxFrancoAndamioColapsa;
+
+	// SFX dedicados de Parkour: saltos, flips, volteretas, aterrizajes, trepado y empuje (ElevenLabs)
+	private AudioStream _sfxParkourSalto;
+	private AudioStream _sfxParkourFlip;
+	private AudioStream _sfxParkourRoll;
+	private AudioStream _sfxParkourLandSoft;
+	private AudioStream _sfxParkourLandHeavy;
+	private AudioStream _sfxParkourClimb;
+	private AudioStream _sfxParkourEmpujeGolpe;
+	private double _ultEmpujeParkourSeg = -10.0;
+
 	// Audios de Desastres Extremos generados con ElevenLabs API (SFX + Voces TTS + Radio Emergencia Continua)
 	public enum TipoVozDesastre
 	{
@@ -116,7 +132,11 @@ public partial class AudioDestruccion : Node
 		RadioTornado,
 		RadioTerremotoReplicas,
 		RadioIncendiosHumo,
-		RadioHuracan
+		RadioHuracan,
+		RadioHumano1,
+		RadioHumano2,
+		RadioHumano3,
+		RadioHumano4
 	}
 	private AudioStream _sfxDesastreSirena;
 	private AudioStream _sfxDesastreTerremoto;
@@ -145,6 +165,10 @@ public partial class AudioDestruccion : Node
 	private AudioStream _sfxRadioTerremotoReplicas;
 	private AudioStream _sfxRadioIncendiosHumo;
 	private AudioStream _sfxRadioHuracan;
+	private AudioStream _sfxRadioHumano1;
+	private AudioStream _sfxRadioHumano2;
+	private AudioStream _sfxRadioHumano3;
+	private AudioStream _sfxRadioHumano4;
 	private AudioStreamPlayer _canalSirenaDesastre;
 	private AudioStreamPlayer _canalTerremotoDesastre;
 	private AudioStreamPlayer _canalIncendioDesastre;
@@ -332,6 +356,25 @@ public partial class AudioDestruccion : Node
 		_sfxRadioTerremotoReplicas = CargarAudio("res://assets/audio/desastres/desastre_radio_terremoto_replicas.wav") ?? _sfxVozTerremoto;
 		_sfxRadioIncendiosHumo = CargarAudio("res://assets/audio/desastres/desastre_radio_incendios_humo.wav") ?? _sfxVozIncendios;
 		_sfxRadioHuracan = CargarAudio("res://assets/audio/desastres/desastre_radio_huracan.wav");
+		_sfxRadioHumano1 = CargarAudio("res://assets/audio/desastres/desastre_radio_humano_1.wav");
+		_sfxRadioHumano2 = CargarAudio("res://assets/audio/desastres/desastre_radio_humano_2.wav");
+		_sfxRadioHumano3 = CargarAudio("res://assets/audio/desastres/desastre_radio_humano_3.wav");
+		_sfxRadioHumano4 = CargarAudio("res://assets/audio/desastres/desastre_radio_humano_4.wav");
+
+		// SFX reales de tablas podridas y andamios colapsando en Misión 04 FRANCO (ElevenLabs)
+		_sfxFrancoTablaCruje = CargarAudio("res://assets/audio/franco_tabla_cruje.wav") ?? _sfxImpactoCuchillo;
+		_sfxFrancoTablaRompe = CargarAudio("res://assets/audio/franco_tabla_rompe.wav") ?? _sfxDerrumbe;
+		_sfxFrancoAndamioCruje = CargarAudio("res://assets/audio/franco_andamio_cruje.wav") ?? _sfxImpactoPalancaMetal;
+		_sfxFrancoAndamioColapsa = CargarAudio("res://assets/audio/franco_andamio_colapsa.wav") ?? _sfxDerrumbe;
+
+		// SFX reales de Parkour (ElevenLabs)
+		_sfxParkourSalto = CargarAudio("res://assets/audio/parkour_salto_despegue.wav") ?? _sfxPasoPie;
+		_sfxParkourFlip = CargarAudio("res://assets/audio/parkour_flip_whoosh.wav") ?? _sfxParkourSalto;
+		_sfxParkourRoll = CargarAudio("res://assets/audio/parkour_roll_concreto.wav") ?? _sfxPasoPie;
+		_sfxParkourLandSoft = CargarAudio("res://assets/audio/parkour_aterrizaje_suave.wav") ?? _sfxPasoPie;
+		_sfxParkourLandHeavy = CargarAudio("res://assets/audio/parkour_aterrizaje_fuerte.wav") ?? _sfxParkourLandSoft;
+		_sfxParkourClimb = CargarAudio("res://assets/audio/parkour_trepar_borde.wav") ?? _sfxParkourLandSoft;
+		_sfxParkourEmpujeGolpe = CargarAudio("res://assets/audio/parkour_empuje_golpe.wav");
 
 		_canales = new AudioStreamPlayer[24];
 		for (int i = 0; i < _canales.Length; i++)
@@ -586,9 +629,9 @@ public partial class AudioDestruccion : Node
 	/// [0] M16A2, [1] Dual Deagle, [2] Dual SMGs, [3] Sniper .50 Cal, [4] Minigun, [7] Twin DShK, [16] Revólver .44.
 	/// Si posMundo viene definido (jugador remoto), aplica atenuación realista por distancia.
 	/// </summary>
-	public void ReproducirDisparoArma(int armaSlot, Vector3? posMundo = null)
+	public void ReproducirDisparoArma(int armaSlot, Vector3? posMundo = null, float boostDemencia = 0.0f, int nivelDemencia = 1, bool silenciado = false)
 	{
-		float d = CalcularFactorDistancia(posMundo, distMax: 165.0f, distRef: 18.0f);
+		float d = CalcularFactorDistancia(posMundo, distMax: silenciado ? 42.0f : 165.0f, distRef: silenciado ? 8.0f : 18.0f);
 		if (d <= 0.01f) return;
 
 		AudioStream clip;
@@ -596,10 +639,10 @@ public partial class AudioDestruccion : Node
 		float pitch;
 		switch (armaSlot)
 		{
-			case 0: // M16A2 (tiroAtiro.wav)
+			case 0: // M16A2 (tiroAtiro.wav) — en COLISIÓN AR escala volumen + peso grave con la racha de demencia (y baja si merma!)
 				clip = _sfxRifle;
-				volMaxDb = -2.5f;
-				pitch = (float)GD.RandRange(0.97, 1.03);
+				volMaxDb = Mathf.Clamp(-2.5f + boostDemencia * 5.6f, -6.5f, 3.4f);
+				pitch = Mathf.Clamp((float)GD.RandRange(0.97, 1.03) - boostDemencia * 0.22f, 0.72f, 1.16f);
 				break;
 			case 1: // Dual Desert Eagle (desert-eagle-90136.mp3)
 				clip = _sfxDeagle ?? _sfxRifle;
@@ -637,8 +680,24 @@ public partial class AudioDestruccion : Node
 				pitch = (float)GD.RandRange(0.96, 1.05);
 				break;
 		}
+		if (silenciado)
+		{
+			volMaxDb -= 10.5f;
+			pitch = Mathf.Clamp(pitch * 1.48f, 1.32f, 1.74f);
+		}
 		float vol = posMundo.HasValue ? Mathf.Lerp(-26.0f, volMaxDb, d) : volMaxDb;
 		Reproducir(clip, vol, pitch);
+		// En MK-3 / MK-4 de COLISIÓN AR: añadir capa pesada .50 cal / DShK al rifle para un rugido brutal!
+		if (armaSlot == 0 && !posMundo.HasValue && nivelDemencia >= 3)
+		{
+			AudioStream capaPesada = _sfxSniper50 ?? _sfxCanonTanque ?? _sfxDeagle;
+			if (capaPesada != null)
+			{
+				float volCapa = nivelDemencia >= 4 ? -0.4f : -3.4f;
+				float pitCapa = nivelDemencia >= 4 ? (float)GD.RandRange(0.84, 0.94) : (float)GD.RandRange(0.96, 1.06);
+				Reproducir(capaPesada, volCapa, pitCapa);
+			}
+		}
 	}
 
 	/// <summary>
@@ -972,6 +1031,22 @@ public partial class AudioDestruccion : Node
 			: Mathf.Lerp(-13.0f, -2.5f, (d - 0.30f) / 0.70f);
 		Reproducir(_sfxDerrumbe, vol, (float)GD.RandRange(0.85, 1.02));
 	}
+	public void ReproducirPuenteCruje(bool esMadera, Vector3? posMundo = null)
+	{
+		var clip = esMadera ? _sfxFrancoTablaCruje : _sfxFrancoAndamioCruje;
+		if (clip == null) return;
+		float d = CalcularFactorDistancia(posMundo, distMax: 50.0f, distRef: 10.0f);
+		if (d <= 0.01f) return;
+		Reproducir(clip, Mathf.Lerp(-22.0f, -1.5f, d), (float)GD.RandRange(0.94, 1.08));
+	}
+	public void ReproducirPuenteColapsa(bool esMadera, Vector3? posMundo = null)
+	{
+		var clip = esMadera ? _sfxFrancoTablaRompe : _sfxFrancoAndamioColapsa;
+		if (clip == null) return;
+		float d = CalcularFactorDistancia(posMundo, distMax: 75.0f, distRef: 14.0f);
+		if (d <= 0.01f) return;
+		Reproducir(clip, Mathf.Lerp(-22.0f, -0.5f, d), (float)GD.RandRange(0.92, 1.06));
+	}
 	public void ReproducirC4Beep() => Reproducir(_sfxC4Beep, -8.0f, 1.0f);
 	public void ReproducirDisparoEnemigo(float escalaDist = 1.0f) =>
 		Reproducir(_sfxEnemigoDisparo, Mathf.Lerp(-22.0f, -8.0f, Mathf.Clamp(escalaDist, 0.0f, 1.0f)), (float)GD.RandRange(0.88, 1.12));
@@ -1255,6 +1330,11 @@ public partial class AudioDestruccion : Node
 		SetLoop(_canalEclipseDesastre, _sfxDesastreEclipse, eclipse01, -24.0f, -5.0f);
 	}
 
+	/// <summary>
+	/// Candado exclusivo de radio: impide al 100% que dos voces hablen a la vez cuando la radio de misión tiene prioridad.
+	/// </summary>
+	public bool BloquearVozDesastrePorMision { get; set; } = false;
+
 	public void DetenerVozDesastre()
 	{
 		if (_canalVozDesastre != null && _canalVozDesastre.Playing)
@@ -1265,7 +1345,7 @@ public partial class AudioDestruccion : Node
 
 	public float ReproducirVozDesastre(TipoVozDesastre tipo)
 	{
-		if (_canalVozDesastre == null) return 0.0f;
+		if (_canalVozDesastre == null || BloquearVozDesastrePorMision) return 0.0f;
 		AudioStream clip = tipo switch
 		{
 			TipoVozDesastre.Meteorito => _sfxVozMeteorito,
@@ -1285,6 +1365,10 @@ public partial class AudioDestruccion : Node
 			TipoVozDesastre.RadioTerremotoReplicas => _sfxRadioTerremotoReplicas,
 			TipoVozDesastre.RadioIncendiosHumo => _sfxRadioIncendiosHumo,
 			TipoVozDesastre.RadioHuracan => _sfxRadioHuracan,
+			TipoVozDesastre.RadioHumano1 => _sfxRadioHumano1,
+			TipoVozDesastre.RadioHumano2 => _sfxRadioHumano2,
+			TipoVozDesastre.RadioHumano3 => _sfxRadioHumano3,
+			TipoVozDesastre.RadioHumano4 => _sfxRadioHumano4,
 			_ => null
 		};
 		if (clip == null) return 0.0f;
@@ -1526,10 +1610,50 @@ public partial class AudioDestruccion : Node
 
 	public void ReproducirAterrizajePie(float velCaida)
 	{
-		if (_sfxPasoPie == null) return;
 		float intensidad = Mathf.Clamp((velCaida - 2.0f) / 8.0f, 0.15f, 1.0f);
-		float vol = Mathf.Lerp(-9.5f, -3.5f, intensidad);
-		Reproducir(_sfxPasoPie, vol, Mathf.Lerp(0.86f, 0.72f, intensidad));
+		bool fuerte = velCaida >= 7.6f;
+		AudioStream clip = fuerte ? (_sfxParkourLandHeavy ?? _sfxPasoPie) : (_sfxParkourLandSoft ?? _sfxPasoPie);
+		if (clip == null) return;
+		float vol = fuerte ? Mathf.Lerp(-6.0f, -1.5f, intensidad) : Mathf.Lerp(-9.5f, -4.5f, intensidad);
+		float pitch = fuerte ? (float)GD.RandRange(0.92, 1.04) : (float)GD.RandRange(0.95, 1.08);
+		Reproducir(clip, vol, pitch);
+	}
+
+	public void ReproducirSaltoParkour(bool esAcrobatico = false)
+	{
+		if (_sfxParkourSalto != null)
+		{
+			Reproducir(_sfxParkourSalto, esAcrobatico ? -5.5f : -8.5f, (float)GD.RandRange(0.95, 1.08));
+		}
+		if (esAcrobatico && _sfxParkourFlip != null)
+		{
+			EncolarDiferido(0.08f, _sfxParkourFlip, -4.2f, (float)GD.RandRange(0.94, 1.08));
+		}
+	}
+
+	public void ReproducirRollParkour()
+	{
+		if (_sfxParkourRoll != null)
+		{
+			Reproducir(_sfxParkourRoll, -4.8f, (float)GD.RandRange(0.94, 1.06));
+		}
+	}
+
+	public void ReproducirClimbParkour()
+	{
+		if (_sfxParkourClimb != null)
+		{
+			Reproducir(_sfxParkourClimb, -5.5f, (float)GD.RandRange(0.95, 1.06));
+		}
+	}
+
+	public void ReproducirGolpeEmpujeParkour()
+	{
+		if (_sfxParkourEmpujeGolpe == null) return;
+		double ahora = Time.GetTicksMsec() * 0.001;
+		if (ahora - _ultEmpujeParkourSeg < 0.55) return;
+		_ultEmpujeParkourSeg = ahora;
+		Reproducir(_sfxParkourEmpujeGolpe, -3.5f, (float)GD.RandRange(0.94, 1.08));
 	}
 	public void ReproducirChispaElectrica(Vector3? posMundo = null)
 	{

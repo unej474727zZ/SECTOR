@@ -20,7 +20,7 @@ public partial class MenuArmasHolografico : Control
 	private static readonly Color ColGlassCard = new Color(0.04f, 0.06f, 0.10f, 0.56f);
 	private static readonly Color ColGlassActive = new Color(0.12f, 0.11f, 0.04f, 0.68f);
 
-	private static readonly Vector2 PanelBaseSize = new Vector2(724.0f, 418.0f);
+	private static readonly Vector2 PanelBaseSize = new Vector2(724.0f, 504.0f);
 	private const int WeaponCount = 19;
 
 	private readonly struct WeaponSpec
@@ -90,6 +90,15 @@ public partial class MenuArmasHolografico : Control
 	private Button _btnCardRight;
 	private Button _btnNext;
 	private Button _btnClose;
+	private Button _btnShopMedkit;
+	private Button _btnShopDrink;
+	private Button _btnShopHpMax;
+	private Button _btnShopEnMax;
+	private Button _btnArmSil;
+	private Button _btnArmMag;
+	private Button _btnArmOpt;
+	private Button _btnArmCmp;
+	private Button _btnArmSkin;
 	private readonly List<Button> _slotButtons = new();
 	private readonly List<(Button Btn, Action Act)> _hitActions = new();
 
@@ -260,8 +269,131 @@ public partial class MenuArmasHolografico : Control
 			_slotButtons.Add(sb);
 		}
 
+		// Barra inferior de Tienda & Mejoras ($) dentro del mismo menú [F6] (0 teclas extra!)
+		_btnShopMedkit = CrearHitButton("BtnShopMedkit", ObtenerRectShop(0), () =>
+		{
+			if (_jugador == null) return;
+			_jugador.ComprarBotiquinEnTienda(out string msg);
+			MostrarAvisoShop(msg);
+			_menuCanvas?.QueueRedraw();
+		});
+		_btnShopDrink = CrearHitButton("BtnShopDrink", ObtenerRectShop(1), () =>
+		{
+			if (_jugador == null) return;
+			_jugador.ComprarBebidaEnergiaEnTienda(out string msg);
+			MostrarAvisoShop(msg);
+			_menuCanvas?.QueueRedraw();
+		});
+		_btnShopHpMax = CrearHitButton("BtnShopHpMax", ObtenerRectShop(2), () =>
+		{
+			if (_jugador == null) return;
+			if (Sector5SaveManager.ComprarMejoraSalud(out string msg))
+			{
+				_jugador.AplicarMejorasEstadisticasGuardadas();
+			}
+			MostrarAvisoShop(msg);
+			_menuCanvas?.QueueRedraw();
+		});
+		_btnShopEnMax = CrearHitButton("BtnShopEnMax", ObtenerRectShop(3), () =>
+		{
+			if (_jugador == null) return;
+			if (Sector5SaveManager.ComprarMejoraEnergia(out string msg))
+			{
+				_jugador.AplicarMejorasEstadisticasGuardadas();
+			}
+			MostrarAvisoShop(msg);
+			_menuCanvas?.QueueRedraw();
+		});
+
+		// Barra de Armería Rápida (Silenciador, Cargador Ext., Mira+Láser, Compensador, Skin) en el menú [F6]
+		_btnArmSil = CrearHitButton("BtnArmSil", ObtenerRectArmeria(0), () => AccionAccesorioEnF6(Sector5SaveManager.TipoAccesorioArma.Silenciador));
+		_btnArmMag = CrearHitButton("BtnArmMag", ObtenerRectArmeria(1), () => AccionAccesorioEnF6(Sector5SaveManager.TipoAccesorioArma.CargadorExt));
+		_btnArmOpt = CrearHitButton("BtnArmOpt", ObtenerRectArmeria(2), () => AccionAccesorioEnF6(Sector5SaveManager.TipoAccesorioArma.MiraLaser));
+		_btnArmCmp = CrearHitButton("BtnArmCmp", ObtenerRectArmeria(3), () => AccionAccesorioEnF6(Sector5SaveManager.TipoAccesorioArma.Compensador));
+		_btnArmSkin = CrearHitButton("BtnArmSkin", ObtenerRectArmeria(4), CiclarSkinEnF6);
+
 		// Cerrar en esquina superior IZQUIERDA (alejado de BINOC/CLIMA/FIGHT/ARMAS en móvil y con prioridad máxima)
 		_btnClose = CrearHitButton("BtnArsenalClose", new Rect2(6.0f, 2.0f, 84.0f, 28.0f), () => EstablecerAbierto(false));
+	}
+
+	private int ObtenerArmaObjetivoArmeriaF6()
+	{
+		if (_jugador != null && GodotObject.IsInstanceValid(_jugador) && _jugador.EnModoKatanaFight) return 19;
+		return ObtenerArmaActiva();
+	}
+
+	private void AccionAccesorioEnF6(Sector5SaveManager.TipoAccesorioArma tipo)
+	{
+		int w = ObtenerArmaObjetivoArmeriaF6();
+		bool admite = tipo switch
+		{
+			Sector5SaveManager.TipoAccesorioArma.Silenciador => Sector5SaveManager.ArmaAdmiteSilenciador(w),
+			Sector5SaveManager.TipoAccesorioArma.CargadorExt => Sector5SaveManager.ArmaAdmiteCargadorExt(w),
+			Sector5SaveManager.TipoAccesorioArma.MiraLaser => Sector5SaveManager.ArmaAdmiteMiraLaser(w),
+			_ => Sector5SaveManager.ArmaAdmiteCompensador(w),
+		};
+		if (!admite)
+		{
+			MostrarAvisoShop("Este accesorio no aplica al arma seleccionada");
+			return;
+		}
+		if (Sector5SaveManager.ComprarOAlternarAccesorio(w, tipo, out string msg))
+		{
+			_jugador?.RefrescarAccesoriosArmasEnVivo();
+		}
+		MostrarAvisoShop(msg);
+		_menuCanvas?.QueueRedraw();
+	}
+
+	private void CiclarSkinEnF6()
+	{
+		int w = ObtenerArmaObjetivoArmeriaF6();
+		if (w == 19)
+		{
+			int nextE = Mathf.PosMod(Sector5SaveManager.ObtenerConfigArma(19).KatanaEstelaIdx + 1, Sector5SaveManager.EstelasKatana.Length);
+			if (Sector5SaveManager.ComprarOEquiparEstelaKatana(nextE, out string msgE))
+				_jugador?.RefrescarAccesoriosArmasEnVivo();
+			MostrarAvisoShop(msgE);
+			_menuCanvas?.QueueRedraw();
+			return;
+		}
+		int nextS = Mathf.PosMod(Sector5SaveManager.ObtenerConfigArma(w).SkinIdx + 1, Sector5SaveManager.SkinsArma.Length);
+		if (Sector5SaveManager.ComprarOEquiparSkinArma(w, nextS, out string msg))
+		{
+			_jugador?.RefrescarAccesoriosArmasEnVivo();
+		}
+		MostrarAvisoShop(msg);
+		_menuCanvas?.QueueRedraw();
+	}
+
+	private static Rect2 ObtenerRectArmeria(int idx)
+	{
+		const float w = 136.0f;
+		const float h = 34.0f;
+		const float gap = 6.0f;
+		float totalW = 5.0f * w + 4.0f * gap;
+		float startX = (PanelBaseSize.X - totalW) * 0.5f;
+		return new Rect2(startX + idx * (w + gap), 464.0f, w, h);
+	}
+
+	private string _ultimoAvisoShop = "";
+	private float _timerAvisoShop = 0.0f;
+
+	private void MostrarAvisoShop(string msg)
+	{
+		_ultimoAvisoShop = msg ?? "";
+		_timerAvisoShop = 3.2f;
+		_menuCanvas?.QueueRedraw();
+	}
+
+	private static Rect2 ObtenerRectShop(int idx)
+	{
+		const float w = 172.0f;
+		const float h = 36.0f;
+		const float gap = 6.0f;
+		float totalW = 4.0f * w + 3.0f * gap;
+		float startX = (PanelBaseSize.X - totalW) * 0.5f;
+		return new Rect2(startX + idx * (w + gap), 422.0f, w, h);
 	}
 
 	private Button CrearHitButton(string bname, Rect2 rect, Action alPulsar)
@@ -367,7 +499,16 @@ public partial class MenuArmasHolografico : Control
 	{
 		if (_jugador == null || !GodotObject.IsInstanceValid(_jugador)) return;
 		int cur = ObtenerArmaActiva();
-		int nextIdx = Mathf.PosMod(cur + dir, WeaponCount);
+		int nextIdx = cur;
+		for (int i = 1; i <= WeaponCount; i++)
+		{
+			int cand = Mathf.PosMod(cur + dir * i, WeaponCount);
+			if (_jugador.EsArmaPermitidaEnMision((Jugador.ArmaTipo)cand))
+			{
+				nextIdx = cand;
+				break;
+			}
+		}
 		_carouselSlide = dir;
 		_jugador.SeleccionarArmaPorIndiceMovil(nextIdx);
 		_menuCanvas?.QueueRedraw();
@@ -376,21 +517,46 @@ public partial class MenuArmasHolografico : Control
 	private void SeleccionarArmaDirecta(int targetIdx)
 	{
 		if (_jugador == null || !GodotObject.IsInstanceValid(_jugador)) return;
+		if (!_jugador.EsArmaPermitidaEnMision((Jugador.ArmaTipo)targetIdx)) return;
+		if (_jugador.EnMundoAbiertoEconomia && !_jugador.ModoSandbox && !Sector5SaveManager.PoseeArmaEnOpen(targetIdx))
+		{
+			if (!Sector5SaveManager.ComprarArmaEnOpen(targetIdx, out string msg))
+			{
+				MostrarAvisoShop(msg);
+				return;
+			}
+			MostrarAvisoShop(msg);
+		}
 		int cur = ObtenerArmaActiva();
 		if (targetIdx != cur)
 		{
 			_carouselSlide = targetIdx > cur ? 1.0f : -1.0f;
-			_jugador.SeleccionarArmaPorIndiceMovil(targetIdx);
 		}
+		// SIEMPRE equipar (incluso si ya era el slot activo tras salir a Casual/Fight/Samurai!)
+		_jugador.SeleccionarArmaPorIndiceMovil(targetIdx);
 		_menuCanvas?.QueueRedraw();
-		if (!_esMovil)
-		{
-			EstablecerAbierto(false);
-		}
+		EstablecerAbierto(false);
 	}
 
 	private void AlPulsarCentro()
 	{
+		if (_jugador != null && GodotObject.IsInstanceValid(_jugador))
+		{
+			int cur = ObtenerArmaActiva();
+			if (_jugador.EsArmaPermitidaEnMision((Jugador.ArmaTipo)cur))
+			{
+				if (_jugador.EnMundoAbiertoEconomia && !_jugador.ModoSandbox && !Sector5SaveManager.PoseeArmaEnOpen(cur))
+				{
+					if (!Sector5SaveManager.ComprarArmaEnOpen(cur, out string msg))
+					{
+						MostrarAvisoShop(msg);
+						return;
+					}
+					MostrarAvisoShop(msg);
+				}
+				_jugador.SeleccionarArmaPorIndiceMovil(cur);
+			}
+		}
 		EstablecerAbierto(false);
 	}
 
@@ -476,6 +642,10 @@ public partial class MenuArmasHolografico : Control
 
 		ActualizarInerciaFlotante(dt);
 		ActualizarPosicionPanel();
+		if (_timerAvisoShop > 0.0f)
+		{
+			_timerAvisoShop = Mathf.Max(0.0f, _timerAvisoShop - dt);
+		}
 
 		if (Mathf.Abs(_carouselSlide) > 0.005f)
 		{
@@ -543,12 +713,21 @@ public partial class MenuArmasHolografico : Control
 		DibujarBrackets(_menuCanvas, outerRect, 18.0f, ColWhiteNeon, 1.8f);
 		_menuCanvas.DrawLine(new Vector2(14.0f, 32.0f), new Vector2(sz.X - 14.0f, 32.0f), new Color(0.95f, 0.98f, 1.0f, 0.22f), 1.0f);
 
-		// Encabezado superior: botón [ X CERRAR ] a la izquierda (libre de botones superiores del HUD móvil)
+		// Encabezado superior: botón [ X CERRAR ] a la izquierda + Saldo ($) y Deuda a la derecha
 		var closeR = new Rect2(8.0f, 3.0f, 80.0f, 25.0f);
 		_menuCanvas.DrawRect(closeR, new Color(0.58f, 0.10f, 0.12f, 0.78f), true);
 		_menuCanvas.DrawRect(closeR, ColGoldMilitary, false, 1.4f);
 		_menuCanvas.DrawString(font, new Vector2(16.0f, 20.0f), "[ X ] CERRAR", HorizontalAlignment.Left, -1, 10, ColWhiteBright);
-		_menuCanvas.DrawString(font, new Vector2(98.0f, 21.0f), "ARSENAL HOLOGRÁFICO  //  CARRUSEL + ACCESO DIRECTO [1-19]", HorizontalAlignment.Left, -1, 11, ColWhiteNeon);
+
+		string saldoHdr = Sector5SaveManager.EsModoAdmin
+			? $"👑 ADMIN (TODO LIBERADO)  //  SALDO: ${Sector5SaveManager.Dolares:N0}"
+			: (Sector5SaveManager.TieneDeudaHospital
+				? $"SALDO: ${Sector5SaveManager.Dolares:N0}  |  🏥 DEUDA: -${Sector5SaveManager.DeudaHospitalUsd:N0} ({Sector5SaveManager.FormatearTiempoRestanteDeuda()})"
+				: $"ARSENAL & TIENDA  //  SALDO: ${Sector5SaveManager.Dolares:N0}  ·  {Sector5SaveManager.ObtenerRangoActual()}");
+		Color colHdr = Sector5SaveManager.EsModoAdmin
+			? ColGoldMilitary
+			: (Sector5SaveManager.TieneDeudaHospital ? new Color(1.0f, 0.68f, 0.28f) : new Color(0.36f, 1.0f, 0.62f));
+		_menuCanvas.DrawString(font, new Vector2(98.0f, 21.0f), _timerAvisoShop > 0.0f ? _ultimoAvisoShop : saldoHdr, HorizontalAlignment.Left, -1, 11, _timerAvisoShop > 0.0f ? ColGoldMilitary : colHdr);
 
 		// 2. Flechas laterales del Carrusel (◄ y ►)
 		DibujarFlechaCarrusel(_menuCanvas, new Rect2(8.0f, 62.0f, 44.0f, 140.0f), true);
@@ -567,12 +746,52 @@ public partial class MenuArmasHolografico : Control
 		// Línea divisoria hacia la barra directa de 15 armas
 		_menuCanvas.DrawLine(new Vector2(14.0f, 236.0f), new Vector2(sz.X - 14.0f, 236.0f), new Color(1.0f, 0.88f, 0.20f, 0.28f), 1.0f);
 
-		// 5. Barra Inferior de Acceso Directo a las 15 Armas (2 filas centradas)
+		// 5. Barra Inferior de Acceso Directo a las 19 Armas (2 filas centradas)
 		for (int i = 0; i < WeaponCount; i++)
 		{
 			Rect2 srect = ObtenerRectSlot(i);
 			DibujarTarjetaSlot(_menuCanvas, font, srect, i, i == curIdx);
 		}
+
+		// 6. Barra de Tienda / Mejoras ($) al fondo
+		_menuCanvas.DrawLine(new Vector2(14.0f, 416.0f), new Vector2(sz.X - 14.0f, 416.0f), new Color(0.32f, 1.0f, 0.62f, 0.34f), 1.0f);
+		DibujarBotonShop(_menuCanvas, font, ObtenerRectShop(0), "✚ BOTIQUÍN", $"${Sector5SaveManager.PrecioBotiquinUsd:N0}", Sector5SaveManager.Dolares >= Sector5SaveManager.PrecioBotiquinUsd, new Color(0.14f, 0.72f, 0.42f));
+		DibujarBotonShop(_menuCanvas, font, ObtenerRectShop(1), "⚡ BEBIDA +65⚡", $"${Sector5SaveManager.PrecioBebidaEnergiaUsd:N0}", Sector5SaveManager.Dolares >= Sector5SaveManager.PrecioBebidaEnergiaUsd, new Color(0.12f, 0.56f, 0.88f));
+		bool hpMaxFull = Sector5SaveManager.Datos.NivelSaludMax >= Sector5SaveManager.MaxNivelSalud;
+		int pHp = Sector5SaveManager.ObtenerPrecioMejoraSalud();
+		DibujarBotonShop(_menuCanvas, font, ObtenerRectShop(2), hpMaxFull ? "❤ HP MÁX (200)" : $"❤ +20 HP ({Sector5SaveManager.ObtenerSaludMaxima():F0})", hpMaxFull ? "TOPE" : $"${pHp:N0}", !hpMaxFull && Sector5SaveManager.Dolares >= pHp, new Color(0.84f, 0.24f, 0.28f));
+		bool enMaxFull = Sector5SaveManager.Datos.NivelEnergiaMax >= Sector5SaveManager.MaxNivelEnergia;
+		int pEn = Sector5SaveManager.ObtenerPrecioMejoraEnergia();
+		DibujarBotonShop(_menuCanvas, font, ObtenerRectShop(3), enMaxFull ? "⚡ EN MÁX (200)" : $"⚡ +25 EN ({Sector5SaveManager.ObtenerEnergiaMaxima():F0})", enMaxFull ? "TOPE" : $"${pEn:N0}", !enMaxFull && Sector5SaveManager.Dolares >= pEn, new Color(0.88f, 0.62f, 0.12f));
+
+		// 7. Barra de Accesorios 3D y Skin del arma seleccionada (Armería rápida en partida)
+		int wArm = ObtenerArmaObjetivoArmeriaF6();
+		var cfgArm = Sector5SaveManager.ObtenerConfigArma(wArm);
+		bool adminArm = Sector5SaveManager.EsModoAdmin;
+		void DibAcc(int idxBtn, bool adm, bool comp, bool eq, string tit, int precio)
+		{
+			string sub = !adm ? "N/A" : (eq ? "✔ ACTIVO" : (comp || adminArm ? "OFF · TOCAR" : $"${precio}"));
+			Color col = !adm ? new Color(0.35f, 0.38f, 0.44f) : (eq ? new Color(0.24f, 0.96f, 0.54f) : new Color(0.95f, 0.74f, 0.18f));
+			DibujarBotonShop(_menuCanvas, font, ObtenerRectArmeria(idxBtn), tit, sub, adm && (eq || comp || adminArm || Sector5SaveManager.Dolares >= precio), col);
+		}
+		DibAcc(0, Sector5SaveManager.ArmaAdmiteSilenciador(wArm), cfgArm.SilenciadorComprado, cfgArm.SilenciadorEquipado, "🔇 SILENCIADOR", Sector5SaveManager.PrecioSilenciadorUsd);
+		DibAcc(1, Sector5SaveManager.ArmaAdmiteCargadorExt(wArm), cfgArm.CargadorExtComprado, cfgArm.CargadorExtEquipado, "🔋 +50% MAG", Sector5SaveManager.PrecioCargadorExtUsd);
+		DibAcc(2, Sector5SaveManager.ArmaAdmiteMiraLaser(wArm), cfgArm.MiraLaserComprada, cfgArm.MiraLaserEquipada, "🎯 MIRA+LÁSER", Sector5SaveManager.PrecioMiraLaserUsd);
+		DibAcc(3, Sector5SaveManager.ArmaAdmiteCompensador(wArm), cfgArm.CompensadorComprado, cfgArm.CompensadorEquipado, "🔥 COMPENS.", Sector5SaveManager.PrecioCompensadorUsd);
+		string skinSub = wArm == 19
+			? Sector5SaveManager.EstelasKatana[Mathf.Clamp(cfgArm.KatanaEstelaIdx, 0, Sector5SaveManager.EstelasKatana.Length - 1)].Nombre
+			: Sector5SaveManager.SkinsArma[Mathf.Clamp(cfgArm.SkinIdx, 0, Sector5SaveManager.SkinsArma.Length - 1)].Nombre;
+		DibujarBotonShop(_menuCanvas, font, ObtenerRectArmeria(4), wArm == 19 ? "⚔ ESTELA ▶" : "🎨 SKIN ▶", skinSub, true, new Color(0.76f, 0.42f, 0.98f));
+	}
+
+	private static void DibujarBotonShop(Control canvas, Font font, Rect2 rect, string titulo, string precio, bool accesible, Color acento)
+	{
+		Color bg = accesible ? new Color(acento.R * 0.26f, acento.G * 0.26f, acento.B * 0.26f, 0.78f) : new Color(0.05f, 0.06f, 0.09f, 0.60f);
+		Color bd = accesible ? acento : ColSilverDim;
+		canvas.DrawRect(rect, bg, true);
+		canvas.DrawRect(rect, bd, false, accesible ? 1.6f : 1.0f);
+		canvas.DrawString(font, rect.Position + new Vector2(8.0f, 15.0f), titulo, HorizontalAlignment.Left, -1, 10, accesible ? ColWhiteBright : ColSilver);
+		canvas.DrawString(font, rect.Position + new Vector2(8.0f, 30.0f), precio, HorizontalAlignment.Left, -1, 10, accesible ? ColGoldMilitary : new Color(0.85f, 0.42f, 0.36f, 0.85f));
 	}
 
 	private static void DibujarFlechaCarrusel(Control canvas, Rect2 rect, bool isLeft)
@@ -615,7 +834,14 @@ public partial class MenuArmasHolografico : Control
 		DibujarBrackets(canvas, rect, 14.0f, ColGoldMilitary, 2.2f);
 
 		canvas.DrawString(font, rect.Position + new Vector2(12.0f, 19.0f), $"SLOT [{wIdx + 1:D2}]  //  {spec.Tag}", HorizontalAlignment.Left, -1, 10, ColGoldMilitary);
-		canvas.DrawString(font, rect.Position + new Vector2(rect.Size.X - 86.0f, 19.0f), "[ EQUIPADA ]", HorizontalAlignment.Left, -1, 10, ColWhiteBright);
+		bool bloqueadaOpen = _jugador != null && GodotObject.IsInstanceValid(_jugador) && _jugador.EnMundoAbiertoEconomia && !_jugador.ModoSandbox && !Sector5SaveManager.PoseeArmaEnOpen(wIdx);
+		bool armaEnMano = !bloqueadaOpen && _jugador != null && GodotObject.IsInstanceValid(_jugador) && !_jugador.EnModoCasual && !_jugador.EnModoKungFu;
+		int precioC = Sector5SaveManager.ObtenerPrecioArma(wIdx);
+		string badgeEstado = bloqueadaOpen ? $"[ COMPRAR ${precioC:N0} ]" : (armaEnMano ? "[ EQUIPADA ]" : "[ EQUIPAR ]");
+		Color colBadge = bloqueadaOpen
+			? (Sector5SaveManager.Dolares >= precioC ? new Color(0.36f, 1.0f, 0.56f) : new Color(1.0f, 0.46f, 0.42f))
+			: (armaEnMano ? ColWhiteBright : ColGoldMilitary);
+		canvas.DrawString(font, rect.Position + new Vector2(rect.Size.X - (bloqueadaOpen ? 124.0f : 86.0f), 19.0f), badgeEstado, HorizontalAlignment.Left, -1, 10, colBadge);
 
 		float pulse = 1.0f + 0.025f * Mathf.Sin((float)Time.GetTicksMsec() * 0.006f);
 		Vector2 iconCenter = rect.Position + new Vector2(rect.Size.X * 0.5f, rect.Size.Y * 0.45f);
@@ -650,9 +876,16 @@ public partial class MenuArmasHolografico : Control
 		float iconSc = rect.Size.X < 70.0f ? 0.49f : 0.54f;
 		DibujarSiluetaArma(canvas, wIdx, iconC, iconSc, silCol, accCol);
 
+		bool bloqueadaSlot = _jugador != null && GodotObject.IsInstanceValid(_jugador) && _jugador.EnMundoAbiertoEconomia && !_jugador.ModoSandbox && !Sector5SaveManager.PoseeArmaEnOpen(wIdx);
+		int precioSlot = Sector5SaveManager.ObtenerPrecioArma(wIdx);
+		bool alcanzableSlot = Sector5SaveManager.Dolares >= precioSlot;
 		int shortFs = rect.Size.X < 70.0f ? 9 : 10;
-		canvas.DrawString(font, rect.Position + new Vector2(4.0f, rect.Size.Y - 17.0f), spec.Short, HorizontalAlignment.Left, -1, shortFs, (isActive || isHover) ? ColGoldMilitary : ColWhiteBright);
-		canvas.DrawString(font, rect.Position + new Vector2(4.0f, rect.Size.Y - 4.0f), ObtenerMunicionCorta(wIdx), HorizontalAlignment.Left, -1, 8, ColSilver);
+		canvas.DrawString(font, rect.Position + new Vector2(4.0f, rect.Size.Y - 17.0f), spec.Short, HorizontalAlignment.Left, -1, shortFs, bloqueadaSlot ? ColSilver : ((isActive || isHover) ? ColGoldMilitary : ColWhiteBright));
+		string pieSlot = bloqueadaSlot ? $"${precioSlot:N0}" : ObtenerMunicionCorta(wIdx);
+		Color colPie = bloqueadaSlot
+			? (alcanzableSlot ? new Color(0.36f, 1.0f, 0.56f) : new Color(1.0f, 0.44f, 0.40f, 0.88f))
+			: ColSilver;
+		canvas.DrawString(font, rect.Position + new Vector2(4.0f, rect.Size.Y - 4.0f), pieSlot, HorizontalAlignment.Left, -1, 8, colPie);
 	}
 
 	private string ObtenerMunicionCorta(int wIdx)

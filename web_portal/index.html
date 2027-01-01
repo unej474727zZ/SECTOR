@@ -713,6 +713,162 @@
       color: #e2e8f0;
     }
 
+    /* ================= AR / VR SHOWCASE & TABS ================= */
+    .arvr-showcase {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .arvr-showcase > * {
+      width: 100%;
+    }
+    .arvr-tabs-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      overflow: hidden;
+      box-shadow: var(--shadow-xl);
+    }
+    .arvr-tablist {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scroll-snap-type: inline proximity;
+      scrollbar-width: none;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.18);
+      background: rgba(2, 6, 23, 0.72);
+      padding: 0 12px;
+      gap: 6px;
+    }
+    .arvr-tablist::-webkit-scrollbar { display: none; }
+    .arvr-tab {
+      position: relative;
+      flex: none;
+      scroll-snap-align: start;
+      padding: 15px 18px;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      min-block-size: 46px;
+      transition: color 0.16s ease;
+    }
+    .arvr-tab:hover { color: #fff; }
+    .arvr-tab[aria-selected="true"] {
+      color: var(--cyan);
+    }
+    .arvr-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 10px 0;
+      border-block-end: 3px solid var(--cyan);
+    }
+    .arvr-panels {
+      display: grid;
+    }
+    .arvr-panel {
+      grid-area: 1 / 1;
+    }
+    .arvr-panel-inner {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      gap: 26px;
+      padding: 24px;
+      align-items: start;
+    }
+    .arvr-media-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .arvr-media-box {
+      position: relative;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      background: #02050a;
+      aspect-ratio: 16 / 9;
+    }
+    .arvr-media-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .arvr-info h3 {
+      font-size: clamp(1.2rem, 2.2vw, 1.55rem);
+      font-weight: 900;
+      margin: 10px 0 8px;
+      line-height: 1.15;
+    }
+    .arvr-info p {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.52;
+    }
+    .arvr-steps {
+      list-style: none;
+      counter-reset: arstep;
+      display: grid;
+      gap: 8px;
+      margin: 14px 0 0;
+    }
+    .arvr-steps li {
+      counter-increment: arstep;
+      display: grid;
+      grid-template-columns: 22px minmax(0, 1fr);
+      align-items: start;
+      gap: 10px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: #e2e8f0;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: rgba(2, 6, 23, 0.55);
+      border: 1px solid rgba(56, 189, 248, 0.14);
+    }
+    .arvr-steps li::before {
+      content: counter(arstep);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #020617;
+      background: linear-gradient(135deg, var(--cyan), #34d399);
+      margin-top: 1px;
+    }
+    .arvr-quickstart {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      align-items: stretch;
+    }
+    .qs-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px 22px;
+    }
+    .qs-num {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--cyan);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .qs-card h3 { font-size: 16px; font-weight: 850; margin-bottom: 6px; }
+    .qs-card p { font-size: 13.5px; color: var(--text-muted); line-height: 1.5; }
+
     /* ================= PROFILES DUAL PC ================= */
     .profiles-grid {
       display: grid;
@@ -1023,6 +1179,8 @@
       .hero-inner { grid-template-columns: 1fr; padding-top: 64px; }
       .video-grid { grid-template-columns: 1fr; }
       .video-card.featured { grid-column: auto; }
+      .arvr-panel-inner { grid-template-columns: 1fr; padding: 18px; }
+      .arvr-quickstart { grid-template-columns: 1fr; }
       .col-7, .col-5, .col-4, .col-6 { grid-column: span 12; }
       .profiles-grid { grid-template-columns: 1fr; }
       .nav-links { display: none; }
@@ -1055,11 +1213,13 @@
         </span>
       </a>
       <ul class="nav-links">
-        <li><a href="#accion">Acción</a></li>
+        <li><a href="#misiones">Misiones</a></li>
+        <li><a href="#ar-vr">AR / VR</a></li>
+        <li><a href="#accion">Videos</a></li>
         <li><a href="#galeria">Galería</a></li>
-        <li><a href="#caracteristicas">AR/VR &amp; Mapa</a></li>
+        <li><a href="#caracteristicas">Mapa &amp; Armas</a></li>
         <li><a href="#graficos">Gráficos PC</a></li>
-        <li><a href="#descargas">Novedades</a></li>
+        <li><a href="#descargas">Descargas</a></li>
         <li><a href="./ci_live.html">Build Live</a></li>
       </ul>
       <div class="nav-right">
@@ -1135,8 +1295,9 @@
               <span id="heroToggleIcon" aria-hidden="true">❚❚</span>
               <span id="heroToggleLabel">Pausar video</span>
             </button>
-            <a class="ghost-btn" href="#accion">Ver clips en acción</a>
-            <a class="ghost-btn" href="#galeria">Explorar capturas</a>
+            <a class="ghost-btn" href="#ar-vr">Explorar Modo AR / VR</a>
+            <a class="ghost-btn" href="#accion">Ver videos</a>
+            <a class="ghost-btn" href="#galeria">Galería</a>
           </div>
         </div>
 
@@ -1189,6 +1350,261 @@
       </div>
     </div>
 
+    <!-- ================ SHOWCASE DEDICADO: MODO AR & VR BOX ================ -->
+    <section class="section" id="ar-vr">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">// Realidad Mixta Nativa · Camera2 + 9-DoF + VR Box SBS · Cero ARCore</span>
+          <h2 class="section-title">Modo AR en Vivo &amp; Realidad Virtual (VR Box)</h2>
+        </div>
+        <p class="section-desc">Combate contra drones y mini-helis sobre tu propia sala o calle usando la cámara real de tu Android, entra en <strong>VR Box Estereoscópico</strong> con lentes económicos, o escanea fachadas de Maracay en bicicleta con <strong>Mapeo Bici HD</strong>.</p>
+      </div>
+
+      <div class="arvr-showcase">
+        <article class="video-card reveal-item">
+          <div class="video-frame">
+            <video
+              controls
+              loading="lazy"
+              autoplay
+              muted
+              loop
+              playsinline
+              preload="metadata"
+              width="1280"
+              height="720"
+              poster="./media/shot-ar-perimetro-real.jpg"
+              aria-label="Demostración en video de los 4 modos AR y VR: Operación Perímetro Real, VR Box estereoscópico SBS, Mapeo Bici HD y captura real en Moto G15"
+            >
+              <source src="./media/clip-ar-vr-showcase.webm" type="video/webm">
+            </video>
+            <span class="video-tag">Video AR / VR · 4 Modos en Vivo</span>
+          </div>
+          <div class="video-body">
+            <div>
+              <h3>Demostración completa: AR Perímetro Real + VR Box SBS + Mapeo Bici HD + Moto G15</h3>
+              <p>Puente nativo Android Camera2 (640×360 baja latencia) + fusión sensorial 9-DoF/6-DoF + GPS real: funciona en cualquier Android arm64 (probado en vivo en Moto G15) sin necesitar Google ARCore.</p>
+            </div>
+            <span class="video-badge-meta">WebM VP9 · 720p30</span>
+          </div>
+        </article>
+
+        <div class="arvr-tabs-wrap reveal-item">
+          <div class="arvr-tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Modos AR y VR con ejemplos de uso">
+            <button type="button" class="arvr-tab" role="tab" id="tab-ar-perimetro" aria-selected="true" focusgroupstart>Operación Perímetro Real (AR)</button>
+            <button type="button" class="arvr-tab" role="tab" id="tab-vr-box" aria-selected="false">Modo VR Box (Estereoscópico SBS)</button>
+            <button type="button" class="arvr-tab" role="tab" id="tab-ar-bici" aria-selected="false">Mapeo Bici HD (Escaneo GPS)</button>
+            <button type="button" class="arvr-tab" role="tab" id="tab-ar-vivo" aria-selected="false">AR Libre · Prueba Real Moto G15</button>
+          </div>
+
+          <div class="arvr-panels">
+            <div class="arvr-panel" role="tabpanel" aria-labelledby="tab-ar-perimetro" tabindex="0">
+              <div class="arvr-panel-inner">
+                <div class="arvr-media-col">
+                  <div class="arvr-media-box">
+                    <img src="./media/shot-ar-perimetro-real.jpg" alt="Modo AR Operación Perímetro Real proyectando baliza cian, mini-helicóptero, dron kamikaze y ametralladora doble sobre una sala real" width="1280" height="720" loading="lazy">
+                  </div>
+                  <div class="chip-row">
+                    <span class="chip">Camera2 Live</span>
+                    <span class="chip">HUD Flotante Neón</span>
+                    <span class="chip">5 Voces ElevenLabs</span>
+                    <span class="chip">Slow-Mo Final</span>
+                  </div>
+                </div>
+                <div class="arvr-info">
+                  <span class="pill pill-cyan">Side Quest AR · 4 Fases + 5 Voces Radio</span>
+                  <h3>Defiende tu habitación o calle en Realidad Mixta</h3>
+                  <p>Proyecta una <strong>Baliza Perímetro</strong> luminosa en tu espacio real y sobrevive a 4 fases progresivas con HUD neón flotante sin cajas, suministros en paracaídas y batalla final contra el <strong>Dron Nodriza</strong> (3 generadores de escudo destructibles + cámara lenta).</p>
+                  <ol class="arvr-steps">
+                    <li><span>Abre el juego en Android y entra en <strong>Modo AR</strong> desde el menú o botón táctil.</span></li>
+                    <li><span>Pulsa <strong>SIDE QUEST: OPERACIÓN PERÍMETRO REAL</strong> para anclar la Baliza frente a ti.</span></li>
+                    <li><span>Gira tu teléfono 360° (o usa control táctil sentado) para derribar Kamikazes, Torretas y Mini-Helis con Twin DShK 12.7mm o Minigun.</span></li>
+                    <li><span>Activa <strong>APOYO PESADO</strong> en Fase 3 y destruye los 3 escudos orbitales del Jefe Nodriza en Fase 4.</span></li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+
+            <div class="arvr-panel" role="tabpanel" aria-labelledby="tab-vr-box" hidden="until-found">
+              <div class="arvr-panel-inner">
+                <div class="arvr-media-col">
+                  <div class="arvr-media-box">
+                    <img src="./media/shot-vr-box-splitscreen.jpg" alt="Vista estereoscópica doble lente Side-by-Side del Modo VR Box mostrando un tanque T-72 disparando en una calle de Maracay" width="1280" height="720" loading="lazy">
+                  </div>
+                  <div class="chip-row">
+                    <span class="chip">Split-Screen SBS</span>
+                    <span class="chip">Giroscopio 9-DoF</span>
+                    <span class="chip">Compatible VR Box</span>
+                    <span class="chip">1ª / 3ª Persona</span>
+                  </div>
+                </div>
+                <div class="arvr-info">
+                  <span class="pill pill-amber">VR Box · Pantalla Dividida Estereoscópica</span>
+                  <h3>Inmersión 3D con cualquier visor VR Box económico</h3>
+                  <p>Divide el renderizado en <strong>doble lente Side-by-Side (SBS)</strong> con proyección estereoscópica real y seguimiento de cabeza 9-DoF / 6-DoF en tiempo real. Compatible con lentes VR Box / Cardboard sin cables ni PC de gama alta.</p>
+                  <ol class="arvr-steps">
+                    <li><span>Activa <strong>Modo AR / VR</strong> en tu Android y toca el botón <strong>VR BOX: ON</strong>.</span></li>
+                    <li><span>La pantalla pasa de inmediato a doble cámara estereoscópica calibrada para lentes VR.</span></li>
+                    <li><span>Inserta el teléfono en tu visor VR Box y mira a tu alrededor en 360° con fluidez total.</span></li>
+                    <li><span>Combínalo con un gamepad Bluetooth o controles táctiles para disparar y recorrer Maracay en 3D inmersivo.</span></li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+
+            <div class="arvr-panel" role="tabpanel" aria-labelledby="tab-ar-bici" hidden="until-found">
+              <div class="arvr-panel-inner">
+                <div class="arvr-media-col">
+                  <div class="arvr-media-box">
+                    <img src="./media/shot-ar-mapeo-bici.jpg" alt="Teléfono montado en el manillar de una bicicleta recorriendo una calle de Maracay en Modo AR Mapeo Bici HD escaneando fachadas reales" width="1280" height="720" loading="lazy">
+                  </div>
+                  <div class="chip-row">
+                    <span class="chip">Captura Automática</span>
+                    <span class="chip">GPS + Brújula</span>
+                    <span class="chip">Malla Fina</span>
+                    <span class="chip">Cola Sync VPS</span>
+                  </div>
+                </div>
+                <div class="arvr-info">
+                  <span class="pill pill-cyan">Mapeo Colaborativo · Manos Libres</span>
+                  <h3>Escanea fachadas reales de tu calle pedaleando</h3>
+                  <p>Pensado para colocar el teléfono en un soporte de bicicleta y olvidarte de tocar botones: toma fotografías geotiquetadas automáticamente con <strong>GPS, rumbo de brújula e inclinación</strong> y las sube a la cola del VPS para integrar nuevas fachadas reales al mapa 3D.</p>
+                  <ol class="arvr-steps">
+                    <li><span>Monta el teléfono en el soporte del manillar apuntando al frente o costado de la calle.</span></li>
+                    <li><span>Activa <strong>MAPEAR: ON</strong> y luego <strong>BICI HD: ON</strong> dentro del panel AR.</span></li>
+                    <li><span>Pedalea despacio por tu cuadra: la captura automática registra cada fachada con malla fina y coordenadas GPS exactas.</span></li>
+                    <li><span>Al terminar tu paseo, cierra el modo AR cuando quieras — la cola sincroniza automáticamente con el servidor.</span></li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+
+            <div class="arvr-panel" role="tabpanel" aria-labelledby="tab-ar-vivo" hidden="until-found">
+              <div class="arvr-panel-inner">
+                <div class="arvr-media-col">
+                  <div class="arvr-media-box">
+                    <img src="./media/shot-ar-motog15-live.jpg" alt="Captura real en vivo desde un Motorola Moto G15 ejecutando Modo AR con Camera2, avatar 3D con Minigun M134 y mini-helicóptero enemigo" width="1280" height="720" loading="lazy">
+                  </div>
+                  <div class="chip-row">
+                    <span class="chip">Moto G15 Verificado</span>
+                    <span class="chip">Cero ARCore</span>
+                    <span class="chip">Control Híbrido</span>
+                    <span class="chip">19+ Armas AR</span>
+                  </div>
+                </div>
+                <div class="arvr-info">
+                  <span class="pill pill-red">Hardware Real · Probado en Moto G15</span>
+                  <h3>AR Táctico Libre: juega de pie o sentado sin ARCore</h3>
+                  <p>Captura real directa del <strong>Motorola Moto G15</strong> corriendo Camera2 640×360 en vivo con 19+ armas (Minigun M134, Twin DShK, M16A2, RPG-7), cambio instantáneo entre <strong>Vista 1ªP y 3ªP</strong> y control híbrido giroscopio + táctil.</p>
+                  <ol class="arvr-steps">
+                    <li><span>Abre <strong>AR LIBRE</strong> para activar la cámara trasera en vivo con horizonte estabilizado.</span></li>
+                    <li><span>Si juegas sentado en tu escritorio, pulsa <strong>CENTRAR</strong> y rota con el dedo sin levantarte.</span></li>
+                    <li><span>Activa <strong>HOSTILES: ON</strong> o elige tus armas en <strong>ARMAS</strong> para practicar puntería en tu propio cuarto.</span></li>
+                    <li><span>Alterna <strong>VISTA: 1ªP / 3ªP</strong> o llama tu <strong>MOTO</strong> en cualquier momento.</span></li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="arvr-quickstart reveal-item">
+          <div class="qs-card">
+            <span class="qs-num">Paso 01 · Cero Requisitos Extra</span>
+            <h3>Funciona sin Google ARCore</h3>
+            <p>Usa un puente nativo Android <strong>Camera2 + Sensores 9-DoF/6-DoF + GPS</strong>, permitiendo AR real incluso en teléfonos gama media como Moto G15.</p>
+          </div>
+          <div class="qs-card">
+            <span class="qs-num">Paso 02 · De Pie, Sentado o VR</span>
+            <h3>3 Formas de Jugar en un Clic</h3>
+            <p>Alterna entre <strong>AR Libre</strong> (cámara en vivo), <strong>VR Box SBS</strong> (doble lente 3D) o <strong>Mapeo Bici HD</strong> (captura automática en bicicleta).</p>
+          </div>
+          <div class="qs-card">
+            <span class="qs-num">Paso 03 · Misiones Completas</span>
+            <h3>Operación Perímetro &amp; Apocalipsis</h3>
+            <p>Incluye Side Quest AR de 4 fases con jefe final y la campaña <strong>Misión 03 · Apocalipsis en Maracay</strong> (5 etapas + flechas guía 3D + Supervivencia).</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================ MISIONES & MODOS DE JUEGO ================ -->
+    <section class="section" id="misiones">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">// 4 Operaciones Tácticas · Solo &amp; Online</span>
+          <h2 class="section-title">Misiones y Modos de Juego</h2>
+        </div>
+        <p class="section-desc">Además del Mundo Abierto destructible 24h en La Coromoto, el catálogo incluye 4 misiones completas con mecánicas exclusivas, físicas climáticas y soporte Solo / Multijugador.</p>
+      </div>
+
+      <div class="video-grid">
+        <article class="video-card reveal-item">
+          <div class="video-frame">
+            <video controls loading="lazy" muted loop playsinline preload="metadata" width="1280" height="720" poster="./media/shot-mision4-franco.jpg" aria-label="Avance de Misión 04 FRANCO Duelo en Azoteas con nieve, huellas y láseres de francotiradores">
+              <source src="./media/clip-franco-mision4.webm" type="video/webm">
+            </video>
+            <span class="video-tag amber">NUEVA · Misión 04 · Solo &amp; Online FFA</span>
+          </div>
+          <div class="video-body">
+            <div>
+              <h3>Misión 04 · FRANCO · Duelo en Azoteas</h3>
+              <p><strong>Travesía aleatoria de punta a punta por techos</strong>, <strong>Último en Pie (4–40 NPCs)</strong> y <strong>Deathmatch Online FFA</strong>. Arsenal cerrado (Sniper .50 CAL, Gancho, C4 con Micro-Cámara PiP en PC, M67, M18 Humo, Binoculares <code>[F8]</code> y NVG <code>[I]</code>), sin radar ni vehículos. Duelo exacto a 2 tiros, <strong>el suelo es muerte</strong>, Bullet-Time aéreo en Solo, cinemática de C4 oculto al <code>00:00</code> y <strong>clima físico elegido por consenso</strong> (incluye <strong>Nevada / Tormenta de Nieve con huellas</strong> y desvío/contraviento balístico).</p>
+            </div>
+            <span class="video-badge-meta">Nieve + Huellas · PiP C4</span>
+          </div>
+        </article>
+
+        <article class="video-card reveal-item">
+          <div class="video-frame">
+            <video controls loading="lazy" muted loop playsinline preload="metadata" width="1280" height="720" poster="./media/shot-mision3-apocalipsis.jpg" aria-label="Misión 03 Apocalipsis en Maracay">
+              <source src="./media/clip-apocalipsis-mision3.webm" type="video/webm">
+            </video>
+            <span class="video-tag amber">Campaña 5 Etapas · Misión 03</span>
+          </div>
+          <div class="video-body">
+            <div>
+              <h3>Misión 03 · Apocalipsis en Maracay</h3>
+              <p>Prólogo Eclipse Solar Total → Rescate en el Abismo (4 sobrevivientes + rampa y autobús sólido) → 3 Válvulas de Gas y Bóveda inclinada 35° → Escape con Meteorito 40s → Corazón del Cráter (6 Comandos + Núcleo) → Evacuación GPS final + Supervivencia infinita con 8 voces ElevenLabs.</p>
+            </div>
+            <span class="video-badge-meta">5 Etapas + Supervivencia</span>
+          </div>
+        </article>
+
+        <article class="video-card reveal-item">
+          <div class="video-frame">
+            <video controls loading="lazy" muted loop playsinline preload="metadata" width="1280" height="720" poster="./media/shot-ar-perimetro-real.jpg" aria-label="Side Quest AR Operación Perímetro Real">
+              <source src="./media/clip-ar-vr-showcase.webm" type="video/webm">
+            </video>
+            <span class="video-tag emerald">Misión 02 · Side Quest AR Mixta</span>
+          </div>
+          <div class="video-body">
+            <div>
+              <h3>Side Quest AR · Operación Perímetro Real</h3>
+              <p>Combate en Realidad Aumentada nativa (Camera2 + 9-DoF sin ARCore, sentado o de pie): defiende la Baliza Perímetro durante 4 fases contra Drones, Enjambre Kamikaze 360°, Asalto Aéreo y Jefe Dron Nodriza con 3 Generadores de Escudo + cajas en paracaídas.</p>
+            </div>
+            <span class="video-badge-meta">AR Nativo · Rango S/A/B/C</span>
+          </div>
+        </article>
+
+        <article class="video-card reveal-item">
+          <div class="video-frame">
+            <video controls loading="lazy" muted loop playsinline preload="metadata" width="1280" height="720" poster="./media/shot_hero.jpg" aria-label="Misión 01 Persecución en Maracay">
+              <source src="./media/clip_hero.webm" type="video/webm">
+            </video>
+            <span class="video-tag">Misión 01 · Acción Cinemática</span>
+          </div>
+          <div class="video-body">
+            <div>
+              <h3>Misión 01 · Persecución en Maracay</h3>
+              <p>16 rutas aleatorias sin repetir por toda La Coromoto: Pickup artillada M2 .50 → Vuelco Slow-Mo → Mini-Tanque SPz Puma → Tanque T-72 → Salto en Moto por zona destruida → Emboscada a pie → Fuga SUV y explosión final RPG-7 con puntuación en vivo.</p>
+            </div>
+            <span class="video-badge-meta">16 Rutas · Slow-Mo</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <!-- ================ VIDEOS EN ACCIÓN ================ -->
     <section class="section" id="accion">
       <div class="section-head">
@@ -1200,7 +1616,7 @@
       </div>
 
       <div class="video-grid">
-        <article class="video-card featured reveal-item">
+        <article class="video-card reveal-item">
           <div class="video-frame">
             <video
               controls
@@ -1262,6 +1678,33 @@
               loop
               playsinline
               preload="metadata"
+              width="1280"
+              height="720"
+              poster="./media/shot-mision3-apocalipsis.jpg"
+              aria-label="Avance en video de la campaña Misión 03 Apocalipsis en Maracay con eclipse solar total, grieta sísmica, flechas 3D y caída de meteorito"
+            >
+              <source src="./media/clip-apocalipsis-mision3.webm" type="video/webm">
+            </video>
+            <span class="video-tag amber">Campaña 5 Etapas · Misión 03</span>
+          </div>
+          <div class="video-body">
+            <div>
+              <h3>Misión 03 · Apocalipsis en Maracay</h3>
+              <p>Eclipse solar total, grieta sísmica explorable con rampa y autobús atrapado, rescate guiado con flechas 3D chevron, válvulas de gas, caída de meteorito y evacuación GPS final.</p>
+            </div>
+            <span class="video-badge-meta">8 Voces ElevenLabs</span>
+          </div>
+        </article>
+
+        <article class="video-card reveal-item">
+          <div class="video-frame">
+            <video
+              controls
+              loading="lazy"
+              muted
+              loop
+              playsinline
+              preload="metadata"
               width="960"
               height="540"
               poster="./media/shot_parque_moto.jpg"
@@ -1290,6 +1733,7 @@
         </div>
         <div class="filter-bar" role="group" aria-label="Filtrar capturas">
           <button type="button" class="filter-btn" data-filter="all" aria-pressed="true">Todo</button>
+          <button type="button" class="filter-btn" data-filter="arvr" aria-pressed="false">AR / VR</button>
           <button type="button" class="filter-btn" data-filter="destruccion" aria-pressed="false">Destrucción</button>
           <button type="button" class="filter-btn" data-filter="combate" aria-pressed="false">Combate</button>
           <button type="button" class="filter-btn" data-filter="estadios" aria-pressed="false">Estadios</button>
@@ -1298,6 +1742,53 @@
       </div>
 
       <div class="gallery-grid" id="galleryGrid">
+        <button type="button" class="shot-card reveal-item" data-cat="combate ciudad" data-src="./media/shot-mision4-franco.jpg" data-title="Misión 04 · FRANCO · Duelo en Azoteas (Nevada)" data-desc="Cobertura en Prone detrás de parapeto bajo nevada real con huellas en los techos, láseres de francotiradores, desvío balístico por viento y Micro-Cámara PiP de C4 en PC.">
+          <div class="shot-img-wrap"><img src="./media/shot-mision4-franco.jpg" alt="Misión 04 FRANCO francotiradora en azotea nevada esquivando láseres rojos" width="1280" height="720" loading="lazy"></div>
+          <div class="shot-caption">
+            <div><strong>Misión 04 · FRANCO (Nieve)</strong><span>Combate · Azoteas + Huellas</span></div>
+            <span class="shot-zoom-icon" aria-hidden="true">⤢</span>
+          </div>
+        </button>
+
+        <button type="button" class="shot-card reveal-item" data-cat="arvr combate" data-src="./media/shot-ar-perimetro-real.jpg" data-title="Modo AR · Operación Perímetro Real" data-desc="Realidad Mixta nativa (Camera2 + 9-DoF): defiende la Baliza Perímetro en tu sala real contra drones kamikaze, torretas, mini-helis y Jefe Nodriza.">
+          <div class="shot-img-wrap"><img src="./media/shot-ar-perimetro-real.jpg" alt="Combate en Realidad Aumentada Operación Perímetro Real dentro de una sala real" width="1280" height="720" loading="lazy"></div>
+          <div class="shot-caption">
+            <div><strong>AR · Operación Perímetro Real</strong><span>AR / VR · 4 Fases + Jefe</span></div>
+            <span class="shot-zoom-icon" aria-hidden="true">⤢</span>
+          </div>
+        </button>
+
+        <button type="button" class="shot-card reveal-item" data-cat="arvr destruccion" data-src="./media/shot-vr-box-splitscreen.jpg" data-title="Modo VR Box · Doble Lente Estereoscópico SBS" data-desc="Pantalla dividida estereoscópica compatible con lentes VR Box / Cardboard y seguimiento de cabeza 9-DoF recorriendo La Coromoto en 3D.">
+          <div class="shot-img-wrap"><img src="./media/shot-vr-box-splitscreen.jpg" alt="Vista VR Box doble lente estereoscópico de un tanque T-72 disparando en Maracay" width="1280" height="720" loading="lazy"></div>
+          <div class="shot-caption">
+            <div><strong>VR Box Estereoscópico SBS</strong><span>AR / VR · Lentes 3D 9-DoF</span></div>
+            <span class="shot-zoom-icon" aria-hidden="true">⤢</span>
+          </div>
+        </button>
+
+        <button type="button" class="shot-card reveal-item" data-cat="arvr ciudad" data-src="./media/shot-ar-mapeo-bici.jpg" data-title="Modo AR · Mapeo Bici HD en Calle Real" data-desc="Soporte de bicicleta manos libres con captura automática geotiquetada (GPS + brújula + malla fina) subiendo fachadas reales al servidor.">
+          <div class="shot-img-wrap"><img src="./media/shot-ar-mapeo-bici.jpg" alt="Teléfono en soporte de bicicleta escaneando fachadas reales en Maracay en Modo AR Mapeo Bici HD" width="1280" height="720" loading="lazy"></div>
+          <div class="shot-caption">
+            <div><strong>AR · Mapeo Bici HD</strong><span>AR / VR · Escaneo GPS</span></div>
+            <span class="shot-zoom-icon" aria-hidden="true">⤢</span>
+          </div>
+        </button>
+
+        <button type="button" class="shot-card reveal-item" data-cat="arvr combate" data-src="./media/shot-ar-motog15-live.jpg" data-title="Captura Real en Moto G15 · AR Camera2 Live" data-desc="Prueba real en hardware Android sin ARCore: avatar 3D con Minigun M134 enfrentando un Mini-Heli Cañonero sobre video en vivo de la cámara trasera.">
+          <div class="shot-img-wrap"><img src="./media/shot-ar-motog15-live.jpg" alt="Captura real desde Moto G15 corriendo el Modo AR con Camera2 y Minigun M134" width="1280" height="720" loading="lazy"></div>
+          <div class="shot-caption">
+            <div><strong>Prueba Real Moto G15 (AR)</strong><span>AR / VR · Camera2 640×360</span></div>
+            <span class="shot-zoom-icon" aria-hidden="true">⤢</span>
+          </div>
+        </button>
+
+        <button type="button" class="shot-card reveal-item" data-cat="destruccion ciudad" data-src="./media/shot-mision3-apocalipsis.jpg" data-title="Misión 03 · Apocalipsis en Maracay (5 Etapas)" data-desc="Eclipse solar total, grieta sísmica de 11.2m con rampa y autobús atrapado, flechas guía 3D chevron, válvulas de gas, cráter de meteorito y evacuación GPS.">
+          <div class="shot-img-wrap"><img src="./media/shot-mision3-apocalipsis.jpg" alt="Escena de Misión 03 Apocalipsis en Maracay con eclipse total, grieta sísmica, autobús y flechas 3D" width="1280" height="720" loading="lazy"></div>
+          <div class="shot-caption">
+            <div><strong>Misión 03 · Apocalipsis</strong><span>Campaña · 5 Etapas + GPS 3D</span></div>
+            <span class="shot-zoom-icon" aria-hidden="true">⤢</span>
+          </div>
+        </button>
         <button type="button" class="shot-card reveal-item" data-cat="destruccion" data-src="./media/shot_hero.jpg" data-title="Fuego de cobertura en La Coromoto" data-desc="El tanque T-72 Ural dispara proyectiles de 125mm al atardecer sobre calles y fachadas reales de Sector 5.">
           <div class="shot-img-wrap"><img src="./media/shot_hero.jpg" alt="Explosión de tanque T-72 al atardecer en La Coromoto" width="1280" height="720" loading="lazy"></div>
           <div class="shot-caption">
@@ -1334,14 +1825,6 @@
           <div class="shot-img-wrap"><img src="./media/shot_parque_moto.jpg" alt="Moto Urbana junto a la reja continua del Parque Santos Michelena" width="1280" height="720" loading="lazy"></div>
           <div class="shot-caption">
             <div><strong>Parque Santos Michelena</strong><span>Vehículos · Reja cerrada</span></div>
-            <span class="shot-zoom-icon" aria-hidden="true">⤢</span>
-          </div>
-        </button>
-
-        <button type="button" class="shot-card reveal-item" data-cat="destruccion" data-src="./media/shot_explosion_calle.jpg" data-title="Onda expansiva en cadena" data-desc="Explosiones de obús, RPG-7, C-4 y estaciones de gasolina derriban paredes, postes, árboles y vehículos cercanos.">
-          <div class="shot-img-wrap"><img src="./media/shot_explosion_calle.jpg" alt="Explosión masiva con escombros y humo en calle de Maracay" width="1280" height="720" loading="lazy"></div>
-          <div class="shot-caption">
-            <div><strong>Explosión táctica urbana</strong><span>Destrucción · Escombros 3D</span></div>
             <span class="shot-zoom-icon" aria-hidden="true">⤢</span>
           </div>
         </button>
@@ -1670,7 +2153,50 @@
         items.forEach((el) => revObs.observe(el));
       }
 
-      // 4) Filtro de galería
+      // 4) Pestañas interactivas accesibles para Modos AR / VR (role=tablist + beforematch + teclado)
+      const arTabs = [...document.querySelectorAll('.arvr-tab[role="tab"]')];
+      const arPanels = [...document.querySelectorAll('.arvr-panel[role="tabpanel"]')];
+      function selectArTab(targetTab, moveFocus = false) {
+        if (!targetTab) return;
+        arTabs.forEach((t, i) => {
+          const on = t === targetTab;
+          t.setAttribute('aria-selected', String(on));
+          t.toggleAttribute('focusgroupstart', on);
+          t.tabIndex = on ? 0 : -1;
+          const panel = arPanels[i];
+          if (panel) {
+            if (on) {
+              panel.removeAttribute('hidden');
+              panel.tabIndex = 0;
+            } else {
+              panel.hidden = 'until-found';
+              panel.removeAttribute('tabindex');
+            }
+          }
+        });
+        targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (moveFocus) targetTab.focus();
+      }
+      arTabs.forEach((tab, idx) => {
+        tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
+        tab.addEventListener('click', () => selectArTab(tab, false));
+        tab.addEventListener('keydown', (e) => {
+          let next = -1;
+          if (e.key === 'ArrowRight') next = (idx + 1) % arTabs.length;
+          else if (e.key === 'ArrowLeft') next = (idx - 1 + arTabs.length) % arTabs.length;
+          else if (e.key === 'Home') next = 0;
+          else if (e.key === 'End') next = arTabs.length - 1;
+          if (next >= 0) {
+            e.preventDefault();
+            selectArTab(arTabs[next], true);
+          }
+        });
+      });
+      arPanels.forEach((panel, idx) => {
+        panel.addEventListener('beforematch', () => selectArTab(arTabs[idx], false));
+      });
+
+      // 5) Filtro de galería
       const filterBtns = [...document.querySelectorAll('.filter-btn')];
       const shotCards = [...document.querySelectorAll('.shot-card')];
       filterBtns.forEach((btn) => {

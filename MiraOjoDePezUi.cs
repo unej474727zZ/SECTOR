@@ -36,7 +36,32 @@ public partial class MiraOjoDePezUi : CanvasLayer
 	private float _multiplicadorZoom = 1.0f;
 	private float _distanciaBlancoM = -1.0f;
 	private float _azimutDeg = 0.0f;
+	private float _vientoKmh = 0.0f;
+	private float _vientoRelAng = 0.0f;
+	private string _vientoTag = "";
 	private Vector2 _desfaseOjoSuave = Vector2.Zero;
+
+	public void ActualizarInfoViento(Vector3 vientoMundo, Vector3 camForward, Vector3 camRight)
+	{
+		float spdMs = new Vector2(vientoMundo.X, vientoMundo.Z).Length();
+		_vientoKmh = spdMs * 3.6f;
+		if (_vientoKmh < 8.0f)
+		{
+			_vientoTag = "";
+			return;
+		}
+		Vector3 dirV = new Vector3(vientoMundo.X, 0.0f, vientoMundo.Z) / Mathf.Max(0.01f, spdMs);
+		Vector3 fwdH = new Vector3(camForward.X, 0.0f, camForward.Z);
+		fwdH = fwdH.LengthSquared() > 0.001f ? fwdH.Normalized() : Vector3.Forward;
+		Vector3 rgtH = new Vector3(camRight.X, 0.0f, camRight.Z);
+		rgtH = rgtH.LengthSquared() > 0.001f ? rgtH.Normalized() : Vector3.Right;
+		float dFwd = dirV.Dot(fwdH);
+		float dLat = dirV.Dot(rgtH);
+		_vientoRelAng = Mathf.Atan2(dLat, dFwd);
+		if (Mathf.Abs(dFwd) > 0.78f) _vientoTag = dFwd < 0.0f ? "CONTRA" : "FAVOR";
+		else if (Mathf.Abs(dLat) > 0.50f) _vientoTag = dLat > 0.0f ? "LAT →" : "← LAT";
+		else _vientoTag = dFwd < 0.0f ? "CONTRA" : "FAVOR";
+	}
 	private float _nvgNivel = 0.0f;
 	private Vector2 _ultimoTamVp = Vector2.Zero;
 	private float _diametroLentePx = 360.0f;
@@ -319,6 +344,25 @@ public partial class MiraOjoDePezUi : CanvasLayer
 				: new Color(0.95f, 0.98f, 1.0f, 0.94f * a);
 			_reticulaControl.DrawString(font, posTxt + new Vector2(1.0f, 1.0f), info, HorizontalAlignment.Left, -1, fs, new Color(0, 0, 0, 0.88f * a));
 			_reticulaControl.DrawString(font, posTxt, info, HorizontalAlignment.Left, -1, fs, colInfo);
+
+			if (_vientoKmh >= 8.0f && !string.IsNullOrEmpty(_vientoTag))
+			{
+				string wInfo = $"VIENTO {_vientoKmh:F0} km/h · {_vientoTag}";
+				int fsW = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.064f), _esMovil ? 10 : 7, 14);
+				Vector2 szW = font.GetStringSize(wInfo, HorizontalAlignment.Left, -1, fsW);
+				Vector2 posW = new Vector2(c.X - szW.X * 0.5f, posTxt.Y - fs - 4.0f);
+				Color colW = _vientoKmh >= 60.0f
+					? new Color(1.0f, 0.52f, 0.24f, 0.96f * a)
+					: new Color(0.72f, 0.90f, 1.0f, 0.92f * a);
+				_reticulaControl.DrawString(font, posW + new Vector2(1.0f, 1.0f), wInfo, HorizontalAlignment.Left, -1, fsW, new Color(0, 0, 0, 0.88f * a));
+				_reticulaControl.DrawString(font, posW, wInfo, HorizontalAlignment.Left, -1, fsW, colW);
+
+				Vector2 cw = new Vector2(posW.X - 13.0f, posW.Y - fsW * 0.34f);
+				Vector2 dv = new Vector2(Mathf.Sin(_vientoRelAng), -Mathf.Cos(_vientoRelAng));
+				Vector2 pv = new Vector2(-dv.Y, dv.X);
+				_reticulaControl.DrawLine(cw - dv * 6.0f, cw + dv * 6.0f, colW, 1.8f, true);
+				_reticulaControl.DrawColoredPolygon(new[] { cw + dv * 7.5f, cw + dv * 1.5f + pv * 3.8f, cw + dv * 1.5f - pv * 3.8f }, colW);
+			}
 
 			int fsTop = Mathf.Clamp(Mathf.RoundToInt(rVidrio * 0.060f), _esMovil ? 10 : 7, 14);
 			Vector2 szTop = font.GetStringSize(nomOpt, HorizontalAlignment.Left, -1, fsTop);

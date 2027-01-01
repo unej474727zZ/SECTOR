@@ -38,6 +38,9 @@ public partial class ClimaMaracay : Node3D
 	public bool LucesAutomaticasActivas => (FactorOscuridad >= 0.34f || IntensidadLluvia >= 0.35f) && !ApagonElectricoActivo;
 	public bool EsModoReal => _modoPreview == 0;
 	public ClimaExtremoMaracay Extremo { get; private set; }
+	public NieveYHuellasManager Nieve { get; private set; }
+	public float IntensidadNieve { get; private set; } = 0.0f;
+	public float CoberturaNieve { get; private set; } = 0.0f;
 	public float NivelInundacion => Extremo?.NivelInundacion ?? 0.0f;
 	public float IntensidadGranizo => Extremo?.IntensidadGranizo ?? 0.0f;
 	public float IntensidadNieblaExtrema => Extremo?.IntensidadNiebla ?? 0.0f;
@@ -59,6 +62,10 @@ public partial class ClimaMaracay : Node3D
 		10 => "IMPACTO DE METEORITO",
 		11 => "ECLIPSE SOLAR TOTAL",
 		12 => "APOCALIPSIS TOTAL",
+		13 => "NEVADA",
+		14 => "TORMENTA DE NIEVE",
+		15 => "NEBLINA DENSA",
+		16 => "NIEVE + GRANIZO",
 		_ => "REAL 24H"
 	};
 	public string EtiquetaCortaMovil => _modoPreview switch
@@ -75,6 +82,10 @@ public partial class ClimaMaracay : Node3D
 		10 => "METEORO",
 		11 => "ECLIPSE",
 		12 => "EXTREMO",
+		13 => "NIEVE",
+		14 => "VENTISCA",
+		15 => "NEBLINA",
+		16 => "NIEVE+GRZ",
 		_ => "REAL"
 	};
 
@@ -179,6 +190,10 @@ public partial class ClimaMaracay : Node3D
 		AddChild(Extremo);
 		Extremo.Inicializar(_mundo, this, _texNubes, _esMovil);
 
+		Nieve = new NieveYHuellasManager();
+		AddChild(Nieve);
+		Nieve.Inicializar(this, _esMovil);
+
 		// Si iniciamos en Modo Misión, arrancar de inmediato con la hora cinemática de la misión (17:30 Tarde)
 		// para evitar que se cuele el sonido nocturno (grillos) o lluvia del reloj real de Maracay en el arranque!
 		if (SistemaMisiones.EnModoMision)
@@ -205,7 +220,7 @@ public partial class ClimaMaracay : Node3D
 		if (mat is ShaderMaterial sm && !_matsSuelo.Contains(sm)) _matsSuelo.Add(sm);
 	}
 
-	public void AplicarParametrosGrietaYCrater(float grietaActiva, Vector4 grietaSeg, float grietaAncho, Vector4 craterInfo)
+	public void AplicarParametrosGrietaYCrater(float grietaActiva, Vector4 grietaSeg, float grietaAncho, Vector4 craterInfo, float grietaSinZigZag = 0.0f)
 	{
 		foreach (var sm in _matsAsfalto)
 		{
@@ -213,6 +228,7 @@ public partial class ClimaMaracay : Node3D
 			sm.SetShaderParameter("grieta_activa", grietaActiva);
 			sm.SetShaderParameter("grieta_seg", grietaSeg);
 			sm.SetShaderParameter("grieta_ancho", grietaAncho);
+			sm.SetShaderParameter("grieta_sin_zigzag", grietaSinZigZag);
 			sm.SetShaderParameter("crater_info", craterInfo);
 		}
 		foreach (var sm in _matsSuelo)
@@ -221,6 +237,7 @@ public partial class ClimaMaracay : Node3D
 			sm.SetShaderParameter("grieta_activa", grietaActiva);
 			sm.SetShaderParameter("grieta_seg", grietaSeg);
 			sm.SetShaderParameter("grieta_ancho", grietaAncho);
+			sm.SetShaderParameter("grieta_sin_zigzag", grietaSinZigZag);
 			sm.SetShaderParameter("crater_info", craterInfo);
 		}
 	}
@@ -230,9 +247,66 @@ public partial class ClimaMaracay : Node3D
 		if (mat is ShaderMaterial sm && !_matsFachada.Contains(sm)) _matsFachada.Add(sm);
 	}
 
+	public int ModoPreviewActual => _modoPreview;
+
+	public float ObtenerVientoKmhActual()
+	{
+		float extra = Extremo != null ? Extremo.VientoKmhExtra : 0.0f;
+		return Mathf.Max(VientoKmh, extra);
+	}
+
+	public Vector3 ObtenerVectorVientoMundo()
+	{
+		if (Extremo != null && Extremo.VectorViento.LengthSquared() > 0.25f)
+		{
+			return Extremo.VectorViento;
+		}
+		float ms = VientoKmh / 3.6f;
+		if (ms < 0.2f) return Vector3.Zero;
+		float ang = 0.65f + Mathf.Sin(_tiempoNubes * 0.08f) * 0.16f;
+		return new Vector3(Mathf.Cos(ang) * ms, 0.0f, Mathf.Sin(ang) * ms);
+	}
+
+	public void AplicarPresetClimaExacto(int modoPreview)
+	{
+		_modoPreview = Mathf.Clamp(modoPreview, 0, 16);
+		_horaMisionActiva = false;
+		if (_modoPreview == 13)
+		{
+			IntensidadNieve = 0.62f;
+			CoberturaNieve = 0.88f;
+			HumedadSuperficie = 0.0f;
+		}
+		else if (_modoPreview == 14)
+		{
+			IntensidadNieve = 1.0f;
+			CoberturaNieve = 1.0f;
+			HumedadSuperficie = 0.0f;
+		}
+		else if (_modoPreview == 16)
+		{
+			IntensidadNieve = 0.92f;
+			CoberturaNieve = 1.0f;
+			HumedadSuperficie = 0.22f;
+		}
+		else
+		{
+			IntensidadNieve = 0.0f;
+			CoberturaNieve = 0.0f;
+			Nieve?.LimpiarHuellas();
+		}
+		SincronizarModoExtremoManual();
+		ActualizarHoraDesdeReloj();
+		_forzarSkyUpdate = true;
+		_acumSkyUpdate = 99.0f;
+		_acumShaderEnv = 0.25f;
+		_ultimoTop = new Color(-1, -1, -1);
+		AplicarAmbiente(0.016f);
+	}
+
 	public void AlternarModoPreview()
 	{
-		_modoPreview = (_modoPreview + 1) % 13;
+		_modoPreview = (_modoPreview + 1) % 17;
 		SincronizarModoExtremoManual();
 		ActualizarHoraDesdeReloj();
 		_forzarSkyUpdate = true;
@@ -255,6 +329,10 @@ public partial class ClimaMaracay : Node3D
 			10 => ClimaExtremoMaracay.TipoClimaExtremo.Meteorito,
 			11 => ClimaExtremoMaracay.TipoClimaExtremo.EclipseTotal,
 			12 => ClimaExtremoMaracay.TipoClimaExtremo.ApocalipsisTotal,
+			13 => ClimaExtremoMaracay.TipoClimaExtremo.Nevada,
+			14 => ClimaExtremoMaracay.TipoClimaExtremo.TormentaNieve,
+			15 => ClimaExtremoMaracay.TipoClimaExtremo.NeblinaDensa,
+			16 => ClimaExtremoMaracay.TipoClimaExtremo.NieveYGranizo,
 			_ => ClimaExtremoMaracay.TipoClimaExtremo.Ninguno
 		};
 		Extremo.EstablecerTipo(tipo, esSorpresivo: false);
@@ -493,6 +571,10 @@ public partial class ClimaMaracay : Node3D
 		if (_modoPreview == 10) { HoraDecimal = 16.80f; Nubosidad = 0.42f; IntensidadLluvia = 0.0f; VientoKmh = 42.0f; DescripcionClima = "Alerta Roja · Meteorito"; return; }
 		if (_modoPreview == 11) { HoraDecimal = 13.40f; Nubosidad = 0.14f; IntensidadLluvia = 0.0f; VientoKmh = 18.0f; DescripcionClima = "Eclipse Solar Total"; return; }
 		if (_modoPreview == 12) { HoraDecimal = 18.25f; Nubosidad = 1.00f; IntensidadLluvia = 1.00f; VientoKmh = Mathf.Max(142.0f, Extremo?.VientoKmhExtra ?? 156.0f); DescripcionClima = "Apocalipsis Total"; return; }
+		if (_modoPreview == 13) { HoraDecimal = 11.20f; Nubosidad = 0.88f; IntensidadLluvia = 0.0f; VientoKmh = Mathf.Max(24.0f, Extremo?.VientoKmhExtra ?? 24.0f); TemperaturaC = -2.5f; DescripcionClima = "Nevada"; return; }
+		if (_modoPreview == 14) { HoraDecimal = 15.10f; Nubosidad = 1.00f; IntensidadLluvia = 0.0f; VientoKmh = Mathf.Max(92.0f, Extremo?.VientoKmhExtra ?? 98.0f); TemperaturaC = -9.0f; DescripcionClima = "Tormenta de Nieve"; return; }
+		if (_modoPreview == 15) { HoraDecimal = 6.95f; Nubosidad = 0.94f; IntensidadLluvia = 0.0f; VientoKmh = Mathf.Max(14.0f, Extremo?.VientoKmhExtra ?? 14.0f); DescripcionClima = "Neblina Densa"; return; }
+		if (_modoPreview == 16) { HoraDecimal = 14.30f; Nubosidad = 0.98f; IntensidadLluvia = 0.0f; VientoKmh = Mathf.Max(74.0f, Extremo?.VientoKmhExtra ?? 78.0f); TemperaturaC = -6.5f; DescripcionClima = "Nieve + Granizo"; return; }
 
 		int offsetSec = -14400; // Venezuela UTC-4
 		lock (_lock)
@@ -559,7 +641,17 @@ public partial class ClimaMaracay : Node3D
 		FactorOscuridad = Mathf.Clamp(1.0f - luzDia, 0.0f, 1.0f);
 
 		// Humedad física persistente del asfalto: se empapa al llover y seca gradualmente con el sol/calor
-		if ((_modoPreview == 4 || ClimaExtremoActivo) && HumedadSuperficie < 0.90f)
+		float objNieve = _modoPreview == 13 ? 0.62f : (_modoPreview == 14 ? 1.0f : (_modoPreview == 16 ? 0.92f : 0.0f));
+		IntensidadNieve = Mathf.MoveToward(IntensidadNieve, objNieve, dt * (objNieve > IntensidadNieve ? 0.95f : 0.55f));
+		float objCobNieve = objNieve > 0.05f ? ((_modoPreview == 14 || _modoPreview == 16) ? 1.0f : 0.88f) : 0.0f;
+		CoberturaNieve = Mathf.MoveToward(CoberturaNieve, objCobNieve, dt * (objCobNieve > CoberturaNieve ? 0.22f : 0.16f));
+
+		if (_modoPreview == 16)
+		{
+			// Asfalto congelado brillante (no inundación tropical)
+			HumedadSuperficie = Mathf.MoveToward(HumedadSuperficie, 0.24f, dt * 0.65f);
+		}
+		else if ((_modoPreview == 4 || ClimaExtremoActivo) && objNieve <= 0.01f && _modoPreview != 15 && HumedadSuperficie < 0.90f)
 		{
 			HumedadSuperficie = Mathf.MoveToward(HumedadSuperficie, 0.96f, dt * 1.6f);
 		}
@@ -732,10 +824,16 @@ public partial class ClimaMaracay : Node3D
 			foreach (var sm in _matsFachada)
 			{
 				sm?.SetShaderParameter("factor_noche", factorVentanas);
+				sm?.SetShaderParameter("nieve_cobertura", CoberturaNieve);
 			}
 			foreach (var sm in _matsAsfalto)
 			{
 				sm?.SetShaderParameter("humedad_lluvia", HumedadSuperficie);
+				sm?.SetShaderParameter("nieve_cobertura", CoberturaNieve);
+			}
+			foreach (var sm in _matsSuelo)
+			{
+				sm?.SetShaderParameter("nieve_cobertura", CoberturaNieve);
 			}
 			if (_worldEnv?.Environment != null && !PausarSkyPorAr)
 			{
@@ -766,7 +864,8 @@ public partial class ClimaMaracay : Node3D
 		{
 			var ed = _edificiosTechoCache[i];
 			if (ed.Destruido) continue;
-			if (posWorld.Y > ed.TopY + 0.65f) continue;
+			// Estar ENCIMA de una azotea no es estar bajo techo (así nieva, sopla el viento y quedan huellas en techos)
+			if (posWorld.Y >= ed.TopY - 0.35f) continue;
 			if (posWorld.X < ed.MinX - 0.35f || posWorld.X > ed.MaxX + 0.35f ||
 				posWorld.Z < ed.MinZ - 0.35f || posWorld.Z > ed.MaxZ + 0.35f) continue;
 			if (PuntoEnPoligonoXZ(posWorld.X, posWorld.Z, ed.Footprint))
@@ -838,7 +937,10 @@ public partial class ClimaMaracay : Node3D
 			}
 		}
 
-		// 2. Lluvia 3D ultra-ligera (solo activa cuando llueve)
+		// 2. Nieve ligera + huellas universales (1 MultiMesh cada uno)
+		Nieve?.Actualizar(dt, cam);
+
+		// 3. Lluvia 3D ultra-ligera (solo activa cuando llueve)
 		if (_lluviaNodo != null && _mmLluvia != null)
 		{
 			bool lloviendo = IntensidadLluvia > 0.03f;

@@ -174,8 +174,8 @@ public partial class GestorMultitudProximidad : Node3D
 			if (muyCerca) continue;
 
 			float sueloY = _mundo.ObtenerAlturaSuelo(cand.X, cand.Y);
-			Vector3 spawnPos = new Vector3(cand.X, sueloY + 0.16f, cand.Y);
-			Vector3 destino = new Vector3(cand.X + fwd.X * 18.0f, sueloY + 0.16f, cand.Y + fwd.Y * 18.0f);
+			Vector3 spawnPos = new Vector3(cand.X, sueloY + 0.01f, cand.Y);
+			Vector3 destino = new Vector3(cand.X + fwd.X * 18.0f, sueloY + 0.01f, cand.Y + fwd.Y * 18.0f);
 
 			var civil = new CivilPanico();
 			AddChild(civil);

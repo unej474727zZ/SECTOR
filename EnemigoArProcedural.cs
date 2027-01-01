@@ -51,6 +51,7 @@ public partial class EnemigoArProcedural : CharacterBody3D
 
 	public event Action<Vector3> AlDesplegarKamikaze;
 	public event Action<EnemigoArProcedural, bool> AlMorir;
+	public Func<float> ObtenerYSueloAr { get; set; }
 	public Func<Vector3> ObtenerObjetivoPersonalizado { get; set; }
 	public bool OrbitarObjetivoPersonalizado { get; set; } = false;
 	public Action<float, Vector3> AlDanarObjetivoPersonalizado { get; set; }
@@ -920,28 +921,16 @@ public partial class EnemigoArProcedural : CharacterBody3D
 	{
 		float yTag = Tipo switch
 		{
-			TipoEnemigoAr.TorretaTripode => 1.72f,
-			TipoEnemigoAr.AranaMecanica => 1.24f,
-			TipoEnemigoAr.DronNodriza => 1.38f,
-			TipoEnemigoAr.DronPesado => 1.12f,
-			TipoEnemigoAr.MiniHeliArtillado => 1.12f,
-			_ => 0.86f,
+			TipoEnemigoAr.TorretaTripode => 1.56f,
+			TipoEnemigoAr.AranaMecanica => 1.12f,
+			TipoEnemigoAr.DronNodriza => 1.32f,
+			TipoEnemigoAr.DronPesado => 1.06f,
+			TipoEnemigoAr.MiniHeliArtillado => 1.06f,
+			_ => 0.80f,
 		};
 
-		_etiqueta = new Label3D
-		{
-			Text = _nombreBase,
-			Position = new Vector3(0.0f, yTag + 0.20f, 0.0f),
-			Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-			NoDepthTest = true,
-			FixedSize = true,
-			PixelSize = 0.0023f,
-			FontSize = 24,
-			OutlineSize = 6,
-			Modulate = ColorIndicador360.Lightened(0.26f),
-			OutlineModulate = new Color(0.02f, 0.04f, 0.08f, 0.95f),
-		};
-		AddChild(_etiqueta);
+		// Sin letreros Label3D grotescos: solo barra táctica estilizada de salud y escudo!
+		_etiqueta = null;
 
 		_matBarraHp = new StandardMaterial3D
 		{
@@ -953,7 +942,7 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		{
 			Mesh = _boxUnit,
 			Position = new Vector3(0.0f, yTag - 0.04f, 0.0f),
-			Scale = new Vector3(0.84f, 0.075f, 0.04f),
+			Scale = new Vector3(0.76f, 0.055f, 0.03f),
 			MaterialOverride = _matBarraHp,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 		};
@@ -964,8 +953,8 @@ public partial class EnemigoArProcedural : CharacterBody3D
 			_barraEscudoFill = new MeshInstance3D
 			{
 				Mesh = _boxUnit,
-				Position = new Vector3(0.0f, yTag + 0.06f, 0.0f),
-				Scale = new Vector3(0.84f, 0.06f, 0.04f),
+				Position = new Vector3(0.0f, yTag + 0.04f, 0.0f),
+				Scale = new Vector3(0.76f, 0.045f, 0.03f),
 				MaterialOverride = _matBarraEscudo,
 				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 			};
@@ -1204,7 +1193,9 @@ public partial class EnemigoArProcedural : CharacterBody3D
 				_acumHumoCaida = 0.0f;
 				_gestor?.CrearPuffVfx(GlobalPosition, Vector3.Up * 1.2f, 0.22f, 0.92f, 0.48f, new Color(0.96f, 0.46f, 0.12f, 0.86f), true);
 			}
-			float ySuelo = _jugador != null ? _jugador.GlobalPosition.Y + 0.12f : -2.0f;
+			float ySuelo = ObtenerYSueloAr != null
+				? ObtenerYSueloAr() + 0.12f
+				: (_jugador != null ? _jugador.GlobalPosition.Y + 0.12f : -2.0f);
 			if (GlobalPosition.Y <= ySuelo || _timerCaida <= 0.0f)
 			{
 				ExplotarYMorir(porIntercepcionAerea: false);
@@ -1215,11 +1206,12 @@ public partial class EnemigoArProcedural : CharacterBody3D
 		if (_jugador == null || !IsInstanceValid(_jugador)) return;
 
 		Vector3 posJug = _jugador.GlobalPosition;
+		float yBaseSuelo = ObtenerYSueloAr != null ? ObtenerYSueloAr() : posJug.Y;
 		Vector3 blancoJug = posJug + Vector3.Up * 1.28f;
 		Vector3 blancoObj = ObtenerObjetivoPersonalizado != null ? ObtenerObjetivoPersonalizado() : blancoJug;
 		Vector3 posRefSuelo = (OrbitarObjetivoPersonalizado && ObtenerObjetivoPersonalizado != null)
-			? new Vector3(blancoObj.X, posJug.Y, blancoObj.Z)
-			: posJug;
+			? new Vector3(blancoObj.X, yBaseSuelo, blancoObj.Z)
+			: new Vector3(posJug.X, yBaseSuelo, posJug.Z);
 
 		if (_knockback.LengthSquared() > 0.01f)
 		{
@@ -1233,7 +1225,7 @@ public partial class EnemigoArProcedural : CharacterBody3D
 				ProcesarKamikaze(dt, blancoObj);
 				return;
 			case TipoEnemigoAr.TorretaTripode:
-				ProcesarTorreta(dt, posJug, blancoObj);
+				ProcesarTorreta(dt, posRefSuelo, blancoObj);
 				return;
 			case TipoEnemigoAr.AranaMecanica:
 				ProcesarArana(dt, posRefSuelo, blancoObj);

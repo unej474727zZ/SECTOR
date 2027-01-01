@@ -43,6 +43,9 @@ public partial class TonyMemeNpc : CharacterBody3D
 	private float _cooldownGolpeNpc = 0.0f;
 	private float _staggerTimer = 0.0f;
 	private int _comboNpc = 0;
+	private float _grabbedTimer = 0.0f;
+
+	public bool Noqueado => _estado == EstadoMeme.Noqueado;
 
 	private readonly Dictionary<string, AudioStream> _cacheAudio = new();
 
@@ -169,12 +172,96 @@ public partial class TonyMemeNpc : CharacterBody3D
 			return;
 		}
 
-		_rig?.ReproducirAccionKungFu(esPesado ? "kf_knockback" : (esCabeza ? "kf_hit_head" : "kf_hit_chest"), esPesado ? 0.80f : 0.42f);
+		if (esPesado)
+		{
+			_staggerTimer = 2.05f;
+			_rig?.ReproducirAccionKungFu("ma_knock_a", 1.08f, speedScale: 1.22f, interrumpible: false);
+			_rig?.EncadenarAccionKungFu("ma_getup_a", 1.25f, speedScale: 1.42f, interrumpible: false);
+		}
+		else
+		{
+			string clipHit = esCabeza ? "ma_hit_a" : "kf_hit_chest";
+			_rig?.ReproducirAccionKungFu(clipHit, 0.36f, speedScale: 1.10f);
+		}
 		if (_estado != EstadoMeme.PeleandoKungFu)
 		{
 			IniciarPeleaKungFu();
 		}
 		ActualizarEtiquetaHp();
+	}
+
+	public bool IniciarAgarreRecibido(Vector3 posObjetivo, float yawMirar, float duracion)
+	{
+		if (_estado == EstadoMeme.Noqueado) return false;
+		if (_estado == EstadoMeme.Dialogo) _ui?.Cerrar(invocarCallback: false);
+		if (_estado != EstadoMeme.PeleandoKungFu) IniciarPeleaKungFu();
+		_grabbedTimer = Mathf.Max(0.4f, duracion);
+		_staggerTimer = Mathf.Max(_staggerTimer, _grabbedTimer);
+		Velocity = Vector3.Zero;
+		GlobalPosition = posObjetivo;
+		Rotation = new Vector3(0.0f, yawMirar, 0.0f);
+		_rig?.ReproducirAccionKungFu("ma_grab_idle_b", duracion, speedScale: 1.0f, interrumpible: false);
+		return true;
+	}
+
+	public void MantenerAgarreRecibido(Vector3 posObjetivo, float yawMirar)
+	{
+		if (_estado == EstadoMeme.Noqueado) return;
+		_grabbedTimer = Mathf.Max(_grabbedTimer, 0.35f);
+		GlobalPosition = GlobalPosition.Lerp(posObjetivo, 0.55f);
+		Rotation = new Vector3(0.0f, yawMirar, 0.0f);
+		Velocity = Vector3.Zero;
+	}
+
+	public bool RecibirGolpeEnAgarre(float dano)
+	{
+		if (_estado == EstadoMeme.Noqueado) return true;
+		_hp = Mathf.Max(0.0f, _hp - dano);
+		ActualizarEtiquetaHp();
+		if (_hp <= 0.0f)
+		{
+			_grabbedTimer = 0.0f;
+			Noquear();
+			return true;
+		}
+		_grabbedTimer = Mathf.Max(_grabbedTimer, 1.4f);
+		_staggerTimer = Mathf.Max(_staggerTimer, 1.4f);
+		_rig?.ReproducirAccionKungFu("ma_grab_hit_b", 0.54f, speedScale: 1.22f, interrumpible: false);
+		_rig?.EncadenarAccionKungFu("ma_grab_idle_b", 2.0f, speedScale: 1.0f, interrumpible: false);
+		return false;
+	}
+
+	public void RomperAgarreRecibido(float dano, Vector3 impulso, bool derribo)
+	{
+		_grabbedTimer = 0.0f;
+		if (_estado == EstadoMeme.Noqueado) return;
+		if (dano > 0.0f)
+		{
+			_hp = Mathf.Max(0.0f, _hp - dano);
+			ActualizarEtiquetaHp();
+			if (_hp <= 0.0f)
+			{
+				Noquear();
+				return;
+			}
+		}
+		Velocity = new Vector3(impulso.X, Mathf.Max(Velocity.Y, impulso.Y * 0.6f), impulso.Z);
+		if (derribo)
+		{
+			_staggerTimer = 2.10f;
+			_rig?.ReproducirAccionKungFu("ma_knock_a", 1.08f, speedScale: 1.22f, interrumpible: false);
+			_rig?.EncadenarAccionKungFu("ma_getup_a", 1.25f, speedScale: 1.42f, interrumpible: false);
+		}
+		else if (dano > 0.0f)
+		{
+			_staggerTimer = 0.78f;
+			_rig?.ReproducirAccionKungFu("ma_grab_break_b", 0.72f, speedScale: 1.18f, interrumpible: false);
+		}
+		else
+		{
+			_staggerTimer = 0.25f;
+			_rig?.DetenerAccionKungFu();
+		}
 	}
 
 	public bool RecibirDano(float dano, Vector3 puntoImpacto, Vector3 impulso, bool esExplosion = false)
@@ -237,7 +324,7 @@ public partial class TonyMemeNpc : CharacterBody3D
 	{
 		_pasoDialogo = paso;
 		_estado = EstadoMeme.Dialogo;
-		_rig?.ReproducirAccionKungFu("kf_taunt", 2.0f);
+		_rig?.ReproducirAccionKungFu("ma_taunt", 1.45f, speedScale: 1.05f);
 
 		switch (paso)
 		{
@@ -715,6 +802,14 @@ public partial class TonyMemeNpc : CharacterBody3D
 				Rotation = new Vector3(0.0f, Mathf.LerpAngle(Rotation.Y, yaw, dt * 10.0f), 0.0f);
 			}
 
+			if (_grabbedTimer > 0.0f)
+			{
+				_grabbedTimer = Mathf.Max(0.0f, _grabbedTimer - dt);
+				Velocity = Vector3.Zero;
+				_rig?.ActualizarMovimiento(Vector2.Zero, IsOnFloor(), false, false, 0.0f, false);
+				return;
+			}
+
 			if (_staggerTimer > 0.0f)
 			{
 				Velocity = new Vector3(Mathf.MoveToward(Velocity.X, 0.0f, dt * 9.0f), Velocity.Y, Mathf.MoveToward(Velocity.Z, 0.0f, dt * 9.0f));
@@ -750,18 +845,20 @@ public partial class TonyMemeNpc : CharacterBody3D
 
 				if (_cooldownGolpeNpc <= 0.0f)
 				{
-					string anim = (_comboNpc % 4) switch
+					int paso = _comboNpc % 6;
+					(string anim, float dur, float spd, bool pesado) golpe = paso switch
 					{
-						0 => "kf_jab",
-						1 => "kf_cross",
-						2 => "kf_hook",
-						_ => "kf_kick"
+						0 => ("ma_atk_p_1", 0.44f, 1.15f, false),
+						1 => ("ma_atk_p_2", 0.54f, 1.18f, false),
+						2 => ("ma_atk_p_3", 0.62f, 1.18f, true),
+						3 => ("ma_atk_k_1", 0.72f, 1.24f, false),
+						4 => ("ma_atk_k_2", 0.74f, 1.22f, true),
+						_ => ("ma_atk_k_3", 1.00f, 1.42f, true)
 					};
-					bool pesado = (_comboNpc % 4) >= 2;
 					_comboNpc++;
-					_cooldownGolpeNpc = pesado ? 1.15f : 0.72f;
-					_rig?.ReproducirAccionKungFu(anim, pesado ? 0.85f : 0.48f);
-					_jugador.RecibirDano(pesado ? 14.0f : 8.0f, GlobalPosition);
+					_cooldownGolpeNpc = golpe.pesado ? 1.15f : 0.72f;
+					_rig?.ReproducirAccionKungFu(golpe.anim, golpe.dur, golpe.spd);
+					_jugador.RecibirDano(golpe.pesado ? 14.0f : 8.0f, GlobalPosition);
 				}
 			}
 		}

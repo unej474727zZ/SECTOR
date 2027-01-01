@@ -39,6 +39,7 @@ public partial class GestorCombate : Node3D
 	private StandardMaterial3D _matMunicion;
 
 	private Mundo _mundo;
+	public Mundo MundoActual => _mundo;
 	private Jugador _jugador;
 	public Jugador JugadorPrincipal => _jugador;
 	private GestorDestruccion _gestorDest;
@@ -68,6 +69,8 @@ public partial class GestorCombate : Node3D
 		public MeshInstance3D Nodo;
 		public Vector3 PosBase;
 		public bool EsBotiquin;
+		public int ArmaBotinIdx = -1;
+		public int DolaresBotin = 0;
 		public float Edad;
 	}
 
@@ -244,6 +247,10 @@ public partial class GestorCombate : Node3D
 	public void AgregarPuntos(int pts)
 	{
 		Puntos += pts;
+		if (pts > 0)
+		{
+			Sector5SaveManager.GanarDolares(pts, guardar: false);
+		}
 	}
 
 	private int ContarSnipersVivos()
@@ -317,29 +324,47 @@ public partial class GestorCombate : Node3D
 		if (matadoPorJugador)
 		{
 			BajasTotales++;
-			int pts = enemigo.EsSniper ? 350 : (enemigo.EsPesado ? 250 : 100);
-			if (headshot) pts += 50;
-			if (porExplosion) pts += 40;
-			Puntos += pts;
+			Sector5SaveManager.Datos.BajasTotales++;
+			int pagoUsd = enemigo.EsSniper ? 350 : (enemigo.EsPesado ? 250 : 120);
+			if (headshot) pagoUsd += 50;
+			if (porExplosion) pagoUsd += 40;
+			Puntos += pagoUsd;
+			Sector5SaveManager.GanarDolares(pagoUsd, guardar: true);
 
 			_gestorDest?.Audio?.ReproducirBaja(headshot || enemigo.EsSniper);
 			_jugador?.MostrarConfirmacionImpacto(true);
 
 			string razon = enemigo.EsSniper
 				? "¡SNIPER DE AZOTEA ABATIDO!"
-				: (headshot ? "¡HEADSHOT!" : (porExplosion ? "¡BAJA EXPLOSIVA!" : "NPC ELIMINADO"));
-			MostrarAlerta($"{razon} (+{pts} pts)", 1.9f);
+				: (headshot ? "¡HEADSHOT!" : (porExplosion ? "¡BAJA EXPLOSIVA!" : "HOSTIL ELIMINADO"));
+			MostrarAlerta($"{razon} (+${pagoUsd:N0})", 1.9f);
 		}
 
-		// Probabilidad de soltar botiquín o munición RPG/C4 en la calle
-		if (GD.Randf() < 0.45f)
+		// En Mundo Abierto, todo enemigo abatido deja caer su botín real (su arma + dinero + botiquín/suministros)
+		int armaEnemigo = enemigo.EsSniper
+			? (int)Jugador.ArmaTipo.Sniper50Cal
+			: (enemigo.EsPesado ? (int)Jugador.ArmaTipo.DualSmgs : (int)Jugador.ArmaTipo.M16A2);
+		int efectivoBotin = enemigo.EsSniper ? 140 : (enemigo.EsPesado ? 110 : 65);
+		if (matadoPorJugador && _jugador != null && _jugador.EnMundoAbiertoEconomia)
+		{
+			bool esBotiquin = (_jugador.Salud < 55.0f) && (GD.Randf() < 0.45f);
+			SpawnPickup(pos + new Vector3(0, 0.55f, 0), esBotiquin, armaEnemigo, efectivoBotin);
+		}
+		else if (GD.Randf() < 0.45f)
 		{
 			bool esBotiquin = (_jugador != null && _jugador.Salud < 65.0f) ? (GD.Randf() < 0.65f) : (GD.Randf() < 0.35f);
-			SpawnPickup(pos + new Vector3(0, 0.55f, 0), esBotiquin);
+			SpawnPickup(pos + new Vector3(0, 0.55f, 0), esBotiquin, armaEnemigo, efectivoBotin);
 		}
 	}
 
-	private void SpawnPickup(Vector3 pos, bool esBotiquin)
+	public void NotificarBajaAvatarRemoto(int armaRemotaIdx, Vector3 pos)
+	{
+		if (_jugador == null || !_jugador.EnMundoAbiertoEconomia) return;
+		int armaDrop = Mathf.Clamp(armaRemotaIdx, 0, 18);
+		SpawnPickup(pos + new Vector3(0, 0.55f, 0), esBotiquin: false, armaBotinIdx: armaDrop, dolaresBotin: 220);
+	}
+
+	private void SpawnPickup(Vector3 pos, bool esBotiquin, int armaBotinIdx = -1, int dolaresBotin = 50)
 	{
 		if (_pickups.Count >= 14)
 		{
@@ -356,7 +381,15 @@ public partial class GestorCombate : Node3D
 			MaterialOverride = esBotiquin ? _matBotiquin : _matMunicion
 		};
 		AddChild(nodo);
-		_pickups.Add(new PickupInfo { Nodo = nodo, PosBase = pos, EsBotiquin = esBotiquin, Edad = 0.0f });
+		_pickups.Add(new PickupInfo
+		{
+			Nodo = nodo,
+			PosBase = pos,
+			EsBotiquin = esBotiquin,
+			ArmaBotinIdx = armaBotinIdx,
+			DolaresBotin = dolaresBotin,
+			Edad = 0.0f
+		});
 	}
 
 	private readonly Stack<MeshInstance3D> _poolTrazadorasLibres = new();
@@ -542,7 +575,7 @@ public partial class GestorCombate : Node3D
 		float radIni = (float)(_rngSnipers.NextDouble() * radioSeg * 0.55);
 		Vector3 posAzotea = new Vector3(
 			elegida.CentroXZ.X + Mathf.Cos((float)angIni) * radIni,
-			elegida.TopY + 0.35f,
+			elegida.TopY + 0.02f,
 			elegida.CentroXZ.Y + Mathf.Sin((float)angIni) * radIni
 		);
 		int bando = _rngSnipers.Next(2);
@@ -572,7 +605,9 @@ public partial class GestorCombate : Node3D
 
 		if (OleadaActual > 1)
 		{
-			Puntos += OleadaActual * 150;
+			int bonoOleada = OleadaActual * 150;
+			Puntos += bonoOleada;
+			Sector5SaveManager.GanarDolares(bonoOleada, guardar: true);
 			_jugador?.RecargarSuministrosOleada();
 		}
 
@@ -620,7 +655,7 @@ public partial class GestorCombate : Node3D
 		int bando = _enemigos.Count % 2;
 		var en = new EnemigoIA();
 		AddChild(en);
-		en.Inicializar(elegido.Value + new Vector3(0, 0.45f, 0), esPesado, OleadaActual, _jugador, this, _gestorDest, bando);
+		en.Inicializar(elegido.Value, esPesado, OleadaActual, _jugador, this, _gestorDest, bando);
 		_enemigos.Add(en);
 
 		if (_cooldownAlertaCalle <= 0.01f && TiempoMensajeAlerta <= 0.1f && _mundo != null)
@@ -675,16 +710,56 @@ public partial class GestorCombate : Node3D
 
 			if (!_jugador.EstaMuerto && posJ.DistanceSquaredTo(p.PosBase) < 2.6f * 2.6f)
 			{
+				int usd = Math.Max(35, p.DolaresBotin);
+				Sector5SaveManager.GanarDolares(usd, guardar: true);
+				var desbloqueadas = new List<string>();
+
+				// En Mundo Abierto (si no es Admin):
+				// 1) Si empiezas de cero / sin nada, desbloquea en orden: Palanca (barra) -> Cuchillo -> Revólver .44
+				// 2) Además, TODO lo que llevaba el enemigo abatido (su rifle/sniper/SMGs) pasa a ser tuyo!
+				if (_jugador.EnMundoAbiertoEconomia && !Sector5SaveManager.EsModoAdmin)
+				{
+					int idxPalanca = (int)Jugador.ArmaTipo.Palanca;
+					int idxCuchillo = (int)Jugador.ArmaTipo.Cuchillo;
+					int idxRevolver = (int)Jugador.ArmaTipo.Revolver;
+					if (!Sector5SaveManager.PoseeArmaEnOpen(idxPalanca))
+					{
+						Sector5SaveManager.DesbloquearArmaEnOpen(idxPalanca, guardar: false);
+						desbloqueadas.Add("PALANCA");
+					}
+					else if (!Sector5SaveManager.PoseeArmaEnOpen(idxCuchillo))
+					{
+						Sector5SaveManager.DesbloquearArmaEnOpen(idxCuchillo, guardar: false);
+						desbloqueadas.Add("CUCHILLO");
+					}
+					else if (!Sector5SaveManager.PoseeArmaEnOpen(idxRevolver))
+					{
+						Sector5SaveManager.DesbloquearArmaEnOpen(idxRevolver, guardar: false);
+						desbloqueadas.Add("REVÓLVER .44");
+					}
+
+					if (p.ArmaBotinIdx >= 0 && p.ArmaBotinIdx < 19 && !Sector5SaveManager.PoseeArmaEnOpen(p.ArmaBotinIdx))
+					{
+						Sector5SaveManager.DesbloquearArmaEnOpen(p.ArmaBotinIdx, guardar: false);
+						MenuArmasHolografico.ObtenerResumenArma(p.ArmaBotinIdx, out string cortoArma, out _, out _);
+						if (!desbloqueadas.Contains(cortoArma)) desbloqueadas.Add(cortoArma);
+					}
+					if (desbloqueadas.Count > 0) Sector5SaveManager.Guardar();
+				}
+
 				if (p.EsBotiquin)
 				{
 					_jugador.Curar(35.0f);
-					MostrarAlerta("+35 SALUD (Botiquín)", 1.6f);
 				}
 				else
 				{
 					_jugador.AgregarMunicionPesada(2, 3);
-					MostrarAlerta("+2 RPG  |  +3 C4 (Suministros)", 1.8f);
 				}
+
+				string extraLoot = desbloqueadas.Count > 0
+					? $" + DESBLOQUEADO: {string.Join(" & ", desbloqueadas)} [G/F6]"
+					: (p.EsBotiquin ? " · +35 HP" : " · +2 RPG / +3 C4");
+				MostrarAlerta($"💰 BOTÍN ENEMIGO: +${usd:N0}{extraLoot}", desbloqueadas.Count > 0 ? 3.6f : 1.9f);
 				_gestorDest?.Audio?.ReproducirPickup();
 				p.Nodo.QueueFree();
 				_pickups.RemoveAt(i);

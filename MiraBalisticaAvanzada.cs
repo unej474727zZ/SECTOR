@@ -414,7 +414,7 @@ public partial class MiraBalisticaAvanzada : Control
 			dirDisparo = dirCanon;
 			_radioExplosion = 14.5f;
 			_danoBase = 520.0f;
-			_tituloArma = "T-72 125mm HEAT";
+			_tituloArma = "T-80BVM 125mm HEAT";
 
 			// Mismo chequeo de boca de cañón que DispararCanon125mm()
 			_rayQuery.From = baseTorreta;

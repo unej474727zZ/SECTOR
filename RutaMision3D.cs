@@ -13,12 +13,12 @@ using System.Collections.Generic;
 public partial class RutaMision3D : Node3D
 {
 	private const int MaxFlechasPool = 36;
-	private const float PasoEntreFlechasM = 6.2f;
+	private const float PasoEntreFlechasM = 5.0f;
 
-	private static readonly Color ColorLejos = new Color(0.14f, 0.84f, 1.0f, 0.90f);
-	private static readonly Color ColorMedio = new Color(1.0f, 0.77f, 0.14f, 0.92f);
-	private static readonly Color ColorCercaAliado = new Color(0.16f, 1.0f, 0.44f, 0.96f);
-	private static readonly Color ColorCercaHostil = new Color(1.0f, 0.20f, 0.12f, 0.96f);
+	private static readonly Color ColorLejos = new Color(0.14f, 0.84f, 1.0f, 0.94f);
+	private static readonly Color ColorMedio = new Color(1.0f, 0.77f, 0.14f, 0.95f);
+	private static readonly Color ColorCercaAliado = new Color(0.16f, 1.0f, 0.44f, 0.98f);
+	private static readonly Color ColorCercaHostil = new Color(1.0f, 0.20f, 0.12f, 0.98f);
 
 	private Mundo _mundo;
 	private Jugador _jugador;
@@ -39,6 +39,7 @@ public partial class RutaMision3D : Node3D
 
 	public float DistanciaRutaMetros { get; private set; } = 0.0f;
 	public bool RutaActiva => _flechasActivas > 0;
+	public Vector3? SiguientePuntoGuiaMundo { get; private set; } = null;
 	public bool JugadorEnSentidoContrario { get; private set; } = false;
 	public bool JugadorFueraDeRuta { get; private set; } = false;
 	public float DesvioPolilineaMetros { get; private set; } = 0.0f;
@@ -229,10 +230,13 @@ public partial class RutaMision3D : Node3D
 		_ady.Clear();
 
 		var tramos = _mundo.ObtenerTramosCalles();
-		if (tramos == null || tramos.Count == 0) return;
+		var todasVias = _mundo.ObtenerTodasLasViasRadar();
+		if ((tramos == null || tramos.Count == 0) && (todasVias == null || todasVias.Count == 0)) return;
 
 		var buckets = new Dictionary<Vector2I, List<int>>();
-		const float cell = 5.5f;
+		const float cell = 6.0f;
+		const float radioFusionSq = 5.5f * 5.5f;
+		const float pasoSubdiv = 10.0f;
 
 		int ObtenerOCrearNodo(Vector2 p)
 		{
@@ -246,7 +250,7 @@ public partial class RutaMision3D : Node3D
 					if (!buckets.TryGetValue(k, out var list)) continue;
 					foreach (int idx in list)
 					{
-						if (_nodos[idx].DistanceSquaredTo(p) <= 5.0f * 5.0f)
+						if (_nodos[idx].DistanceSquaredTo(p) <= radioFusionSq)
 							return idx;
 					}
 				}
@@ -269,7 +273,7 @@ public partial class RutaMision3D : Node3D
 			if (a == b) return;
 			float dist = _nodos[a].DistanceTo(_nodos[b]);
 			if (dist < 0.4f) return;
-			if (validarParedes && !SegmentoLibreDeEdificios(_nodos[a], _nodos[b], 1.15f)) return;
+			if (validarParedes && !SegmentoLibreDeEdificios(_nodos[a], _nodos[b], 1.05f)) return;
 			var la = _ady[a];
 			for (int i = 0; i < la.Count; i++)
 			{
@@ -279,16 +283,46 @@ public partial class RutaMision3D : Node3D
 			_ady[b].Add((a, dist));
 		}
 
-		foreach (var t in tramos)
+		// Subdividir CADA tramo cada 10m para que TODA intersección en T o cruce real quede conectado (0 islas desconectadas como Pasaje Ali Fung!)
+		void AgregarPolilineaSubdividida(Vector2[] pts)
 		{
-			if (t.Puntos == null || t.Puntos.Length < 2) continue;
-			int prev = ObtenerOCrearNodo(t.Puntos[0]);
-			for (int i = 1; i < t.Puntos.Length; i++)
+			if (pts == null || pts.Length < 2) return;
+			int prev = ObtenerOCrearNodo(pts[0]);
+			for (int i = 1; i < pts.Length; i++)
 			{
-				int cur = ObtenerOCrearNodo(t.Puntos[i]);
-				Conectar(prev, cur, validarParedes: false);
-				prev = cur;
+				Vector2 a = pts[i - 1];
+				Vector2 b = pts[i];
+				float seg = a.DistanceTo(b);
+				if (seg > pasoSubdiv)
+				{
+					int pasos = Mathf.CeilToInt(seg / pasoSubdiv);
+					for (int k = 1; k <= pasos; k++)
+					{
+						int cur = ObtenerOCrearNodo(a.Lerp(b, (float)k / pasos));
+						Conectar(prev, cur, validarParedes: false);
+						prev = cur;
+					}
+				}
+				else
+				{
+					int cur = ObtenerOCrearNodo(b);
+					Conectar(prev, cur, validarParedes: false);
+					prev = cur;
+				}
 			}
+		}
+
+		// 1. Red vial COMPLETA (todas las calles, transversales y pasajes!)
+		if (todasVias != null)
+		{
+			for (int i = 0; i < todasVias.Count; i++)
+				AgregarPolilineaSubdividida(todasVias[i]);
+		}
+		// 2. Calles nombradas adicionales (por si alguna no estuviera en all_roads)
+		if (tramos != null)
+		{
+			for (int i = 0; i < tramos.Count; i++)
+				AgregarPolilineaSubdividida(tramos[i].Puntos);
 		}
 
 		int total = _nodos.Count;
@@ -306,7 +340,7 @@ public partial class RutaMision3D : Node3D
 					{
 						if (j <= i) continue;
 						float dSq = pi.DistanceSquaredTo(_nodos[j]);
-						if (dSq <= 13.5f * 13.5f)
+						if (dSq <= 14.5f * 14.5f)
 						{
 							// Validar siempre que el puente entre esquinas NO atraviese ninguna casa ni muro!
 							Conectar(i, j, validarParedes: true);
@@ -319,18 +353,27 @@ public partial class RutaMision3D : Node3D
 
 	private int NodoMasCercano(Vector2 p)
 	{
-		int best = -1;
-		float bestSq = float.MaxValue;
+		int bestLibre = -1;
+		float bestLibreSq = float.MaxValue;
+		int bestFallback = -1;
+		float bestFallbackSq = float.MaxValue;
+
 		for (int i = 0; i < _nodos.Count; i++)
 		{
 			float dSq = _nodos[i].DistanceSquaredTo(p);
-			if (dSq < bestSq)
+			if (dSq < bestFallbackSq)
 			{
-				bestSq = dSq;
-				best = i;
+				bestFallbackSq = dSq;
+				bestFallback = i;
+			}
+			// Priorizar siempre un nodo de calle con línea 100% libre de casas para que el primer tramo JAMÁS cruce una pared!
+			if (dSq < bestLibreSq && dSq <= 75.0f * 75.0f && SegmentoLibreDeEdificios(p, _nodos[i], 0.90f))
+			{
+				bestLibreSq = dSq;
+				bestLibre = i;
 			}
 		}
-		return best;
+		return bestLibre >= 0 ? bestLibre : bestFallback;
 	}
 
 	private bool IntentarRutaPolilineaOficial(Vector2 inicio, Vector2 fin, List<Vector2> salida)
@@ -507,6 +550,7 @@ public partial class RutaMision3D : Node3D
 		}
 		_flechasActivas = 0;
 		DistanciaRutaMetros = 0.0f;
+		SiguientePuntoGuiaMundo = null;
 	}
 
 	private Vector3 ObtenerPosicionOrigen()
@@ -562,11 +606,11 @@ public partial class RutaMision3D : Node3D
 
 		if (_flechasActivas <= 0) return;
 
-		// Velocidad de onda luminosa y color dinámico según distancia real de ruta (o alerta naranja-rojo si vas en sentido contrario!)
+		// Velocidad de onda luminosa y color dinámico clásico (Cian lejos -> Ámbar medio -> Verde/Rojo cerca)
 		float d = DistanciaRutaMetros;
 		Color colBase;
 		float velOnda;
-		if (JugadorEnSentidoContrario)
+		if (JugadorEnSentidoContrario && _jugador.EnVehiculo)
 		{
 			colBase = new Color(1.0f, 0.34f, 0.08f, 0.98f);
 			velOnda = 15.0f;
@@ -652,7 +696,7 @@ public partial class RutaMision3D : Node3D
 				break;
 			}
 		}
-		bool vaEnContra = distTotal > 12.0f && primerDir.LengthSquared() > 0.1f && primerDir.Dot(fwd2) < 0.12f;
+		bool vaEnContra = _jugador.EnVehiculo && distTotal > 14.0f && primerDir.LengthSquared() > 0.1f && primerDir.Dot(fwd2) < 0.12f;
 		JugadorEnSentidoContrario = vaEnContra;
 
 		// Si el jugador se desvió o va en sentido contrario:
@@ -713,8 +757,8 @@ public partial class RutaMision3D : Node3D
 
 		int idxFlecha = 0;
 		float distAcum = 0.0f;
-		float sigMarca = vaEnContra ? 2.4f : (distTotal < 18.0f ? 2.5f : 3.4f);
-		float pasoActual = vaEnContra ? 3.8f : (distTotal < 24.0f ? 4.4f : PasoEntreFlechasM);
+		float sigMarca = vaEnContra ? 2.4f : (distTotal < 18.0f ? 2.4f : 3.0f);
+		float pasoActual = vaEnContra ? 3.8f : (distTotal < 24.0f ? 3.8f : PasoEntreFlechasM);
 
 		for (int i = 0; i < ruta.Count - 1 && idxFlecha < MaxFlechasPool; i++)
 		{
@@ -749,7 +793,8 @@ public partial class RutaMision3D : Node3D
 				if (libre)
 				{
 					var f = _flechas[idxFlecha];
-					f.GlobalPosition = new Vector3(p.X, ySuelo + 0.24f, p.Y);
+					// Elevar +0.52m para quedar SIEMPRE nítidas por encima del agua de inundación y charcos!
+					f.GlobalPosition = new Vector3(p.X, ySuelo + 0.52f, p.Y);
 					f.Rotation = new Vector3(0.0f, yaw, 0.0f);
 					f.Visible = true;
 					idxFlecha++;
@@ -764,5 +809,18 @@ public partial class RutaMision3D : Node3D
 			_flechas[i].Visible = false;
 		}
 		_flechasActivas = idxFlecha;
+
+		// Bloquear SiguientePuntoGuiaMundo a la MISMA flecha 3D real visible en la calle (100% misma dirección que la brújula 360°!)
+		if (idxFlecha > 0)
+		{
+			int pick = Math.Min(idxFlecha - 1, 1);
+			SiguientePuntoGuiaMundo = _flechas[pick].GlobalPosition;
+		}
+		else
+		{
+			Vector2 fb = ruta[Math.Min(1, ruta.Count - 1)];
+			float yFb = _mundo != null ? _mundo.ObtenerAlturaSuelo(fb.X, fb.Y) : posOrigen.Y;
+			SiguientePuntoGuiaMundo = new Vector3(fb.X, yFb + 0.5f, fb.Y);
+		}
 	}
 }

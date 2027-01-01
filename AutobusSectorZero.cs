@@ -823,11 +823,15 @@ public partial class AutobusSectorZero : Node3D
 				var spBus = GetWorld3D()?.DirectSpaceState;
 				if (spBus != null)
 				{
-					var qB = PhysicsRayQueryParameters3D.Create(new Vector3(pt.X, syRoad + 4.0f, pt.Y), new Vector3(pt.X, syRoad - 3.0f, pt.Y));
+					var qB = PhysicsRayQueryParameters3D.Create(new Vector3(pt.X, syRoad + 0.75f, pt.Y), new Vector3(pt.X, syRoad - 0.80f, pt.Y));
 					qB.CollisionMask = 1;
 					qB.Exclude = _exclBus ?? (_exclBus = new Godot.Collections.Array<Rid> { Bus.GetRid() });
 					var hB = spBus.IntersectRay(qB);
-					if (hB.Count > 0) syRoad = hB["position"].AsVector3().Y;
+					if (hB.Count > 0 && hB["collider"].Obj is not VehiculoUrbano && hB["normal"].AsVector3().Y >= 0.85f)
+					{
+						float hyBus = hB["position"].AsVector3().Y;
+						if (Mathf.Abs(hyBus - syRoad) <= 0.45f) syRoad = hyBus;
+					}
 				}
 				Bus.LinearVelocity = Vector3.Zero;
 				Bus.AngularVelocity = Vector3.Zero;

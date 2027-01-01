@@ -32,6 +32,8 @@ public partial class JugadorRemoto : CharacterBody3D
 	private ushort _flags = 0;
 	private bool _esHeadless = false;
 	private bool _primerEstado = true;
+	private MeshInstance3D _laserFrancoRemoto;
+	private StandardMaterial3D _matLaserFranco;
 
 	// Vuelo visual corto de C-4 al plantar a > 2.2m
 	private readonly System.Collections.Generic.List<VueloC4Remoto> _vuelosC4 = new();
@@ -112,6 +114,27 @@ public partial class JugadorRemoto : CharacterBody3D
 				}
 			};
 			AddChild(_vozPlayerGlobal);
+
+			// Destello / haz láser sutil para duelos justos de francotirador en Misión FRANCO Online
+			_matLaserFranco = new StandardMaterial3D
+			{
+				AlbedoColor = new Color(1.0f, 0.16f, 0.12f, 0.52f),
+				EmissionEnabled = true,
+				Emission = new Color(1.0f, 0.18f, 0.12f),
+				EmissionEnergyMultiplier = 2.6f,
+				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+				Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+				CullMode = BaseMaterial3D.CullModeEnum.Disabled
+			};
+			_laserFrancoRemoto = new MeshInstance3D
+			{
+				Name = "LaserFrancoRemoto",
+				Mesh = new BoxMesh { Size = new Vector3(0.016f, 0.016f, 1.0f) },
+				MaterialOverride = _matLaserFranco,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				Visible = false
+			};
+			AddChild(_laserFrancoRemoto);
 		}
 	}
 
@@ -180,7 +203,13 @@ public partial class JugadorRemoto : CharacterBody3D
 		_targetPitch = pitch;
 		_targetVelLocal = velLocal;
 		_flags = flags;
+		bool eraMuerto = EstaMuerto;
 		EstaMuerto = (flags & RedMultijugador.FlagMuerto) != 0;
+		if (!eraMuerto && EstaMuerto && !_primerEstado)
+		{
+			var comb = GetTree()?.Root?.FindChild("GestorCombate", true, false) as GestorCombate;
+			comb?.NotificarBajaAvatarRemoto(_armaActual < 19 ? _armaActual : -1, GlobalPosition);
+		}
 
 		if (_primerEstado)
 		{
@@ -266,6 +295,29 @@ public partial class JugadorRemoto : CharacterBody3D
 				_rig.EstablecerProne(prone);
 				_rig.EstablecerSentado(sentado, _timerHablando > 0.0f);
 				_rig.ActualizarMovimiento(_targetVelLocal, enSuelo, false, sat, _targetPitch, EstaMuerto);
+				if (enSuelo && !EstaMuerto && !sentado && _targetVelLocal.LengthSquared() > 0.04f)
+				{
+					var mundoRef = GetParent()?.GetParent() as Mundo;
+					mundoRef?.Clima?.Nieve?.RegistrarPasoNieve(GetInstanceId(), GlobalPosition, -GlobalTransform.Basis.Z, prone);
+				}
+			}
+
+			if (_laserFrancoRemoto != null)
+			{
+				bool mostrarLaserPvp = !EstaMuerto && !enVeh && _armaActual == (byte)Jugador.ArmaTipo.Sniper50Cal
+					&& RedMultijugador.Instancia != null && RedMultijugador.Instancia.SalaEnModoFranco;
+				_laserFrancoRemoto.Visible = mostrarLaserPvp;
+				if (mostrarLaserPvp)
+				{
+					float alt = prone ? 0.42f : 1.38f;
+					Vector3 ori = GlobalPosition + Vector3.Up * alt + (-GlobalTransform.Basis.Z) * 0.65f;
+					Vector3 dirL = (Basis.FromEuler(new Vector3(_targetPitch, Rotation.Y, 0.0f)) * Vector3.Forward).Normalized();
+					float lenL = 18.0f;
+					Vector3 fin = ori + dirL * lenL;
+					Vector3 upRef = Mathf.Abs(dirL.Dot(Vector3.Up)) > 0.96f ? Vector3.Right : Vector3.Up;
+					_laserFrancoRemoto.LookAtFromPosition(ori + dirL * (lenL * 0.5f), fin, upRef);
+					_laserFrancoRemoto.Scale = new Vector3(1.0f, 1.0f, lenL);
+				}
 			}
 		}
 

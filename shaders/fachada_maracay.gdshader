@@ -4,6 +4,7 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 uniform vec4 albedo_tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform bool es_destructible = false;
 uniform float factor_noche : hint_range(0.0, 1.0) = 0.0;
+uniform float nieve_cobertura : hint_range(0.0, 1.0) = 0.0;
 uniform bool modo_movil = false;
 
 // Pack PBR Maracay v1.36 (8 samplers, máx 2 lecturas por píxel -> 100% fluido en GL Compatibility / Intel HD 4600 / Moto G15)
@@ -182,6 +183,15 @@ void fragment() {
 
 		// AO horneado en bordes del techo contra parapetos y edificios más altos adyacentes
 		col *= mix(0.56, 1.0, v_ao);
+
+		if (nieve_cobertura > 0.01) {
+			float nev_var = modo_movil ? 0.5 : noise2d(v_world_pos.xz * 0.22);
+			vec3 col_nieve = vec3(0.91, 0.94, 0.98) * mix(0.92, 1.04, nev_var);
+			float m_nieve = clamp(nieve_cobertura * mix(0.84, 1.0, nev_var), 0.0, 0.96);
+			col = mix(col, col_nieve, m_nieve);
+			rough = mix(rough, 0.86, m_nieve * 0.88);
+			metal = mix(metal, 0.0, m_nieve);
+		}
 
 		// Base tangente ortonormal alineada al plano real del techo (omitida en móvil para ahorrar lectura + ALU)
 		if (!modo_movil) {

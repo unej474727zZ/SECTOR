@@ -4,10 +4,12 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 // 0 = Vereda peatonal, 1 = Calle residencial, 2 = Avenida principal, 3 = Intersección limpia (sin rayas ni aceras)
 uniform int tipo_via = 1;
 uniform float humedad_lluvia : hint_range(0.0, 1.0) = 0.0;
+uniform float nieve_cobertura : hint_range(0.0, 1.0) = 0.0;
 uniform bool modo_movil = false;
 uniform float grieta_activa = 0.0;
 uniform vec4 grieta_seg = vec4(0.0);
 uniform float grieta_ancho = 0.0;
+uniform float grieta_sin_zigzag = 0.0;
 uniform vec4 crater_info = vec4(0.0);
 
 // Pack PBR Vial v1.36 (asfalto CC0 escaneado + acera concreto real)
@@ -56,11 +58,11 @@ void fragment() {
 		float along = dot(rel, dir_ab);
 		float t_seg = clamp(along / len_ab, 0.0, 1.0);
 		vec2 perp = vec2(-dir_ab.y, dir_ab.x);
-		float zig = sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95;
+		float zig = (grieta_sin_zigzag > 0.5) ? 0.0 : (sin(along * 0.19) * 2.35 + sin(along * 0.53 + 1.4) * 0.95);
 		vec2 closest = grieta_seg.xy + dir_ab * (t_seg * len_ab) + perp * zig;
 		float d_g = length(v_world_pos.xz - closest);
 		float taper = sin(t_seg * 3.14159265);
-		float half_w = grieta_ancho * (0.28 + 0.72 * taper);
+		float half_w = (grieta_sin_zigzag > 0.5) ? (grieta_ancho * (0.86 + 0.14 * taper)) : (grieta_ancho * (0.28 + 0.72 * taper));
 		if (d_g < half_w) {
 			discard;
 		}
@@ -192,12 +194,21 @@ void fragment() {
 		}
 	}
 
-	// Efecto de pavimento mojado y reflectivo cuando llueve en Maracay
-	if (humedad_lluvia > 0.01) {
+	// Efecto de pavimento mojado y reflectivo cuando llueve en Maracay (se reduce si hay nieve)
+	if (humedad_lluvia > 0.01 && nieve_cobertura < 0.85) {
+		float hum_ef = humedad_lluvia * (1.0 - nieve_cobertura);
 		float charco = modo_movil ? 0.55 : smoothstep(0.35, 0.78, noise2d(v_world_pos.xz * 0.28));
-		ALBEDO *= mix(1.0, 0.64, humedad_lluvia * (0.65 + 0.35 * charco));
-		ROUGHNESS = mix(ROUGHNESS, mix(0.24, 0.08, charco), humedad_lluvia);
-		norm_str *= (1.0 - humedad_lluvia * 0.65 * charco);
+		ALBEDO *= mix(1.0, 0.64, hum_ef * (0.65 + 0.35 * charco));
+		ROUGHNESS = mix(ROUGHNESS, mix(0.24, 0.08, charco), hum_ef);
+		norm_str *= (1.0 - hum_ef * 0.65 * charco);
+	}
+	if (nieve_cobertura > 0.01) {
+		float nev_n = modo_movil ? 0.5 : noise2d(v_world_pos.xz * 0.19);
+		vec3 col_nieve = vec3(0.89, 0.93, 0.97) * mix(0.92, 1.04, nev_n);
+		float m_nieve = clamp(nieve_cobertura * mix(0.76, 1.0, nev_n), 0.0, 0.95);
+		ALBEDO = mix(ALBEDO, col_nieve, m_nieve);
+		ROUGHNESS = mix(ROUGHNESS, 0.88, m_nieve);
+		norm_str *= (1.0 - m_nieve * 0.68);
 	}
 
 	// Normal map PBR en espacio mundo (en móvil ahorra muestreo + base tangente por píxel en Mali-G52)
