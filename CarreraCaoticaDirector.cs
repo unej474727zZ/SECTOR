@@ -5,7 +5,7 @@ using System.Collections.Generic;
 /// <summary>
 /// Director completo del modo "CARRERAS CAÓTICAS" (Sector 5 · Maracay Destructible):
 /// - Menú pre-carrera para elegir:
-///   • 4 Superdeportivos (Ferrari SF90 XX, McLaren 650S GT3, Lexus BEV Sport, Bugatti EB110 SS)
+///   • 3 Superdeportivos / Deportivos (Ferrari SF90 XX Stradale, McLaren 650S GT3, Deportivo Coupé GT)
 ///   • 4 Sub-modos: Circuito 2 Vueltas vs IA, Circuito 3 Vueltas vs IA, Drift & Donuts 2:30, Contrarreloj
 ///   • Clima físico: Nieve + Granizo (por defecto), Tormenta de Nieve, Nevada, Noche Neón, Tormenta Eléctrica, Día, Huracán
 ///   • Nivel de Caos: Normal vs 🔥 CAOS HARD (tráfico loco, explosiones de cruce, meteoritos, sismos y barriles ardientes)

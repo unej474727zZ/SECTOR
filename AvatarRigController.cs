@@ -52,19 +52,19 @@ public partial class AvatarRigController : Node3D
 			GripL = new Vector3(-0.006f, 0.032f, -0.225f), FingerDirL = new Vector3(0.80f, 0.06f, -0.59f), PalmDirL = new Vector3(0.50f, 0.85f, -0.14f),
 			PoleL = new Vector3(-0.52f, -0.82f, 0.24f), CurlIzq = 84.0f
 		},
-		// [1] Dual Desert Eagle (Akimbo simétrico estilo o_s_s: armas metidas hacia adentro de las palmas y dedos alineados con el armazón)
+		// [1] Dual Desert Eagle (Akimbo simétrico exacto estilo o_s_s: ambas pistolas visibles, cant táctico y retroceso alterno real)
 		new()
 		{
 			Pos = new Vector3(0.172f, -0.125f, -0.37f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
-			RotDeg = new Vector3(0.0f, 0.0f, -5.0f), Escala = 1.0f, EsDual = true,
+			RotDeg = new Vector3(0.0f, 0.0f, -5.0f), Escala = 1.0f, EsDual = true, HandSigueRotacionArma = true,
 			GripR = new Vector3(0.022f, 0.016f, 0.014f), FingerDirR = new Vector3(-0.04f, -0.02f, -0.999f), PalmDirR = new Vector3(-0.996f, 0.087f, 0.0f), CurlDer = 82.0f,
 			GripL = new Vector3(-0.022f, 0.016f, 0.014f), FingerDirL = new Vector3(0.04f, -0.02f, -0.999f), PalmDirL = new Vector3(0.996f, 0.087f, 0.0f), CurlIzq = 82.0f
 		},
-		// [2] Dual SMGs (agarre real de empuñadura en smg_clean.glb: armas más hacia adentro de las manos y más abajo hacia el gatillo)
+		// [2] Dual SMGs (Akimbo simétrico exacto estilo o_s_s: ambas SMGs visibles, cant táctico y retroceso alterno real)
 		new()
 		{
 			Pos = new Vector3(0.172f, -0.180f, -0.37f), Offset1P = new Vector3(0.0f, 0.06f, -0.02f),
-			RotDeg = new Vector3(0.0f, 0.0f, -5.0f), Escala = 0.95f, EsDual = true,
+			RotDeg = new Vector3(0.0f, 0.0f, -5.0f), Escala = 0.95f, EsDual = true, HandSigueRotacionArma = true,
 			GripR = new Vector3(0.022f, 0.072f, 0.016f), FingerDirR = new Vector3(-0.04f, -0.02f, -0.999f), PalmDirR = new Vector3(-0.996f, 0.087f, 0.0f), CurlDer = 82.0f,
 			GripL = new Vector3(-0.022f, 0.072f, 0.016f), FingerDirL = new Vector3(0.04f, -0.02f, -0.999f), PalmDirL = new Vector3(0.996f, 0.087f, 0.0f), CurlIzq = 82.0f
 		},
@@ -282,6 +282,23 @@ public partial class AvatarRigController : Node3D
 	private float _recoilPitch = 0.0f;
 	private float _recoilDualDerZ = 0.0f;
 	private float _recoilDualIzqZ = 0.0f;
+	// Estado Akimbo exacto estilo o_s_s (Dual Desert Eagle & Dual SMGs: zoom convergente + retroceso alterno + corredera/cerrojo/martillo + recarga 3 fases)
+	private float _akimboAdsBlend = 0.0f;
+	private float _akimboRecoilR = 0.0f;
+	private float _akimboRecoilL = 0.0f;
+	private float _akimboReloadTimer = 0.0f;
+	private float _akimboReloadDur = 1.65f;
+	private bool _akimboMagDropped = false;
+	private float _akimboIdleTime = 0.0f;
+	private Node3D _deSlideR, _deSlideL, _deHammerR, _deHammerL, _deMagR, _deMagL, _deBulletR, _deBulletL;
+	private Vector3 _deSlideRRest, _deSlideLRest, _deMagRRest, _deMagLRest, _deBulletRRest, _deBulletLRest;
+	private Basis _deHammerRRest = Basis.Identity, _deHammerLRest = Basis.Identity;
+	private Node3D _smgBoltR, _smgBoltL, _smgMagR, _smgMagL, _smgBulletR, _smgBulletL;
+	private Vector3 _smgBoltRRest, _smgBoltLRest, _smgMagRRest, _smgMagLRest, _smgBulletRRest, _smgBulletLRest;
+	private static BoxMesh _akimboDroppedMagMesh;
+	private static StandardMaterial3D _akimboDroppedMagMat;
+	private static CylinderMesh _akimboCasingMesh;
+	private static StandardMaterial3D _akimboCasingMat;
 	private float _meleeSwingTimer = 0.0f;
 	private float _meleeSwingDur = 0.30f;
 	private int _meleeSwingCombo = 0;
@@ -619,6 +636,8 @@ public partial class AvatarRigController : Node3D
 		_propDualSmgIzq = null;
 		_muzzleDeagleIzq = null;
 		_muzzleSmgIzq = null;
+		_deSlideR = _deSlideL = _deHammerR = _deHammerL = _deMagR = _deMagL = _deBulletR = _deBulletL = null;
+		_smgBoltR = _smgBoltL = _smgMagR = _smgMagL = _smgBulletR = _smgBulletL = null;
 		_muzzleDshkIzq = null;
 		_muzzleDshkDer = null;
 		_minigunBarrels = null;
@@ -1150,6 +1169,7 @@ public partial class AvatarRigController : Node3D
 			_muzzleSmgIzq = mSmgIzq;
 			ConfigurarSombrasRecursivo(_propDualSmgIzq, GeometryInstance3D.ShadowCastingSetting.Off);
 		}
+		CachearPiezasMecanicasAkimbo();
 
 		// Props tácticos locales de Sector-5 (9=RPG, 10=ATGM, 11=C4, 12=M67, 13=RKG3, 14=Satélite)
 		var box = new BoxMesh { Size = Vector3.One };
@@ -2273,8 +2293,17 @@ public partial class AvatarRigController : Node3D
 		else if (ArmaRigs[_armaActual].EsDual)
 		{
 			_ultimoDisparoDualDer = _dualNextRight;
-			if (_dualNextRight) _recoilDualDerZ = Mathf.Min(0.09f, _recoilDualDerZ + 0.06f);
-			else _recoilDualIzqZ = Mathf.Min(0.09f, _recoilDualIzqZ + 0.06f);
+			if (_dualNextRight)
+			{
+				_recoilDualDerZ = Mathf.Min(0.09f, _recoilDualDerZ + 0.06f);
+				_akimboRecoilR = 1.0f;
+			}
+			else
+			{
+				_recoilDualIzqZ = Mathf.Min(0.09f, _recoilDualIzqZ + 0.06f);
+				_akimboRecoilL = 1.0f;
+			}
+			SpawnearCasquilloAkimbo(_dualNextRight);
 			_dualNextRight = !_dualNextRight;
 		}
 		else
@@ -2286,9 +2315,24 @@ public partial class AvatarRigController : Node3D
 		if (_armaActual == 6) { DispararOneShot("melee_hit", 1.35f); }
 	}
 
+	public void EstablecerZoomAkimbo(float adsBlend)
+	{
+		_akimboAdsBlend = Mathf.Clamp(adsBlend, 0.0f, 1.0f);
+	}
+
+	public void IniciarRecargaAkimbo(float duracionSeg = 1.65f)
+	{
+		_akimboReloadDur = Mathf.Max(0.65f, duracionSeg);
+		_akimboReloadTimer = _akimboReloadDur;
+		_akimboMagDropped = false;
+		_akimboRecoilR = 0.0f;
+		_akimboRecoilL = 0.0f;
+	}
+
 	public void ReproducirRecarga()
 	{
 		if (_armaActual == 16) _revolverReloadTimer = 1.35f;
+		if (_armaActual == 1 || _armaActual == 2) IniciarRecargaAkimbo(_armaActual == 1 ? 1.65f : 1.50f);
 		if (_armaActual == 7) _efectosArmas.IniciarRecargaVisualTwinDshk(1.35f);
 		DispararOneShot("reload", 1.35f);
 	}
@@ -2531,15 +2575,9 @@ public partial class AvatarRigController : Node3D
 		_aimPivot.Position = new Vector3(0.0f, pivY, pivZ + _recoilBackZ);
 		_aimPivot.Rotation = new Vector3(pitch, yawConv, 0.0f);
 		Vector3 off1p = (EnPrimeraPersona && !_modoPreview) ? def.Offset1P : Vector3.Zero;
-		if (_armaActual == 1 && _propDualDeagleIzq != null)
+		if ((_armaActual == 1 && _propDualDeagleIzq != null) || (_armaActual == 2 && _propDualSmgIzq != null))
 		{
-			if (_propsArma[1] != null) _propsArma[1].Position = def.Pos + off1p + extraLocalOffset + new Vector3(0.0f, 0.0f, _recoilDualDerZ);
-			_propDualDeagleIzq.Position = new Vector3(-def.Pos.X, def.Pos.Y + off1p.Y, def.Pos.Z + off1p.Z + extraLocalOffset.Z + _recoilDualIzqZ);
-		}
-		else if (_armaActual == 2 && _propDualSmgIzq != null)
-		{
-			if (_propsArma[2] != null) _propsArma[2].Position = def.Pos + off1p + extraLocalOffset + new Vector3(0.0f, 0.0f, _recoilDualDerZ);
-			_propDualSmgIzq.Position = new Vector3(-def.Pos.X, def.Pos.Y + off1p.Y, def.Pos.Z + off1p.Z + extraLocalOffset.Z + _recoilDualIzqZ);
+			AplicarTransformAkimboEstiloOss(def, off1p, extraLocalOffset);
 		}
 		else if (_propsArma[_armaActual] != null)
 		{
@@ -2654,6 +2692,15 @@ public partial class AvatarRigController : Node3D
 		_recoilPitch = Mathf.MoveToward(_recoilPitch, 0.0f, dt * 0.35f);
 		_recoilDualDerZ = Mathf.MoveToward(_recoilDualDerZ, 0.0f, dt * 0.55f);
 		_recoilDualIzqZ = Mathf.MoveToward(_recoilDualIzqZ, 0.0f, dt * 0.55f);
+		float akimboDecay = EnPrimeraPersona ? 9.5f : 8.2f; // Velocidad exacta de recuperación de o_s_s
+		_akimboRecoilR = Mathf.MoveToward(_akimboRecoilR, 0.0f, dt * akimboDecay);
+		_akimboRecoilL = Mathf.MoveToward(_akimboRecoilL, 0.0f, dt * akimboDecay);
+		_akimboIdleTime += dt * 2.1f;
+		if (_akimboReloadTimer > 0.0f)
+		{
+			_akimboReloadTimer = Mathf.Max(0.0f, _akimboReloadTimer - dt);
+		}
+		ActualizarPiezasMecanicasAkimbo();
 		if (_meleeSwingTimer > 0.0f) _meleeSwingTimer = Mathf.Max(0.0f, _meleeSwingTimer - dt);
 
 		ActualizarAimPivotTransform();
@@ -2929,6 +2976,13 @@ public partial class AvatarRigController : Node3D
 		bool usandoAnclaAds = EnPrimeraPersona && !_modoPreview && _ocultarArmaPorAds && _anclaArmaAds != null && GodotObject.IsInstanceValid(_anclaArmaAds);
 		EvaluarAnimacionMelee(out _, out _, out float torsoMeleeExtraDeg);
 		float bladeTotalDeg = EnProne ? 0.0f : ((usandoAnclaAds ? def.TorsoBladeDeg * 0.35f : def.TorsoBladeDeg) + torsoMeleeExtraDeg);
+		if (!EnProne && def.EsDual && !EnPrimeraPersona)
+		{
+			// Torsión táctica alternada de torso estilo o_s_s al disparar Akimbo en 3ª persona
+			float krT = Mathf.Pow(_akimboRecoilR, 0.62f);
+			float klT = Mathf.Pow(_akimboRecoilL, 0.62f);
+			bladeTotalDeg += (-krT + klT) * 5.8f;
+		}
 		if (Mathf.Abs(bladeTotalDeg) > 0.1f)
 		{
 			float bladeRad = Mathf.DegToRad(bladeTotalDeg);
@@ -3043,9 +3097,10 @@ public partial class AvatarRigController : Node3D
 			Vector3 gripLLocal = (usandoAnclaAds && _armaActual == 0)
 				? (def.GripL + new Vector3(-0.006f, -0.028f, -0.045f))
 				: def.GripL;
+			Basis handRefBasisL = def.HandSigueRotacionArma ? xfIzq.Basis.Orthonormalized() : rigBasis;
 			Vector3 targetIzqW = xfIzq * gripLLocal;
-			Vector3 fingerIzqW = (rigBasis * def.FingerDirL).Normalized();
-			Vector3 palmIzqW = (rigBasis * def.PalmDirL).Normalized();
+			Vector3 fingerIzqW = (handRefBasisL * def.FingerDirL).Normalized();
+			Vector3 palmIzqW = (handRefBasisL * def.PalmDirL).Normalized();
 			Vector3 poleIzqW = ((usandoAnclaAds ? rigBasis : GlobalTransform.Basis) * def.PoleL).Normalized();
 			ResolverIkBrazo(_boneLeftShoulderIdx, _boneLeftUpperArmIdx, _boneLeftLowerArmIdx, _boneLeftHandIdx,
 				targetIzqW, fingerIzqW, palmIzqW, poleIzqW, 0.052f, false);
@@ -4531,21 +4586,38 @@ public partial class AvatarRigController : Node3D
 			Color cHair = colHair ?? new Color(0.16f, 0.10f, 0.07f);
 			var matHair = new StandardMaterial3D { AlbedoColor = cHair, Roughness = 0.68f, Metallic = 0.04f };
 
-			// En Operador Alfa, al ocultar su cabello nativo añadimos un casco capilar interno SOLO en la coronilla/nuca
-			// trasera (Z_world_max = +0.020, 5.5 cm detrás de los ojos) para cerrar el cráneo posterior sin cruzar jamás los ojos!
+			// En Operador Alfa, al ocultar su cabello nativo (que en Ch03 forma toda la parte posterior del cráneo)
+			// sellamos el hueco trasero con 2 piezas anatómicas sin acercarse jamás a los ojos (Z_world_ojos = +0.098):
+			// 1) Casco capilar superior/posterior (color cabello) cubriendo coronilla y occipucio hasta Z_local <= +0.060.
+			// 2) Puente occipital/nuca (color piel real del avatar) conectando detrás de las orejas hasta el cuello -> CERO hueco negro en los 8 peinados!
 			if (esAlfa)
 			{
+				Color cSkinAlfa = colSkin ?? new Color(0.84f, 0.65f, 0.53f);
+				var matNape = new StandardMaterial3D { AlbedoColor = cSkinAlfa, Roughness = 0.72f, Metallic = 0.02f };
+
 				var scalp = new MeshInstance3D
 				{
 					Name = "Custom_ScalpCapAlfa",
-					Mesh = new SphereMesh { Radius = 1.0f, Height = 2.0f, RadialSegments = 16, Rings = 10 },
+					Mesh = new SphereMesh { Radius = 1.0f, Height = 2.0f, RadialSegments = 18, Rings = 12 },
 					MaterialOverride = matHair,
-					Position = new Vector3(0.0f, 0.130f, -0.036f),
-					Scale = new Vector3(0.088f, 0.086f, 0.074f),
+					Position = new Vector3(0.0f, 0.106f, -0.022f),
+					Scale = new Vector3(0.090f, 0.096f, 0.086f),
 					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 				};
 				_headSocket.AddChild(scalp);
 				_gearAttachNodes.Add(scalp);
+
+				var nape = new MeshInstance3D
+				{
+					Name = "Custom_NapeCapAlfa",
+					Mesh = new SphereMesh { Radius = 1.0f, Height = 2.0f, RadialSegments = 18, Rings = 12 },
+					MaterialOverride = matNape,
+					Position = new Vector3(0.0f, 0.044f, -0.022f),
+					Scale = new Vector3(0.068f, 0.054f, 0.062f),
+					CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				};
+				_headSocket.AddChild(nape);
+				_gearAttachNodes.Add(nape);
 			}
 
 			// Offset y escala exacta por estilo (verificados visualmente en Godot sobre Alfa, Bravo y Charlie)
@@ -4652,14 +4724,22 @@ public partial class AvatarRigController : Node3D
 		}
 		else if (gearIdx == 4)
 		{
-			// Hombreras Tácticas: malla L ctr=(+0.065,+0.186,-0.078), malla R ctr=(-0.060,+0.237,-0.101)
-			float scSh = esAlfa ? 0.34f : 0.40f;
-			float insetX = esAlfa ? 0.006f : 0.008f;
-			float liftY = esAlfa ? 0.018f : 0.022f;
-			Vector3 posL = new Vector3(vArmL.X - 0.065f * scSh - insetX, vArmL.Y + liftY - 0.186f * scSh, vArmL.Z + 0.078f * scSh);
-			Vector3 posR = new Vector3(vArmR.X + 0.060f * scSh + insetX, vArmR.Y + liftY - 0.237f * scSh, vArmR.Z + 0.101f * scSh);
-			MontarPiezaDePack(packGear, "Gear_ShoulderL_Tact", _shoulderLSocket, posL, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: new Vector3(0.0f, 0.0f, 16.0f));
-			MontarPiezaDePack(packGear, "Gear_ShoulderR_Tact", _shoulderRSocket, posR, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: new Vector3(0.0f, 0.0f, -16.0f));
+			// Hombreras Tácticas: en el .glb el rostro del zorro apunta a +Z y las colas/cristales a -Z.
+			// Las rotamos ±90° en Y para que apunten HACIA LOS LADOS EXTERIORES (±X) sobre el deltoides sin clavarse en la espalda!
+			float scSh = esAlfa ? 0.30f : 0.36f;
+			Vector3 rotL = new Vector3(0.0f, 90.0f, -8.0f);
+			Vector3 rotR = new Vector3(0.0f, -90.0f, 8.0f);
+			Basis bL = Basis.FromEuler(new Vector3(Mathf.DegToRad(rotL.X), Mathf.DegToRad(rotL.Y), Mathf.DegToRad(rotL.Z)));
+			Basis bR = Basis.FromEuler(new Vector3(Mathf.DegToRad(rotR.X), Mathf.DegToRad(rotR.Y), Mathf.DegToRad(rotR.Z)));
+			Vector3 ctrL = new Vector3(0.065f, 0.186f, -0.078f) * scSh;
+			Vector3 ctrR = new Vector3(-0.060f, 0.237f, -0.101f) * scSh;
+			float outX = esAlfa ? 0.018f : 0.022f;
+			float liftY = esAlfa ? 0.044f : 0.048f;
+			float fwdZ = esAlfa ? 0.012f : 0.012f;
+			Vector3 posL = new Vector3(vArmL.X + outX, vArmL.Y + liftY, vArmL.Z + fwdZ) - (bL * ctrL);
+			Vector3 posR = new Vector3(vArmR.X - outX, vArmR.Y + liftY, vArmR.Z + fwdZ) - (bR * ctrR);
+			MontarPiezaDePack(packGear, "Gear_ShoulderL_Tact", _shoulderLSocket, posL, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: rotL);
+			MontarPiezaDePack(packGear, "Gear_ShoulderR_Tact", _shoulderRSocket, posR, Vector3.One * scSh, matGear, alinearRestHueso: true, rotExtraDeg: rotR);
 		}
 		else if (gearIdx == 5)
 		{
@@ -5088,6 +5168,340 @@ public partial class AvatarRigController : Node3D
 		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.22f, 0.14f, 0.028f), MaterialOverride = matMetal });
 		n.AddChild(new MeshInstance3D { Mesh = box, Scale = new Vector3(0.18f, 0.10f, 0.01f), Position = new Vector3(0.0f, 0.0f, 0.016f), MaterialOverride = matPant });
 		return n;
+	}
+
+	private void CachearPiezasMecanicasAkimbo()
+	{
+		if (_propsArma[1] != null)
+		{
+			_deSlideR = _propsArma[1].FindChild("Barrel_Lowpoly_DesertEagle_0", true, false) as Node3D;
+			_deHammerR = _propsArma[1].FindChild("Back_Hammer_Lowpoly_DesertEagle_0", true, false) as Node3D;
+			_deMagR = _propsArma[1].FindChild("Magazine_Lowpoly_DesertEagle_0", true, false) as Node3D;
+			_deBulletR = _propsArma[1].FindChild("DesertEagle44Bullet_Lowpoly_DesertEagle_0", true, false) as Node3D;
+			if (_deSlideR != null) _deSlideRRest = _deSlideR.Position;
+			if (_deHammerR != null) _deHammerRRest = _deHammerR.Basis;
+			if (_deMagR != null) _deMagRRest = _deMagR.Position;
+			if (_deBulletR != null) _deBulletRRest = _deBulletR.Position;
+		}
+		if (_propDualDeagleIzq != null)
+		{
+			_deSlideL = _propDualDeagleIzq.FindChild("Barrel_Lowpoly_DesertEagle_0", true, false) as Node3D;
+			_deHammerL = _propDualDeagleIzq.FindChild("Back_Hammer_Lowpoly_DesertEagle_0", true, false) as Node3D;
+			_deMagL = _propDualDeagleIzq.FindChild("Magazine_Lowpoly_DesertEagle_0", true, false) as Node3D;
+			_deBulletL = _propDualDeagleIzq.FindChild("DesertEagle44Bullet_Lowpoly_DesertEagle_0", true, false) as Node3D;
+			if (_deSlideL != null) _deSlideLRest = _deSlideL.Position;
+			if (_deHammerL != null) _deHammerLRest = _deHammerL.Basis;
+			if (_deMagL != null) _deMagLRest = _deMagL.Position;
+			if (_deBulletL != null) _deBulletLRest = _deBulletL.Position;
+		}
+		if (_propsArma[2] != null)
+		{
+			_smgBoltR = _propsArma[2].FindChild("bolt_smg2_0", true, false) as Node3D;
+			_smgMagR = _propsArma[2].FindChild("mag_smg2_0", true, false) as Node3D;
+			_smgBulletR = _propsArma[2].FindChild("bullet_smg2_0", true, false) as Node3D;
+			if (_smgBoltR != null) _smgBoltRRest = _smgBoltR.Position;
+			if (_smgMagR != null) _smgMagRRest = _smgMagR.Position;
+			if (_smgBulletR != null) _smgBulletRRest = _smgBulletR.Position;
+		}
+		if (_propDualSmgIzq != null)
+		{
+			_smgBoltL = _propDualSmgIzq.FindChild("bolt_smg2_0", true, false) as Node3D;
+			_smgMagL = _propDualSmgIzq.FindChild("mag_smg2_0", true, false) as Node3D;
+			_smgBulletL = _propDualSmgIzq.FindChild("bullet_smg2_0", true, false) as Node3D;
+			if (_smgBoltL != null) _smgBoltLRest = _smgBoltL.Position;
+			if (_smgMagL != null) _smgMagLRest = _smgMagL.Position;
+			if (_smgBulletL != null) _smgBulletLRest = _smgBulletL.Position;
+		}
+	}
+
+	private static void AsegurarRecursosFxAkimbo()
+	{
+		if (_akimboDroppedMagMesh != null) return;
+		_akimboDroppedMagMesh = new BoxMesh { Size = new Vector3(0.022f, 0.135f, 0.046f) };
+		_akimboDroppedMagMat = new StandardMaterial3D
+		{
+			AlbedoColor = new Color(0.11f, 0.12f, 0.14f, 1.0f),
+			Metallic = 0.72f,
+			Roughness = 0.34f,
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+		};
+		_akimboCasingMesh = new CylinderMesh { TopRadius = 0.0065f, BottomRadius = 0.0065f, Height = 0.033f };
+		_akimboCasingMat = new StandardMaterial3D
+		{
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+			AlbedoColor = new Color(0.96f, 0.78f, 0.26f, 0.96f),
+			Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+		};
+	}
+
+	private void AplicarTransformAkimboEstiloOss(WeaponRigDef def, Vector3 off1p, Vector3 extraLocalOffset)
+	{
+		bool esDeagle = _armaActual == 1;
+		Node3D gunR = esDeagle ? _propsArma[1] : _propsArma[2];
+		Node3D gunL = esDeagle ? _propDualDeagleIzq : _propDualSmgIzq;
+		if (gunR == null && gunL == null) return;
+
+		bool en1P = EnPrimeraPersona && !_modoPreview;
+		bool recargando = _akimboReloadTimer > 0.0f && !_modoPreview;
+		float reloadP = recargando ? (1.0f - Mathf.Clamp(_akimboReloadTimer / Mathf.Max(0.01f, _akimboReloadDur), 0.0f, 1.0f)) : 0.0f;
+		float adsW = recargando ? 0.0f : _akimboAdsBlend;
+		float breathY = Mathf.Sin(_akimboIdleTime) * (en1P ? 0.0020f : 0.0055f) * (1.0f - adsW * 0.65f);
+
+		// Convergencia ADS estilo o_s_s: ambas armas se acercan suavemente hacia el centro, suben ligeramente e inclinan ±5° (1P) / ±7° (3P)
+		float inX = (en1P ? 0.028f : 0.044f) * adsW;
+		float upY = (en1P ? 0.020f : 0.046f) * adsW + breathY;
+		float fwdZ = (en1P ? -0.045f : -0.036f) * adsW;
+		float cantExtraDeg = (en1P ? 5.0f : 7.0f) * adsW;
+
+		// Retroceso alternado independiente estilo o_s_s (curva pow(r, 0.65): patada atrás + subida + elevación de boca 13.5° en 1P / 19° en 3P)
+		float kr = Mathf.Pow(_akimboRecoilR, en1P ? 0.65f : 0.62f);
+		float kl = Mathf.Pow(_akimboRecoilL, en1P ? 0.65f : 0.62f);
+		float kickUp = en1P ? 0.012f : 0.046f;
+		float kickBack = en1P ? 0.031f : 0.068f;
+		float kickPitchDeg = en1P ? 13.5f : 19.0f;
+		if (!esDeagle)
+		{
+			// Dual SMGs 9mm: mismo feeling Akimbo o_s_s con golpe ágil para ráfagas rápidas
+			kickUp *= 0.62f;
+			kickBack *= 0.66f;
+			kickPitchDeg *= 0.58f;
+		}
+
+		Vector3 posR = def.Pos + off1p + extraLocalOffset + new Vector3(-inX, upY + kickUp * kr, fwdZ + kickBack * kr);
+		Vector3 posL = new Vector3(-def.Pos.X + inX, def.Pos.Y + off1p.Y + upY + kickUp * kl, def.Pos.Z + off1p.Z + extraLocalOffset.Z + fwdZ + kickBack * kl);
+		Vector3 rotR = new Vector3(def.RotDeg.X + kickPitchDeg * kr, def.RotDeg.Y, def.RotDeg.Z - cantExtraDeg);
+		Vector3 rotL = new Vector3(def.RotDeg.X + kickPitchDeg * kl, -def.RotDeg.Y, -def.RotDeg.Z + cantExtraDeg);
+
+		// Coreografía de recarga Akimbo en 3 fases exacta de o_s_s (0..0.30 inclinar y expulsar, 0.30..0.68 bajar al cinturón y encajar, 0.68..1.0 subir y montar corredera/cerrojo)
+		if (recargando)
+		{
+			Vector3 offEjectR = new Vector3(-0.032f, 0.065f, 0.045f);
+			Vector3 offEjectL = new Vector3(0.032f, 0.065f, 0.045f);
+			Vector3 rotEjectR = new Vector3(36.0f, -12.0f, -26.0f);
+			Vector3 rotEjectL = new Vector3(36.0f, 12.0f, 26.0f);
+
+			Vector3 offBeltR = new Vector3(-0.020f, -0.25f, 0.12f);
+			Vector3 offBeltL = new Vector3(0.020f, -0.25f, 0.12f);
+			Vector3 rotBeltR = new Vector3(14.0f, -8.0f, -18.0f);
+			Vector3 rotBeltL = new Vector3(14.0f, 8.0f, 18.0f);
+
+			Vector3 offRackR = new Vector3(-0.015f, 0.032f, 0.025f);
+			Vector3 offRackL = new Vector3(0.015f, 0.032f, 0.025f);
+			Vector3 rotRackR = new Vector3(12.0f, 0.0f, -10.0f);
+			Vector3 rotRackL = new Vector3(12.0f, 0.0f, 10.0f);
+
+			if (reloadP < 0.30f)
+			{
+				float t1 = SmoothStep01(0.0f, 0.24f, reloadP);
+				posR += Vector3.Zero.Lerp(offEjectR, t1);
+				posL += Vector3.Zero.Lerp(offEjectL, t1);
+				rotR = rotR.Lerp(rotEjectR, t1);
+				rotL = rotL.Lerp(rotEjectL, t1);
+				if (reloadP >= 0.12f && !_akimboMagDropped)
+				{
+					_akimboMagDropped = true;
+					SpawnearCargadoresAkimbo(gunR, gunL);
+				}
+			}
+			else if (reloadP < 0.68f)
+			{
+				float t2 = SmoothStep01(0.30f, 0.48f, reloadP);
+				float slam = Mathf.Sin(Mathf.Clamp((reloadP - 0.46f) / 0.14f, 0.0f, 1.0f) * Mathf.Pi) * 0.028f;
+				posR += offEjectR.Lerp(offBeltR + new Vector3(0.0f, -slam, 0.0f), t2);
+				posL += offEjectL.Lerp(offBeltL + new Vector3(0.0f, -slam, 0.0f), t2);
+				rotR = rotEjectR.Lerp(rotBeltR, t2);
+				rotL = rotEjectL.Lerp(rotBeltL, t2);
+			}
+			else
+			{
+				float t3a = SmoothStep01(0.68f, 0.82f, reloadP);
+				float t3b = SmoothStep01(0.82f, 0.98f, reloadP);
+				posR += offBeltR.Lerp(offRackR, t3a).Lerp(Vector3.Zero, t3b);
+				posL += offBeltL.Lerp(offRackL, t3a).Lerp(Vector3.Zero, t3b);
+				rotR = rotBeltR.Lerp(rotRackR, t3a).Lerp(rotR, t3b);
+				rotL = rotBeltL.Lerp(rotRackL, t3a).Lerp(rotL, t3b);
+			}
+		}
+
+		if (gunR != null)
+		{
+			gunR.Position = posR;
+			gunR.RotationDegrees = rotR;
+		}
+		if (gunL != null)
+		{
+			gunL.Position = posL;
+			gunL.RotationDegrees = rotL;
+		}
+	}
+
+	private void ActualizarPiezasMecanicasAkimbo()
+	{
+		bool recargando = _akimboReloadTimer > 0.0f && !_modoPreview;
+		float reloadP = recargando ? (1.0f - Mathf.Clamp(_akimboReloadTimer / Mathf.Max(0.01f, _akimboReloadDur), 0.0f, 1.0f)) : 0.0f;
+
+		if (_armaActual == 1 || _akimboRecoilR > 0.001f || _akimboRecoilL > 0.001f)
+		{
+			float blowR = recargando ? EvaluarSlideRecarga(reloadP) : Mathf.Clamp(_akimboRecoilR * 1.35f, 0.0f, 1.0f);
+			float blowL = recargando ? EvaluarSlideRecarga(reloadP) : Mathf.Clamp(_akimboRecoilL * 1.35f, 0.0f, 1.0f);
+			if (_deSlideR != null && GodotObject.IsInstanceValid(_deSlideR))
+				_deSlideR.Position = _deSlideRRest + new Vector3(0.0f, 0.0f, -0.18f * blowR);
+			if (_deSlideL != null && GodotObject.IsInstanceValid(_deSlideL))
+				_deSlideL.Position = _deSlideLRest + new Vector3(0.0f, 0.0f, -0.18f * blowL);
+			if (_deHammerR != null && GodotObject.IsInstanceValid(_deHammerR))
+				_deHammerR.Basis = _deHammerRRest * Basis.FromEuler(new Vector3(Mathf.DegToRad(38.0f) * Mathf.Pow(_akimboRecoilR, 0.65f), 0.0f, 0.0f));
+			if (_deHammerL != null && GodotObject.IsInstanceValid(_deHammerL))
+				_deHammerL.Basis = _deHammerLRest * Basis.FromEuler(new Vector3(Mathf.DegToRad(38.0f) * Mathf.Pow(_akimboRecoilL, 0.65f), 0.0f, 0.0f));
+
+			EvaluarMagRecarga(recargando, reloadP, out bool magVis, out float magDropT);
+			Vector3 deMagOff = new Vector3(0.0f, -0.52f * magDropT, -0.08f * magDropT);
+			if (_deMagR != null && GodotObject.IsInstanceValid(_deMagR)) { _deMagR.Visible = magVis; _deMagR.Position = _deMagRRest + deMagOff; }
+			if (_deMagL != null && GodotObject.IsInstanceValid(_deMagL)) { _deMagL.Visible = magVis; _deMagL.Position = _deMagLRest + deMagOff; }
+			if (_deBulletR != null && GodotObject.IsInstanceValid(_deBulletR)) { _deBulletR.Visible = magVis; _deBulletR.Position = _deBulletRRest + deMagOff; }
+			if (_deBulletL != null && GodotObject.IsInstanceValid(_deBulletL)) { _deBulletL.Visible = magVis; _deBulletL.Position = _deBulletLRest + deMagOff; }
+		}
+
+		if (_armaActual == 2 || _akimboRecoilR > 0.001f || _akimboRecoilL > 0.001f)
+		{
+			float boltR = recargando ? EvaluarSlideRecarga(reloadP) : Mathf.Clamp(_akimboRecoilR * 1.35f, 0.0f, 1.0f);
+			float boltL = recargando ? EvaluarSlideRecarga(reloadP) : Mathf.Clamp(_akimboRecoilL * 1.35f, 0.0f, 1.0f);
+			if (_smgBoltR != null && GodotObject.IsInstanceValid(_smgBoltR))
+				_smgBoltR.Position = _smgBoltRRest + new Vector3(0.0f, 0.0f, -4.4f * boltR);
+			if (_smgBoltL != null && GodotObject.IsInstanceValid(_smgBoltL))
+				_smgBoltL.Position = _smgBoltLRest + new Vector3(0.0f, 0.0f, -4.4f * boltL);
+
+			EvaluarMagRecarga(recargando, reloadP, out bool magVisS, out float magDropS);
+			Vector3 smgMagOff = new Vector3(0.0f, -11.5f * magDropS, -0.8f * magDropS);
+			if (_smgMagR != null && GodotObject.IsInstanceValid(_smgMagR)) { _smgMagR.Visible = magVisS; _smgMagR.Position = _smgMagRRest + smgMagOff; }
+			if (_smgMagL != null && GodotObject.IsInstanceValid(_smgMagL)) { _smgMagL.Visible = magVisS; _smgMagL.Position = _smgMagLRest + smgMagOff; }
+			if (_smgBulletR != null && GodotObject.IsInstanceValid(_smgBulletR)) { _smgBulletR.Visible = magVisS; _smgBulletR.Position = _smgBulletRRest + smgMagOff; }
+			if (_smgBulletL != null && GodotObject.IsInstanceValid(_smgBulletL)) { _smgBulletL.Visible = magVisS; _smgBulletL.Position = _smgBulletLRest + smgMagOff; }
+		}
+	}
+
+	private static float EvaluarSlideRecarga(float reloadP)
+	{
+		if (reloadP >= 0.12f && reloadP < 0.84f) return SmoothStep01(0.12f, 0.22f, reloadP) * 0.85f;
+		if (reloadP >= 0.84f && reloadP < 0.94f) return (1.0f - SmoothStep01(0.84f, 0.93f, reloadP)) * 1.0f;
+		return 0.0f;
+	}
+
+	private static void EvaluarMagRecarga(bool recargando, float reloadP, out bool visible, out float dropT)
+	{
+		visible = true;
+		dropT = 0.0f;
+		if (!recargando) return;
+		if (reloadP >= 0.05f && reloadP < 0.14f)
+		{
+			dropT = (reloadP - 0.05f) / 0.09f;
+		}
+		else if (reloadP >= 0.14f && reloadP < 0.50f)
+		{
+			visible = false;
+			dropT = 1.0f;
+		}
+		else if (reloadP >= 0.50f && reloadP < 0.64f)
+		{
+			dropT = 1.0f - SmoothStep01(0.50f, 0.64f, reloadP);
+		}
+	}
+
+	private void SpawnearCasquilloAkimbo(bool fueDer)
+	{
+		if (_modoPreview || !IsInsideTree()) return;
+		Node root = GetTree()?.CurrentScene;
+		if (root == null) return;
+		Node3D srcGun = _armaActual == 1
+			? (fueDer ? _propsArma[1] : _propDualDeagleIzq)
+			: (fueDer ? _propsArma[2] : _propDualSmgIzq);
+		if (srcGun == null || !GodotObject.IsInstanceValid(srcGun)) return;
+
+		AsegurarRecursosFxAkimbo();
+		var casing = new MeshInstance3D
+		{
+			Mesh = _akimboCasingMesh,
+			MaterialOverride = _akimboCasingMat,
+			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			TopLevel = true
+		};
+		root.AddChild(casing);
+
+		Vector3 ejectPos = srcGun.GlobalTransform * new Vector3(fueDer ? 0.018f : -0.018f, 0.068f, -0.04f);
+		casing.GlobalPosition = ejectPos;
+		float sideSign = fueDer ? 1.0f : -1.0f;
+		Vector3 vel = GlobalTransform.Basis.X * (sideSign * (float)GD.RandRange(1.7, 2.5))
+			+ Vector3.Up * (float)GD.RandRange(1.4, 2.1)
+			+ GlobalTransform.Basis.Z * (float)GD.RandRange(0.1, 0.45);
+		Vector3 spin = new Vector3((float)GD.RandRange(14.0, 22.0), (float)GD.RandRange(8.0, 16.0), sideSign * 18.0f);
+
+		var tw = casing.CreateTween();
+		tw.TweenMethod(Callable.From<float>(t =>
+		{
+			if (!GodotObject.IsInstanceValid(casing)) return;
+			casing.GlobalPosition = ejectPos + vel * t + new Vector3(0.0f, -4.9f * t * t, 0.0f);
+			casing.GlobalRotation = spin * t;
+		}), 0.0f, 0.40f, 0.40f);
+		tw.TweenCallback(Callable.From(() => { if (GodotObject.IsInstanceValid(casing)) casing.QueueFree(); }));
+	}
+
+	private void SpawnearCargadoresAkimbo(Node3D gunR, Node3D gunL)
+	{
+		if (_modoPreview || !IsInsideTree()) return;
+		Node root = GetTree()?.CurrentScene;
+		if (root == null) return;
+		AsegurarRecursosFxAkimbo();
+		float floorY = GlobalPosition.Y + 0.025f;
+
+		for (int s = 0; s < 2; s++)
+		{
+			Node3D srcGun = s == 0 ? gunR : gunL;
+			if (srcGun == null || !GodotObject.IsInstanceValid(srcGun)) continue;
+			var matCopy = (StandardMaterial3D)_akimboDroppedMagMat.Duplicate();
+			var magDrop = new MeshInstance3D
+			{
+				Mesh = _akimboDroppedMagMesh,
+				MaterialOverride = matCopy,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+				TopLevel = true
+			};
+			root.AddChild(magDrop);
+
+			Vector3 startPos = srcGun.GlobalTransform * new Vector3(0.0f, -0.055f, 0.01f);
+			magDrop.GlobalPosition = startPos;
+			magDrop.GlobalBasis = srcGun.GlobalTransform.Basis.Orthonormalized();
+			float sideSign = s == 0 ? 1.0f : -1.0f;
+			Vector3 initVel = GlobalTransform.Basis.X * (sideSign * (float)GD.RandRange(0.45, 0.72))
+				- GlobalTransform.Basis.Z * (float)GD.RandRange(0.15, 0.35)
+				+ Vector3.Down * 0.55f;
+			Vector3 spin = new Vector3((float)GD.RandRange(6.5, 9.5), (float)GD.RandRange(-4.0, 4.0), sideSign * (float)GD.RandRange(4.5, 7.5));
+			Vector3 baseEuler = magDrop.GlobalRotation;
+
+			var tw = magDrop.CreateTween();
+			tw.TweenMethod(Callable.From<float>(t =>
+			{
+				if (!GodotObject.IsInstanceValid(magDrop)) return;
+				Vector3 pos = startPos + initVel * t + new Vector3(0.0f, -4.9f * t * t, 0.0f);
+				if (pos.Y < floorY)
+				{
+					float overT = Mathf.Max(t - 0.42f, 0.0f);
+					float bounce = Mathf.Abs(Mathf.Sin(overT * 9.5f)) * Mathf.Exp(-overT * 5.5f) * 0.09f;
+					pos.Y = floorY + bounce;
+					magDrop.GlobalRotation = new Vector3(Mathf.DegToRad(88.0f), baseEuler.Y + spin.Y * 0.5f, sideSign * Mathf.DegToRad(15.0f));
+				}
+				else
+				{
+					magDrop.GlobalRotation = baseEuler + spin * t;
+				}
+				magDrop.GlobalPosition = pos;
+				if (t > 0.95f)
+				{
+					Color c = matCopy.AlbedoColor;
+					c.A = Mathf.Clamp((1.35f - t) / 0.40f, 0.0f, 1.0f);
+					matCopy.AlbedoColor = c;
+				}
+			}), 0.0f, 1.35f, 1.35f);
+			tw.TweenCallback(Callable.From(() => { if (GodotObject.IsInstanceValid(magDrop)) magDrop.QueueFree(); }));
+		}
 	}
 
 	private static void CalcularAabbLocalRecursivo(Node n, Transform3D xform, ref Aabb acc, ref bool hasAny)

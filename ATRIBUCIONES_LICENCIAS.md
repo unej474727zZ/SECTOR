@@ -106,3 +106,17 @@
   - Kits: *Furniture Kit, Food Kit, Modular Buildings, Retro Urban Kit, Building Kit, Mini Market & Factory Kit*.
 - **Texturas PBR (*clean_asphalt* y *bark_brown_02*)**
   - Autor: **Poly Haven** (https://polyhaven.com/) · Licencia: **CC0 1.0 Universal (Dominio Público)**
+
+---
+
+## 7. Sonidos, Efectos de Audio y Voces
+
+- **Pixabay Sound Effects**
+  - Fuente: https://pixabay.com/sound-effects/ · Licencia: **Pixabay Content License (Libre de regalías / Uso comercial permitido)**
+  - Gracias por los efectos de sonido de armas, fuego, vehículos, explosiones y pasos utilizados en el juego.
+- **Freesound & Comunidad Freesound (`freesound_community`)**
+  - Fuente: https://freesound.org/ · Licencias: **CC0 1.0 / Creative Commons**
+  - Gracias a los diseñadores de sonido y contribuidores de la comunidad Freesound por las muestras de audio base.
+- **ElevenLabs**
+  - Fuente: https://elevenlabs.io/
+  - Gracias por la plataforma de generación de efectos de sonido ambientales, impactos, desastres y síntesis de voces tácticas (`Sound Generation API` & `TTS`).

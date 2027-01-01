@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 /// <summary>
 /// Botón START permanente + Menú de Pausa global (siempre visible tanto en Misiones como en Mundo Abierto,
@@ -23,7 +24,21 @@ public partial class MenuPausaStartUi : CanvasLayer
 	private PanelContainer _panelPausa;
 	private Label _lblSubtituloPausa;
 	private Label _lblResumenSave;
+	private VBoxContainer _vistaPrincipal;
+	private VBoxContainer _vistaMisiones;
+	private VBoxContainer _vistaCompetencias;
+	private readonly Dictionary<string, Button> _botonesMisionStart = new();
+	private Label _lblResumenMisionStart;
+	private Button _btnLanzarMisionStart;
+	private Button _btnCompCarrerasStart;
+	private Button _btnCompCorteStart;
+	private Button _btnCompParkourStart;
+	private Label _lblResumenCompStart;
+	private Button _btnLanzarCompStart;
 	private Button _btnContinuar;
+	private Button _btnMisionesHub;
+	private Button _btnCompetenciasHub;
+	private Button _btnVolverOpen;
 	private Button _btnGuardarPartida;
 	private Button _btnReiniciarJugador;
 	private Button _btnReintentarMision;
@@ -71,7 +86,7 @@ public partial class MenuPausaStartUi : CanvasLayer
 		_fondoPausa.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 		AddChild(_fondoPausa);
 
-		// 2. Tarjeta central del Menú de Pausa
+		// 2. Tarjeta central del Menú de Pausa (con soporte de submenús: Principal / Misiones / Competencias / futuros modos)
 		_panelPausa = new PanelContainer
 		{
 			Name = "PanelPausaGlobal",
@@ -79,8 +94,8 @@ public partial class MenuPausaStartUi : CanvasLayer
 			MouseFilter = Control.MouseFilterEnum.Stop,
 		};
 		_panelPausa.SetAnchorsPreset(Control.LayoutPreset.Center);
-		float halfW = _esMovil ? 275.0f : 245.0f;
-		float halfH = _esMovil ? 295.0f : 265.0f;
+		float halfW = _esMovil ? 295.0f : 275.0f;
+		float halfH = _esMovil ? 315.0f : 310.0f;
 		_panelPausa.OffsetLeft = -halfW;
 		_panelPausa.OffsetRight = halfW;
 		_panelPausa.OffsetTop = -halfH;
@@ -97,24 +112,24 @@ public partial class MenuPausaStartUi : CanvasLayer
 			CornerRadiusTopRight = 12,
 			CornerRadiusBottomLeft = 12,
 			CornerRadiusBottomRight = 12,
-			ContentMarginLeft = 22,
-			ContentMarginRight = 22,
-			ContentMarginTop = 18,
-			ContentMarginBottom = 18,
+			ContentMarginLeft = 20,
+			ContentMarginRight = 20,
+			ContentMarginTop = 16,
+			ContentMarginBottom = 16,
 		});
 
-		var vb = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-		vb.AddThemeConstantOverride("separation", _esMovil ? 12 : 10);
-		_panelPausa.AddChild(vb);
+		var vbOuter = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+		vbOuter.AddThemeConstantOverride("separation", _esMovil ? 8 : 7);
+		_panelPausa.AddChild(vbOuter);
 
 		var lblTitulo = new Label
 		{
-			Text = "⏸  PAUSA",
+			Text = "⏸  START · MENÚ",
 			HorizontalAlignment = HorizontalAlignment.Center,
 		};
-		lblTitulo.AddThemeFontSizeOverride("font_size", _esMovil ? 28 : 24);
+		lblTitulo.AddThemeFontSizeOverride("font_size", _esMovil ? 26 : 22);
 		lblTitulo.AddThemeColorOverride("font_color", new Color(0.42f, 0.94f, 1.0f));
-		vb.AddChild(lblTitulo);
+		vbOuter.AddChild(lblTitulo);
 
 		_lblSubtituloPausa = new Label
 		{
@@ -123,7 +138,7 @@ public partial class MenuPausaStartUi : CanvasLayer
 		};
 		_lblSubtituloPausa.AddThemeFontSizeOverride("font_size", _esMovil ? 14 : 12);
 		_lblSubtituloPausa.AddThemeColorOverride("font_color", new Color(0.78f, 0.86f, 0.94f));
-		vb.AddChild(_lblSubtituloPausa);
+		vbOuter.AddChild(_lblSubtituloPausa);
 
 		_lblResumenSave = new Label
 		{
@@ -133,10 +148,28 @@ public partial class MenuPausaStartUi : CanvasLayer
 		};
 		_lblResumenSave.AddThemeFontSizeOverride("font_size", _esMovil ? 13 : 11);
 		_lblResumenSave.AddThemeColorOverride("font_color", new Color(0.42f, 1.0f, 0.64f));
-		vb.AddChild(_lblResumenSave);
+		vbOuter.AddChild(_lblResumenSave);
 
-		int btnH = _esMovil ? 54 : 42;
-		int btnFs = _esMovil ? 18 : 15;
+		var scrollBody = new ScrollContainer
+		{
+			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+			SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+			HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+		};
+		vbOuter.AddChild(scrollBody);
+
+		var stackVistas = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+		stackVistas.AddThemeConstantOverride("separation", 0);
+		scrollBody.AddChild(stackVistas);
+
+		_vistaPrincipal = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+		_vistaPrincipal.AddThemeConstantOverride("separation", _esMovil ? 10 : 8);
+		stackVistas.AddChild(_vistaPrincipal);
+
+		var vb = _vistaPrincipal;
+
+		int btnH = _esMovil ? 48 : 39;
+		int btnFs = _esMovil ? 17 : 14;
 
 		Button CrearBotonMenu(string texto, Color bg, Color borde)
 		{
@@ -144,6 +177,8 @@ public partial class MenuPausaStartUi : CanvasLayer
 			{
 				Text = texto,
 				CustomMinimumSize = new Vector2(0, btnH),
+				SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+				ClipText = true,
 				FocusMode = Control.FocusModeEnum.None,
 				MouseDefaultCursorShape = Control.CursorShape.PointingHand,
 			};
@@ -171,6 +206,29 @@ public partial class MenuPausaStartUi : CanvasLayer
 		_btnContinuar = CrearBotonMenu("▶  CONTINUAR", new Color(0.10f, 0.56f, 0.34f, 0.92f), new Color(0.36f, 1.0f, 0.66f, 0.95f));
 		_btnContinuar.Pressed += () => EstablecerPausa(false);
 		vb.AddChild(_btnContinuar);
+
+		// Fila de accesos directos dentro de START: Misiones y Competencias (y futuros modos)
+		var filaModos = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+		filaModos.AddThemeConstantOverride("separation", 8);
+		vb.AddChild(filaModos);
+
+		_btnMisionesHub = CrearBotonMenu("🎯  MISIONES", new Color(0.70f, 0.42f, 0.08f, 0.94f), new Color(1.0f, 0.84f, 0.32f, 0.95f));
+		_btnMisionesHub.Pressed += () => MostrarSubVista(1);
+		filaModos.AddChild(_btnMisionesHub);
+
+		_btnCompetenciasHub = CrearBotonMenu("🏆  COMPETENCIAS", new Color(0.74f, 0.14f, 0.26f, 0.94f), new Color(1.0f, 0.52f, 0.62f, 0.95f));
+		_btnCompetenciasHub.Pressed += () => MostrarSubVista(2);
+		filaModos.AddChild(_btnCompetenciasHub);
+
+		_btnVolverOpen = CrearBotonMenu("🌍  VOLVER A MUNDO ABIERTO (OPEN)", new Color(0.10f, 0.46f, 0.78f, 0.94f), new Color(0.42f, 0.90f, 1.0f, 0.95f));
+		_btnVolverOpen.Pressed += () =>
+		{
+			EstablecerPausa(false);
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.MundoAbierto;
+			RedMultijugador.Instancia?.IniciarSolo();
+			GetTree()?.ChangeSceneToFile("res://mundo.tscn");
+		};
+		vb.AddChild(_btnVolverOpen);
 
 		_btnGuardarPartida = CrearBotonMenu("💾  GUARDAR PARTIDA", new Color(0.12f, 0.48f, 0.38f, 0.92f), new Color(0.38f, 1.0f, 0.72f, 0.95f));
 		_btnGuardarPartida.Pressed += () =>
@@ -253,6 +311,103 @@ public partial class MenuPausaStartUi : CanvasLayer
 			GetTree()?.Quit();
 		};
 		vb.AddChild(_btnSalir);
+
+		// Sub-vista 1: 🎯 MISIONES dentro de START
+		_vistaMisiones = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Visible = false };
+		_vistaMisiones.AddThemeConstantOverride("separation", _esMovil ? 10 : 8);
+		stackVistas.AddChild(_vistaMisiones);
+
+		var lblTitMis = new Label { Text = "🎯  SELECCIONA UNA MISIÓN", HorizontalAlignment = HorizontalAlignment.Center };
+		lblTitMis.AddThemeFontSizeOverride("font_size", _esMovil ? 18 : 16);
+		lblTitMis.AddThemeColorOverride("font_color", new Color(1.0f, 0.86f, 0.36f));
+		_vistaMisiones.AddChild(lblTitMis);
+
+		_botonesMisionStart.Clear();
+		foreach (var m in SistemaMisiones.Catalogo)
+		{
+			if (m.EsCompetencia) continue;
+			if (m.SoloPc && _esMovil) continue;
+			var bm = CrearBotonMenu(m.Titulo, new Color(0.16f, 0.22f, 0.32f, 0.92f), new Color(0.42f, 0.54f, 0.70f, 0.75f));
+			bm.Disabled = !m.Disponible;
+			string idCap = m.Id;
+			bm.Pressed += () =>
+			{
+				SistemaMisiones.MisionSeleccionadaId = idCap;
+				RefrescarSubVistaMisiones();
+			};
+			_vistaMisiones.AddChild(bm);
+			_botonesMisionStart[m.Id] = bm;
+		}
+
+		_lblResumenMisionStart = new Label
+		{
+			AutowrapMode = TextServer.AutowrapMode.Word,
+			CustomMinimumSize = new Vector2(0, 54)
+		};
+		_lblResumenMisionStart.AddThemeFontSizeOverride("font_size", _esMovil ? 14 : 12);
+		_lblResumenMisionStart.AddThemeColorOverride("font_color", new Color(0.98f, 0.90f, 0.64f));
+		_vistaMisiones.AddChild(_lblResumenMisionStart);
+
+		_btnLanzarMisionStart = CrearBotonMenu("▶  INICIAR MISIÓN", new Color(0.84f, 0.46f, 0.08f, 0.96f), new Color(1.0f, 0.86f, 0.36f, 0.98f));
+		_btnLanzarMisionStart.Pressed += () =>
+		{
+			_jugador?.GuardarEstadoCompletoEnSave();
+			EstablecerPausa(false);
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.Misiones;
+			RedMultijugador.Instancia?.IniciarSolo();
+			GetTree()?.ChangeSceneToFile("res://mundo.tscn");
+		};
+		_vistaMisiones.AddChild(_btnLanzarMisionStart);
+
+		var btnVolverDeMis = CrearBotonMenu("◀  VOLVER AL MENÚ START", new Color(0.22f, 0.26f, 0.36f, 0.92f), new Color(0.56f, 0.68f, 0.84f, 0.85f));
+		btnVolverDeMis.Pressed += () => MostrarSubVista(0);
+		_vistaMisiones.AddChild(btnVolverDeMis);
+
+		// Sub-vista 2: 🏆 COMPETENCIAS dentro de START
+		_vistaCompetencias = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Visible = false };
+		_vistaCompetencias.AddThemeConstantOverride("separation", _esMovil ? 10 : 8);
+		stackVistas.AddChild(_vistaCompetencias);
+
+		var lblTitComp = new Label { Text = "🏆  SELECCIONA UNA COMPETENCIA", HorizontalAlignment = HorizontalAlignment.Center };
+		lblTitComp.AddThemeFontSizeOverride("font_size", _esMovil ? 18 : 16);
+		lblTitComp.AddThemeColorOverride("font_color", new Color(1.0f, 0.56f, 0.66f));
+		_vistaCompetencias.AddChild(lblTitComp);
+
+		_btnCompCarrerasStart = CrearBotonMenu("🏁  CARRERAS CAÓTICAS EN MARACAY", new Color(0.22f, 0.16f, 0.24f, 0.92f), new Color(0.60f, 0.34f, 0.44f, 0.80f));
+		_btnCompCarrerasStart.Pressed += () => { SistemaMisiones.CompetenciaSubModo = 0; RefrescarSubVistaCompetencias(); };
+		_vistaCompetencias.AddChild(_btnCompCarrerasStart);
+
+		_btnCompCorteStart = CrearBotonMenu("✂️  COMPETENCIA DE CORTE AÉREO ($)", new Color(0.22f, 0.16f, 0.24f, 0.92f), new Color(0.60f, 0.34f, 0.44f, 0.80f));
+		_btnCompCorteStart.Pressed += () => { SistemaMisiones.CompetenciaSubModo = 1; RefrescarSubVistaCompetencias(); };
+		_vistaCompetencias.AddChild(_btnCompCorteStart);
+
+		_btnCompParkourStart = CrearBotonMenu("🤸  PARKOUR EN MARACAY (VS RIVALES)", new Color(0.22f, 0.16f, 0.24f, 0.92f), new Color(0.60f, 0.34f, 0.44f, 0.80f));
+		_btnCompParkourStart.Pressed += () => { SistemaMisiones.CompetenciaSubModo = 2; RefrescarSubVistaCompetencias(); };
+		_vistaCompetencias.AddChild(_btnCompParkourStart);
+
+		_lblResumenCompStart = new Label
+		{
+			AutowrapMode = TextServer.AutowrapMode.Word,
+			CustomMinimumSize = new Vector2(0, 62)
+		};
+		_lblResumenCompStart.AddThemeFontSizeOverride("font_size", _esMovil ? 14 : 12);
+		_lblResumenCompStart.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.90f));
+		_vistaCompetencias.AddChild(_lblResumenCompStart);
+
+		_btnLanzarCompStart = CrearBotonMenu("▶  INICIAR COMPETENCIA", new Color(0.84f, 0.14f, 0.26f, 0.96f), new Color(1.0f, 0.56f, 0.66f, 0.98f));
+		_btnLanzarCompStart.Pressed += () =>
+		{
+			_jugador?.GuardarEstadoCompletoEnSave();
+			EstablecerPausa(false);
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.CarrerasCaoticas;
+			RedMultijugador.Instancia?.IniciarSolo();
+			GetTree()?.ChangeSceneToFile("res://mundo.tscn");
+		};
+		_vistaCompetencias.AddChild(_btnLanzarCompStart);
+
+		var btnVolverDeComp = CrearBotonMenu("◀  VOLVER AL MENÚ START", new Color(0.22f, 0.26f, 0.36f, 0.92f), new Color(0.56f, 0.68f, 0.84f, 0.85f));
+		btnVolverDeComp.Pressed += () => MostrarSubVista(0);
+		_vistaCompetencias.AddChild(btnVolverDeComp);
 
 		AddChild(_panelPausa);
 
@@ -374,12 +529,17 @@ public partial class MenuPausaStartUi : CanvasLayer
 
 		if (pausar)
 		{
+			MostrarSubVista(0);
 			bool enCarreras = SistemaMisiones.EnModoCarreras && _mundo?.DirectorCarrera != null;
 			bool enCorteComp = SistemaMisiones.EnCompetenciaCorteAereo;
 			bool enParkour = SistemaMisiones.EnCompetenciaParkour && _mundo?.DirectorParkour != null;
 			bool enMision = SistemaMisiones.ModoSeleccionado == SistemaMisiones.ModoJuego.Misiones && _mundo?.DirectorMision != null
 				&& _mundo.DirectorMision.FaseActual != MisionPersecucionDirector.FaseMision.Inactiva
 				&& _mundo.DirectorMision.FaseActual != MisionPersecucionDirector.FaseMision.Completada;
+			if (_btnVolverOpen != null)
+			{
+				_btnVolverOpen.Visible = enMision || enCarreras || enParkour || enCorteComp || SistemaMisiones.ModoSeleccionado != SistemaMisiones.ModoJuego.MundoAbierto;
+			}
 			if (_lblSubtituloPausa != null)
 			{
 				bool enAr = _mundo?.ModoAr != null && _mundo.ModoAr.ArActivo;
@@ -443,6 +603,77 @@ public partial class MenuPausaStartUi : CanvasLayer
 					|| (_jugador != null && (_jugador.MenuArmasAbierto || _jugador.MenuMochilaAbierto || _jugador.ChatAbierto));
 				Input.MouseMode = mantenerCursor ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Captured;
 			}
+		}
+	}
+
+	private void MostrarSubVista(int vista)
+	{
+		if (_vistaPrincipal != null) _vistaPrincipal.Visible = (vista == 0);
+		if (_vistaMisiones != null) _vistaMisiones.Visible = (vista == 1);
+		if (_vistaCompetencias != null) _vistaCompetencias.Visible = (vista == 2);
+		if (vista == 1) RefrescarSubVistaMisiones();
+		else if (vista == 2) RefrescarSubVistaCompetencias();
+	}
+
+	private void RefrescarSubVistaMisiones()
+	{
+		var sel = SistemaMisiones.ObtenerMisionSeleccionada();
+		foreach (var kv in _botonesMisionStart)
+		{
+			bool activo = kv.Key == sel.Id;
+			var sb = new StyleBoxFlat
+			{
+				BgColor = activo ? new Color(0.68f, 0.40f, 0.08f, 0.96f) : new Color(0.14f, 0.19f, 0.28f, 0.90f),
+				BorderColor = activo ? new Color(1.0f, 0.86f, 0.34f, 0.98f) : new Color(0.32f, 0.42f, 0.56f, 0.60f),
+				BorderWidthLeft = 2, BorderWidthTop = 2, BorderWidthRight = 2, BorderWidthBottom = 2,
+				CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8
+			};
+			kv.Value.AddThemeStyleboxOverride("normal", sb);
+			kv.Value.AddThemeStyleboxOverride("hover", sb);
+			kv.Value.AddThemeStyleboxOverride("pressed", sb);
+		}
+		if (_lblResumenMisionStart != null) _lblResumenMisionStart.Text = sel.Resumen;
+		if (_btnLanzarMisionStart != null) _btnLanzarMisionStart.Text = $"▶  INICIAR MISIÓN {sel.Numero:D2}";
+	}
+
+	private void RefrescarSubVistaCompetencias()
+	{
+		int subC = SistemaMisiones.CompetenciaSubModo;
+		void Est(Button b, bool on, Color bgOn, Color bdOn)
+		{
+			if (b == null) return;
+			var sb = new StyleBoxFlat
+			{
+				BgColor = on ? bgOn : new Color(0.14f, 0.19f, 0.28f, 0.90f),
+				BorderColor = on ? bdOn : new Color(0.32f, 0.42f, 0.56f, 0.60f),
+				BorderWidthLeft = 2, BorderWidthTop = 2, BorderWidthRight = 2, BorderWidthBottom = 2,
+				CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8
+			};
+			b.AddThemeStyleboxOverride("normal", sb);
+			b.AddThemeStyleboxOverride("hover", sb);
+			b.AddThemeStyleboxOverride("pressed", sb);
+		}
+		Est(_btnCompCarrerasStart, subC == 0, new Color(0.80f, 0.14f, 0.26f, 0.98f), new Color(1.0f, 0.56f, 0.64f, 0.98f));
+		Est(_btnCompCorteStart, subC == 1, new Color(0.76f, 0.46f, 0.08f, 0.98f), new Color(1.0f, 0.88f, 0.28f, 0.98f));
+		Est(_btnCompParkourStart, subC == 2, new Color(0.06f, 0.58f, 0.52f, 0.98f), new Color(0.34f, 1.0f, 0.88f, 0.98f));
+
+		if (_lblResumenCompStart != null)
+		{
+			_lblResumenCompStart.Text = subC switch
+			{
+				1 => "✂️ COMPETENCIA DE CORTE AÉREO ($) — 45 s en la Arena de La Coromoto: Patada Baja [H] lanza los troncos al aire, párteolos antes de caer con Katana Samurai [,] para llenar Furia y desatar Slow-Mo [U]. Premios $200–$1,400.",
+				2 => "🤸 PARKOUR EN MARACAY (VS RIVALES) — Azoteas verificadas con rampas neón, trampolines dorados y cajas empujables vs 2–6 rivales NPC. Combo Flow, Rango S/A/B/C y premios en $.",
+				_ => "🏁 CARRERAS CAÓTICAS EN MARACAY — Superdeportivos (Ferrari SF90 XX y McLaren 650S GT3) · Circuito 2/3 Vueltas vs IA, Drift & Donuts 360° y Contrarreloj · Nieve/Granizo/Huracán y CAOS HARD.",
+			};
+		}
+		if (_btnLanzarCompStart != null)
+		{
+			_btnLanzarCompStart.Text = subC switch
+			{
+				1 => "✂️  INICIAR CORTE AÉREO",
+				2 => "🤸  INICIAR PARKOUR EN MARACAY",
+				_ => "🏁  INICIAR CARRERAS CAÓTICAS",
+			};
 		}
 	}
 

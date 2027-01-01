@@ -54,8 +54,9 @@ public partial class GestorDestruccion : Node3D
 	private StandardMaterial3D _matCraterExplosion;
 	private StandardMaterial3D _matQuemaduraM67;
 	private readonly List<MarcaMeleeActiva> _marcasBala = new();
-	private int _maxMarcasBala = 180;
+	private int _maxMarcasBala = 480;
 	private int _cursorOffsetBala = 0;
+	private readonly Dictionary<ulong, Vector3[]> _cacheCarasMalla = new();
 	private SphereShape3D _shapeCalorLlamarada;
 	private sealed class MarcaMeleeActiva
 	{
@@ -720,14 +721,14 @@ public partial class GestorDestruccion : Node3D
 		_matMarcaEstocada = CrearMaterialMarcaMelee(96, 48, 4.2f, 10.8f, 1.65f, 0.35f, esPalanca: false);
 		_matMarcaPalanca = CrearMaterialMarcaMelee(96, 64, 5.0f, 14.0f, 1.9f, 1.25f, esPalanca: true);
 		_matMarcaMotosierra = CrearMaterialMarcaMotosierra();
-		_maxMarcasBala = usarLigeroDest ? 84 : 190;
+		_maxMarcasBala = usarLigeroDest ? 220 : 480;
 		_matBalaSmgConcreto = CrearMaterialAgujeroConcreto(96, pitR: 0.12f, spallR: 0.42f, numGrietas: 3, semilla: 11, hollin: 0.08f, tintCobrizo: true);
 		_matBalaRifleConcreto = CrearMaterialAgujeroConcreto(96, pitR: 0.14f, spallR: 0.50f, numGrietas: 5, semilla: 23, hollin: 0.14f, tintCobrizo: false);
 		_matBalaMagnumConcreto = CrearMaterialAgujeroConcreto(96, pitR: 0.21f, spallR: 0.58f, numGrietas: 5, semilla: 37, hollin: 0.18f, tintCobrizo: false);
 		_matBala50AeConcreto = CrearMaterialAgujeroConcreto(112, pitR: 0.27f, spallR: 0.68f, numGrietas: 7, semilla: 53, hollin: 0.24f, tintCobrizo: false);
 		_matBala50BmgConcreto = CrearMaterialAgujeroConcreto(128, pitR: 0.34f, spallR: 0.78f, numGrietas: 9, semilla: 71, hollin: 0.42f, tintCobrizo: false);
-		_matBalaMetalPequena = CrearMaterialAgujeroMetal(64, pitR: 0.22f, rimR: 0.44f, semilla: 19);
-		_matBalaMetalPesada = CrearMaterialAgujeroMetal(80, pitR: 0.30f, rimR: 0.58f, semilla: 41);
+		_matBalaMetalPequena = CrearMaterialAgujeroMetal(96, pitR: 0.30f, rimR: 0.78f, semilla: 19);
+		_matBalaMetalPesada = CrearMaterialAgujeroMetal(96, pitR: 0.36f, rimR: 0.86f, semilla: 41);
 		_matBalaMadera = CrearMaterialAgujeroMadera(80, semilla: 29);
 		_matCraterHeat = CrearMaterialCraterExplosivo(128, pitR: 0.20f, hollinR: 0.88f, moltenRim: true, numRayos: 12, semilla: 83);
 		_matCraterExplosion = CrearMaterialCraterExplosivo(128, pitR: 0.34f, hollinR: 0.94f, moltenRim: false, numRayos: 14, semilla: 97);
@@ -1106,6 +1107,7 @@ public partial class GestorDestruccion : Node3D
 	{
 		byte[] bytes = new byte[sz * sz * 4];
 		float half = (sz - 1) * 0.5f;
+		float lipR = pitR + 0.14f;
 		for (int y = 0; y < sz; y++)
 		{
 			for (int x = 0; x < sz; x++)
@@ -1114,20 +1116,36 @@ public partial class GestorDestruccion : Node3D
 				float ny = (y - half) / half;
 				float r = Mathf.Sqrt(nx * nx + ny * ny);
 				float ang = Mathf.Atan2(ny, nx);
-				float jag = Mathf.Sin(ang * 7.0f + semilla) * 0.05f + Mathf.Cos(ang * 13.0f) * 0.03f;
+				float jag = Mathf.Sin(ang * 7.0f + semilla) * 0.065f
+					+ Mathf.Cos(ang * 13.0f - semilla * 0.7f) * 0.042f
+					+ (Hash2D(x >> 1, y >> 1, semilla) - 0.5f) * 0.045f;
 				float rJ = r + jag;
 				float cr = 0, cg = 0, cb = 0, ca = 0;
 				if (rJ <= pitR)
 				{
-					cr = 12.0f; cg = 13.0f; cb = 16.0f; ca = 0.98f;
+					// Perforación profunda negra de chapa rasgada
+					float t = Mathf.Clamp(rJ / Mathf.Max(0.01f, pitR), 0.0f, 1.0f);
+					cr = Mathf.Lerp(5.0f, 20.0f, t * t);
+					cg = Mathf.Lerp(5.0f, 22.0f, t * t);
+					cb = Mathf.Lerp(7.0f, 26.0f, t * t);
+					ca = 0.99f;
+				}
+				else if (rJ <= lipR)
+				{
+					// Labio metálico brillante rasgado alrededor de la perforación (visible en carros oscuros/rojos)
+					float t = (rJ - pitR) / Mathf.Max(0.02f, lipR - pitR);
+					float brillo = Mathf.Lerp(242.0f, 175.0f, t) * (0.90f + 0.14f * Hash2D(x >> 1, y >> 1, semilla + 5));
+					cr = brillo; cg = brillo * 1.01f; cb = brillo * 1.05f;
+					ca = 0.96f;
 				}
 				else if (rJ <= rimR)
 				{
-					// Labio metálico brillante desnudado alrededor de la perforación
-					float t = (rJ - pitR) / Mathf.Max(0.02f, rimR - pitR);
-					float brillo = Mathf.Lerp(218.0f, 92.0f, t);
-					cr = brillo; cg = brillo * 1.01f; cb = brillo * 1.04f;
-					ca = Mathf.Clamp((1.0f - t * t) * 0.90f, 0.0f, 0.92f);
+					// Halo oscuro de abolladura, pintura saltada y hollín de pólvora (alto contraste sobre carros blancos!)
+					float t = (rJ - lipR) / Mathf.Max(0.02f, rimR - lipR);
+					float grain = 0.78f + 0.36f * Hash2D(x >> 1, y >> 1, semilla + 11);
+					float soot = Mathf.Lerp(32.0f, 74.0f, t) * grain;
+					cr = soot; cg = soot * 0.98f; cb = soot * 0.96f;
+					ca = Mathf.Clamp(Mathf.Pow(1.0f - t, 1.35f) * 0.88f, 0.0f, 0.90f);
 				}
 				int idx = (y * sz + x) * 4;
 				bytes[idx] = (byte)Mathf.Clamp(Mathf.RoundToInt(cr), 0, 255);
@@ -1141,8 +1159,9 @@ public partial class GestorDestruccion : Node3D
 			Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
 			AlbedoTexture = ImageTexture.CreateFromImage(Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, bytes)),
 			AlbedoColor = Colors.White,
-			Roughness = 0.36f,
-			Metallic = 0.72f,
+			Roughness = 0.42f,
+			Metallic = 0.32f,
+			RenderPriority = 2,
 			CullMode = BaseMaterial3D.CullModeEnum.Disabled,
 			DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled
 		};
@@ -1356,10 +1375,243 @@ public partial class GestorDestruccion : Node3D
 		InsertarDecalBala(pos, n, uAxis * escala, vAxis * escala, col, mat, duracion: 95.0f, visRange: 80.0f);
 	}
 
+	private Vector3[] ObtenerCarasMalla(Mesh mesh)
+	{
+		if (mesh == null) return null;
+		ulong id = mesh.GetInstanceId();
+		if (_cacheCarasMalla.TryGetValue(id, out var faces)) return faces;
+		faces = mesh.GetFaces();
+		_cacheCarasMalla[id] = faces ?? Array.Empty<Vector3>();
+		return _cacheCarasMalla[id];
+	}
+
+	private static bool RayIntersectsAabb(Vector3 ro, Vector3 rd, Aabb box)
+	{
+		Vector3 bMin = box.Position;
+		Vector3 bMax = box.Position + box.Size;
+		float tMin = 0.0f;
+		float tMax = 1e6f;
+
+		for (int axis = 0; axis < 3; axis++)
+		{
+			float o = axis == 0 ? ro.X : (axis == 1 ? ro.Y : ro.Z);
+			float d = axis == 0 ? rd.X : (axis == 1 ? rd.Y : rd.Z);
+			float mn = axis == 0 ? bMin.X : (axis == 1 ? bMin.Y : bMin.Z);
+			float mx = axis == 0 ? bMax.X : (axis == 1 ? bMax.Y : bMax.Z);
+
+			if (Mathf.Abs(d) < 1e-7f)
+			{
+				if (o < mn || o > mx) return false;
+			}
+			else
+			{
+				float invD = 1.0f / d;
+				float t1 = (mn - o) * invD;
+				float t2 = (mx - o) * invD;
+				if (t1 > t2) (t1, t2) = (t2, t1);
+				if (t1 > tMin) tMin = t1;
+				if (t2 < tMax) tMax = t2;
+				if (tMin > tMax) return false;
+			}
+		}
+		return tMax >= 0.0f;
+	}
+
+	private static bool ResolverRaizVisualVehiculo(Node col, out Node3D raizVisual, out bool usarMeshHitComoPadre)
+	{
+		raizVisual = null;
+		usarMeshHitComoPadre = false;
+		if (col == null || !IsInstanceValid(col)) return false;
+
+		if (VehiculoUrbano.ResolverDesdeCollider(col, out _, out _) is VehiculoUrbano vu && IsInstanceValid(vu))
+		{
+			raizVisual = vu.ObtenerRaizModelo() ?? vu;
+			return true;
+		}
+		if (col is TanqueT72 tanq)
+		{
+			raizVisual = tanq;
+			usarMeshHitComoPadre = true;
+			return true;
+		}
+		if (col is MiniTanquePuma puma)
+		{
+			raizVisual = puma;
+			usarMeshHitComoPadre = true;
+			return true;
+		}
+		if (col is MotoUrbana moto)
+		{
+			raizVisual = moto;
+			return true;
+		}
+		if (col is PickupTorretaM2 pick)
+		{
+			raizVisual = pick;
+			return true;
+		}
+		if (col is Node3D n3 && col.HasMeta("mision_vehiculo_nombre"))
+		{
+			raizVisual = n3;
+			return true;
+		}
+		return false;
+	}
+
+	private void RecorrerMallasProyeccion(
+		Node actual,
+		Vector3 rayOrigin,
+		Vector3 rayDir,
+		ref float bestDist,
+		ref Vector3 bestPos,
+		ref Vector3 bestNormLocal,
+		ref MeshInstance3D bestMi)
+	{
+		if (actual == null || !IsInstanceValid(actual)) return;
+		if (actual is Node3D n3 && !n3.Visible) return;
+
+		string nm = actual.Name.ToString();
+		if (nm.Contains("Cabina1P", StringComparison.OrdinalIgnoreCase)
+			|| nm.Contains("ParabrisasRojo", StringComparison.OrdinalIgnoreCase)
+			|| nm.Contains("ConductorVisual", StringComparison.OrdinalIgnoreCase)
+			|| nm.Contains("Haz", StringComparison.OrdinalIgnoreCase)
+			|| nm.Contains("Flash", StringComparison.OrdinalIgnoreCase))
+		{
+			return;
+		}
+
+		if (actual is MeshInstance3D mi
+			&& mi.Mesh != null
+			&& mi.Mesh != _mallaMarcaMelee
+			&& !mi.HasMeta("es_marca_impacto"))
+		{
+			bool saltar = false;
+			if (mi.MaterialOverride is StandardMaterial3D sm)
+			{
+				if (sm.DepthDrawMode == BaseMaterial3D.DepthDrawModeEnum.Disabled
+					|| (sm.Transparency == BaseMaterial3D.TransparencyEnum.Alpha && sm.AlbedoColor.A < 0.12f))
+				{
+					saltar = true;
+				}
+			}
+
+			if (!saltar)
+			{
+				Transform3D xf = mi.GlobalTransform;
+				if (Mathf.Abs(xf.Basis.Determinant()) > 1e-7f)
+				{
+					Transform3D inv = xf.AffineInverse();
+					Vector3 lo = inv * rayOrigin;
+					Vector3 ldRaw = inv.Basis * rayDir;
+					float ldLen = ldRaw.Length();
+					if (ldLen > 1e-6f)
+					{
+						Vector3 ld = ldRaw / ldLen;
+						Aabb box = mi.GetAabb().Grow(0.03f);
+						if (RayIntersectsAabb(lo, ld, box))
+						{
+							Vector3[] faces = ObtenerCarasMalla(mi.Mesh);
+							if (faces != null && faces.Length >= 3)
+							{
+								const float eps = 1e-6f;
+								for (int i = 0; i + 2 < faces.Length; i += 3)
+								{
+									Vector3 v0 = faces[i];
+									Vector3 e1 = faces[i + 1] - v0;
+									Vector3 e2 = faces[i + 2] - v0;
+									Vector3 h = ld.Cross(e2);
+									float a = e1.Dot(h);
+									if (Mathf.Abs(a) < eps) continue;
+									float f = 1.0f / a;
+									Vector3 s = lo - v0;
+									float u = f * s.Dot(h);
+									if (u < -0.001f || u > 1.001f) continue;
+									Vector3 q = s.Cross(e1);
+									float v = f * ld.Dot(q);
+									if (v < -0.001f || u + v > 1.001f) continue;
+									float tLocal = f * e2.Dot(q);
+									if (tLocal < 0.0f) continue;
+									float distWorld = tLocal / ldLen;
+									if (distWorld > bestDist) continue;
+									Vector3 nLocal = e1.Cross(e2);
+									if (nLocal.LengthSquared() < 1e-10f) continue;
+									bestDist = distWorld;
+									bestPos = xf * (lo + ld * tLocal);
+									bestNormLocal = nLocal;
+									bestMi = mi;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		int count = actual.GetChildCount();
+		for (int i = 0; i < count; i++)
+		{
+			RecorrerMallasProyeccion(actual.GetChild(i), rayOrigin, rayDir, ref bestDist, ref bestPos, ref bestNormLocal, ref bestMi);
+		}
+	}
+
+	private bool ProyectarSobreMallaVisual(
+		Vector3 hitPos,
+		Vector3 hitNormal,
+		Vector3 dirDisparo,
+		Node col,
+		out Vector3 outPos,
+		out Vector3 outNormal,
+		out Node3D outPadre)
+	{
+		outPos = hitPos;
+		Vector3 dir = dirDisparo.LengthSquared() > 0.0001f
+			? dirDisparo.Normalized()
+			: (hitNormal.LengthSquared() > 0.001f ? -hitNormal.Normalized() : Vector3.Forward);
+		outNormal = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : -dir;
+		if (outNormal.Dot(-dir) < 0.0f) outNormal = -outNormal;
+		outPadre = null;
+
+		if (!ResolverRaizVisualVehiculo(col, out Node3D raizVisual, out bool usarMeshHitComoPadre) || raizVisual == null || !IsInstanceValid(raizVisual))
+		{
+			return false;
+		}
+		outPadre = raizVisual;
+
+		// Retroceder 2.2m antes del collider simplificado para interceptar primero la piel exterior pintada del GLB
+		Vector3 rayOrigin = hitPos - dir * 2.2f;
+		float bestDist = 4.6f;
+		Vector3 bestPos = hitPos;
+		Vector3 bestNormLocal = Vector3.Up;
+		MeshInstance3D bestMi = null;
+
+		RecorrerMallasProyeccion(raizVisual, rayOrigin, dir, ref bestDist, ref bestPos, ref bestNormLocal, ref bestMi);
+		if (bestMi == null) return false;
+
+		Vector3 nWorld = (bestMi.GlobalTransform.Basis.Inverse().Transposed() * bestNormLocal).Normalized();
+		if (nWorld.LengthSquared() < 0.001f) nWorld = outNormal;
+		if (nWorld.Dot(-dir) < 0.0f) nWorld = -nWorld;
+
+		outPos = bestPos;
+		outNormal = nWorld;
+
+		bool esRueda = bestMi.Name.ToString().Contains("Wheel", StringComparison.OrdinalIgnoreCase);
+		if ((usarMeshHitComoPadre || esRueda) && bestMi.GlobalTransform.Basis.Determinant() > 1e-5f)
+		{
+			Vector3 sc = bestMi.GlobalTransform.Basis.Scale;
+			float minS = Mathf.Min(Mathf.Abs(sc.X), Mathf.Min(Mathf.Abs(sc.Y), Mathf.Abs(sc.Z)));
+			float maxS = Mathf.Max(Mathf.Abs(sc.X), Mathf.Max(Mathf.Abs(sc.Y), Mathf.Abs(sc.Z)));
+			if (minS > 0.05f && maxS < 20.0f)
+			{
+				outPadre = bestMi;
+			}
+		}
+		return true;
+	}
+
 	public void CrearMarcaBala(Vector3 hitPos, Vector3 hitNormal, Vector3 dirDisparo, Node col, int armaSlot, bool esMetal = false, bool esMadera = false)
 	{
 		if (_mallaMarcaMelee == null) return;
-		Vector3 n = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : -dirDisparo.Normalized();
+		ProyectarSobreMallaVisual(hitPos, hitNormal, dirDisparo, col, out Vector3 posReal, out Vector3 n, out Node3D padreVeh);
 		Vector3 upRef = Mathf.Abs(n.Dot(Vector3.Up)) > 0.94f ? Vector3.Forward : Vector3.Up;
 		Vector3 right = n.Cross(upRef).Normalized();
 		Vector3 up = right.Cross(n).Normalized();
@@ -1375,9 +1627,19 @@ public partial class GestorDestruccion : Node3D
 		float tam;
 		if (esMetal)
 		{
-			bool pesado = armaSlot == 1 || armaSlot == 3 || armaSlot == 4 || armaSlot == 7;
+			bool pesado = armaSlot == 1 || armaSlot == 3 || armaSlot == 4 || armaSlot == 7 || armaSlot == 16;
 			mat = pesado ? _matBalaMetalPesada : _matBalaMetalPequena;
-			tam = pesado ? (float)GD.RandRange(0.11, 0.19) : (float)GD.RandRange(0.06, 0.105);
+			tam = armaSlot switch
+			{
+				2 => (float)GD.RandRange(0.095, 0.135),  // Dual SMGs 9mm
+				0 => (float)GD.RandRange(0.115, 0.160),  // M16A2 5.56mm
+				16 => (float)GD.RandRange(0.145, 0.195), // Revolver .44 Magnum
+				4 => (float)GD.RandRange(0.145, 0.200),  // Minigun M134
+				1 => (float)GD.RandRange(0.170, 0.235),  // Dual Desert Eagle .50 AE
+				3 => (float)GD.RandRange(0.220, 0.300),  // Sniper .50 BMG
+				7 => (float)GD.RandRange(0.200, 0.285),  // Twin DShK / M2 / Tanque MG / Araña 30mm
+				_ => (float)GD.RandRange(0.115, 0.165)
+			};
 		}
 		else if (esMadera)
 		{
@@ -1420,7 +1682,7 @@ public partial class GestorDestruccion : Node3D
 			}
 		}
 
-		InsertarDecalBala(hitPos, n, uAxis * tam, vAxis * tam, col, mat, duracion: 65.0f, visRange: 58.0f);
+		InsertarDecalBala(posReal, n, uAxis * tam, vAxis * tam, col, mat, duracion: 95.0f, visRange: 75.0f, padreForzado: padreVeh);
 	}
 
 	public void CrearCraterExplosion(Vector3 pos, Vector3 normal, OrigenExplosion origen, Node col = null)
@@ -1468,7 +1730,7 @@ public partial class GestorDestruccion : Node3D
 		InsertarDecalBala(pos, n, uAxis * tam, vAxis * tam, col, mat, duracion: 115.0f, visRange: 96.0f);
 	}
 
-	private void InsertarDecalBala(Vector3 hitPos, Vector3 n, Vector3 uVec, Vector3 vVec, Node col, StandardMaterial3D mat, float duracion, float visRange)
+	private void InsertarDecalBala(Vector3 hitPos, Vector3 n, Vector3 uVec, Vector3 vVec, Node col, StandardMaterial3D mat, float duracion, float visRange, Node3D padreForzado = null)
 	{
 		if (mat == null || _mallaMarcaMelee == null) return;
 		while (_marcasBala.Count >= _maxMarcasBala)
@@ -1478,12 +1740,16 @@ public partial class GestorDestruccion : Node3D
 			if (viejo.Nodo != null && IsInstanceValid(viejo.Nodo)) viejo.Nodo.QueueFree();
 		}
 
-		float layerOff = 0.012f + ((_cursorOffsetBala++) % 6) * 0.0010f;
+		float layerOff = (padreForzado != null ? 0.015f : 0.012f) + ((_cursorOffsetBala++) % 8) * 0.0012f;
 		var worldTf = new Transform3D(new Basis(uVec, vVec, n), hitPos + n * layerOff);
 		Node3D padre = this;
-		if (col is Node3D n3 && IsInstanceValid(n3)
-			&& (col is CorotoReactivo || col is VehiculoUrbano || col is MotoUrbana || col is TanqueT72 || col is PiezaEstructural || PuertaInteractiva.ResolverDesdeCollider(col) != null)
-			&& n3.GlobalTransform.Basis.Scale.DistanceSquaredTo(Vector3.One) < 0.04f)
+		if (padreForzado != null && IsInstanceValid(padreForzado) && Mathf.Abs(padreForzado.GlobalTransform.Basis.Determinant()) > 1e-6f)
+		{
+			padre = padreForzado;
+		}
+		else if (col is Node3D n3 && IsInstanceValid(n3)
+			&& (col is CorotoReactivo || col is VehiculoUrbano || col is MotoUrbana || col is TanqueT72 || col is MiniTanquePuma || col is PickupTorretaM2 || col is PiezaEstructural || PuertaInteractiva.ResolverDesdeCollider(col) != null)
+			&& Mathf.Abs(n3.GlobalTransform.Basis.Determinant()) > 1e-6f)
 		{
 			padre = n3;
 		}
@@ -1496,6 +1762,7 @@ public partial class GestorDestruccion : Node3D
 			GIMode = GeometryInstance3D.GIModeEnum.Disabled,
 			VisibilityRangeEnd = visRange
 		};
+		mesh.SetMeta("es_marca_impacto", true);
 		padre.AddChild(mesh);
 		mesh.Transform = padre == this ? worldTf : (padre.GlobalTransform.AffineInverse() * worldTf);
 		_marcasBala.Add(new MarcaMeleeActiva
@@ -1524,7 +1791,7 @@ public partial class GestorDestruccion : Node3D
 	private void CrearMarcaMotosierra(Vector3 hitPos, Vector3 hitNormal, Vector3 dirAtaque, Node col)
 	{
 		if (_mallaMarcaMelee == null || _matMarcaMotosierra == null) return;
-		Vector3 n = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : -dirAtaque.Normalized();
+		ProyectarSobreMallaVisual(hitPos, hitNormal, dirAtaque, col, out Vector3 posProy, out Vector3 n, out Node3D padreVeh);
 		Vector3 fwd = dirAtaque.LengthSquared() > 0.001f ? dirAtaque.Normalized() : Vector3.Forward;
 
 		Vector3 camRight = fwd.Cross(Vector3.Up);
@@ -1555,13 +1822,17 @@ public partial class GestorDestruccion : Node3D
 			if (viejo.Nodo != null && IsInstanceValid(viejo.Nodo)) viejo.Nodo.QueueFree();
 		}
 
-		Vector3 posMarca = hitPos + n * 0.015f;
+		Vector3 posMarca = posProy + n * 0.017f;
 		var worldTf = new Transform3D(new Basis(cutTangent * len, bitangent * wid, n), posMarca);
 
 		Node3D padre = this;
-		if (col is Node3D n3 && IsInstanceValid(n3)
+		if (padreVeh != null && IsInstanceValid(padreVeh) && Mathf.Abs(padreVeh.GlobalTransform.Basis.Determinant()) > 1e-6f)
+		{
+			padre = padreVeh;
+		}
+		else if (col is Node3D n3 && IsInstanceValid(n3)
 			&& (col is CorotoReactivo || col is VehiculoUrbano || col is MotoUrbana || col is TanqueT72 || col is PiezaEstructural || PuertaInteractiva.ResolverDesdeCollider(col) != null)
-			&& n3.GlobalTransform.Basis.Scale.DistanceSquaredTo(Vector3.One) < 0.01f)
+			&& Mathf.Abs(n3.GlobalTransform.Basis.Determinant()) > 1e-6f)
 		{
 			padre = n3;
 		}
@@ -1574,6 +1845,7 @@ public partial class GestorDestruccion : Node3D
 			GIMode = GeometryInstance3D.GIModeEnum.Disabled,
 			VisibilityRangeEnd = 48.0f
 		};
+		mesh.SetMeta("es_marca_impacto", true);
 		padre.AddChild(mesh);
 		mesh.Transform = padre == this ? worldTf : (padre.GlobalTransform.AffineInverse() * worldTf);
 
@@ -1802,7 +2074,7 @@ public partial class GestorDestruccion : Node3D
 			CrearPuffVfx(hitPos + hitNormal * 0.06f, hitNormal * 2.2f, esPesado ? 0.30f : 0.16f, 0.58f, 0.24f, new Color(1.0f, 0.85f, 0.35f, 0.92f), true);
 			_audio?.ReproducirImpacto();
 			tanq.RecibirImpactoTactico(hitPos, direccion, TanqueT72.TipoImpactoAntitanque.BalaFusil, 1.0f, danoEff, esPesado);
-			if (!tanq.Destruido) CrearMarcaBala(hitPos, hitNormal, direccion, tanq, armaSlotAudio, esMetal: true);
+			CrearMarcaBala(hitPos, hitNormal, direccion, tanq, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(tanq.Destruido);
 			return;
 		}
@@ -1817,7 +2089,7 @@ public partial class GestorDestruccion : Node3D
 				: ((armaSlotAudio == 1 || armaSlotAudio == 16) ? MotoUrbana.TipoDanoMoto.BalaCalibreMedio : MotoUrbana.TipoDanoMoto.BalaLigera);
 			float danoMoto = ObtenerDanoVehiculoArma(armaSlotAudio, danoEff) * falloffDist;
 			bool dest = motoHit.RecibirDano(danoMoto, hitPos, direccion * (esPesado ? 10.0f : 4.0f), tipoM, desdeRed: false, origenAtacante: origen);
-			if (!dest) CrearMarcaBala(hitPos, hitNormal, direccion, motoHit, armaSlotAudio, esMetal: true);
+			CrearMarcaBala(hitPos, hitNormal, direccion, motoHit, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 			return;
 		}
@@ -1830,7 +2102,7 @@ public partial class GestorDestruccion : Node3D
 			var tipoV = (armaSlotAudio == 3 || armaSlotAudio == 7 || armaSlotAudio == 4 || armaSlotAudio == 1) ? VehiculoUrbano.TipoDanoVehiculo.BalaPesada : VehiculoUrbano.TipoDanoVehiculo.BalaLigera;
 			float danoVeh = ObtenerDanoVehiculoArma(armaSlotAudio, danoEff) * falloffDist;
 			bool dest = vehHit.RecibirDano(danoVeh, hitPos, direccion * (esPesado ? 14.0f : 5.0f), tipoV, this);
-			if (!dest) CrearMarcaBala(hitPos, hitNormal, direccion, vehHit, armaSlotAudio, esMetal: true);
+			if (!vehHit.Desintegrado) CrearMarcaBala(hitPos, hitNormal, direccion, vehHit, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 			return;
 		}
@@ -1840,6 +2112,7 @@ public partial class GestorDestruccion : Node3D
 			_mundo.DirectorMision.NotificarImpactoBalaVehiculo(col, hitPos, danoEff))
 		{
 			_audio?.ReproducirImpacto();
+			CrearMarcaBala(hitPos, hitNormal, direccion, col, armaSlotAudio, esMetal: true);
 			_jugador?.MostrarConfirmacionImpacto(false);
 			return;
 		}
@@ -2448,7 +2721,7 @@ public partial class GestorDestruccion : Node3D
 			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
 			_audio?.ReproducirChispaElectrica(hitPos);
 			bool dest = motoSierra.RecibirDano(34.0f, hitPos, direccion * 5.0f, MotoUrbana.TipoDanoMoto.Motosierra, desdeRed: false, origenAtacante: origen);
-			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
+			CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 		}
 		else if (VehiculoUrbano.ResolverDesdeCollider(col, out _, out _) is VehiculoUrbano vehSierra)
@@ -2456,7 +2729,7 @@ public partial class GestorDestruccion : Node3D
 			CrearChispasMotosierra(hitPos, hitNormal, esSuperficieDura: true);
 			_audio?.ReproducirChispaElectrica(hitPos);
 			bool dest = vehSierra.RecibirDano(38.0f, hitPos, direccion * 5.0f, VehiculoUrbano.TipoDanoVehiculo.Motosierra, this);
-			if (!dest) CrearMarcaMotosierra(hitPos, hitNormal, direccion, col);
+			if (!vehSierra.Desintegrado) CrearMarcaMotosierra(hitPos, hitNormal, direccion, vehSierra);
 			_jugador?.MostrarConfirmacionImpacto(dest);
 		}
 		else if (col is VidrioRompible vidrio && !vidrio.Roto)
@@ -2533,7 +2806,7 @@ public partial class GestorDestruccion : Node3D
 	private void CrearMarcaMelee(Vector3 hitPos, Vector3 hitNormal, Vector3 dirAtaque, Node col, bool esPalanca, int comboIdx)
 	{
 		if (_mallaMarcaMelee == null) return;
-		Vector3 n = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : -dirAtaque.Normalized();
+		ProyectarSobreMallaVisual(hitPos, hitNormal, dirAtaque, col, out Vector3 posProy, out Vector3 n, out Node3D padreVeh);
 		Vector3 fwd = dirAtaque.LengthSquared() > 0.001f ? dirAtaque.Normalized() : Vector3.Forward;
 
 		Vector3 camRight = fwd.Cross(Vector3.Up);
@@ -2599,13 +2872,17 @@ public partial class GestorDestruccion : Node3D
 			if (viejo.Nodo != null && IsInstanceValid(viejo.Nodo)) viejo.Nodo.QueueFree();
 		}
 
-		Vector3 posMarca = hitPos + n * 0.014f;
+		Vector3 posMarca = posProy + n * 0.016f;
 		var worldTf = new Transform3D(new Basis(cutTangent * len, bitangent * wid, n), posMarca);
 
 		Node3D padre = this;
-		if (col is Node3D n3 && IsInstanceValid(n3)
+		if (padreVeh != null && IsInstanceValid(padreVeh) && Mathf.Abs(padreVeh.GlobalTransform.Basis.Determinant()) > 1e-6f)
+		{
+			padre = padreVeh;
+		}
+		else if (col is Node3D n3 && IsInstanceValid(n3)
 			&& (col is CorotoReactivo || col is VehiculoUrbano || col is MotoUrbana || col is TanqueT72 || col is PiezaEstructural || PuertaInteractiva.ResolverDesdeCollider(col) != null)
-			&& n3.GlobalTransform.Basis.Scale.DistanceSquaredTo(Vector3.One) < 0.01f)
+			&& Mathf.Abs(n3.GlobalTransform.Basis.Determinant()) > 1e-6f)
 		{
 			padre = n3;
 		}
@@ -2618,6 +2895,7 @@ public partial class GestorDestruccion : Node3D
 			GIMode = GeometryInstance3D.GIModeEnum.Disabled,
 			VisibilityRangeEnd = 42.0f
 		};
+		mesh.SetMeta("es_marca_impacto", true);
 		padre.AddChild(mesh);
 		mesh.Transform = padre == this ? worldTf : (padre.GlobalTransform.AffineInverse() * worldTf);
 

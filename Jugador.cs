@@ -1192,6 +1192,7 @@ public partial class Jugador : CharacterBody3D
 	private Node3D _modeloDeDerFps;
 	private Node3D _modeloDeIzqFps;
 	private float _adsMecanicaPeso = 0.0f;
+	private float _akimboAdsBlend = 0.0f;
 	private Node3D _fpsMinigunBarrels;
 	private float _fpsMinigunSpin = 0.0f;
 	private MeshInstance3D _flashBoca;
@@ -1384,9 +1385,8 @@ public partial class Jugador : CharacterBody3D
 	private static ConfigMiraMecanica ObtenerConfigMiraMecanica(ArmaTipo arma) => arma switch
 	{
 		ArmaTipo.M16A2 => ConfigAdsM16A2,
-		ArmaTipo.DualSmgs => ConfigAdsSmg,
-		ArmaTipo.DualDesertEagle => ConfigAdsDesertEagle,
 		ArmaTipo.Revolver => ConfigAdsRevolver,
+		// Dual Desert Eagle y Dual SMGs: zoom normal con ambas armas visibles + animación Akimbo estilo o_s_s (cero ADS de una sola pistola!)
 		// Twin DShK: en 1ª persona solo amplía con el zoom FOV sin desplazar la culata/cajón sobre la cámara
 		_ => null
 	};
@@ -8172,6 +8172,15 @@ public partial class Jugador : CharacterBody3D
 			RedMultijugador.Instancia?.NotificarRecarga();
 			return;
 		}
+		if (_armaActual == ArmaTipo.DualDesertEagle || _armaActual == ArmaTipo.DualSmgs)
+		{
+			_tiempoRecarga = (_armaActual == ArmaTipo.DualDesertEagle ? 1.65f : 1.50f) * multVel;
+			_gestor?.Audio?.ReproducirRecargaArma((int)_armaActual);
+			_avatarRig?.IniciarRecargaAkimbo(_tiempoRecarga);
+			_avatarRig?.ReproducirRecarga();
+			RedMultijugador.Instancia?.NotificarRecarga();
+			return;
+		}
 		_tiempoRecarga = 0.95f * multVel;
 		_gestor?.Audio?.ReproducirRecargaArma((int)_armaActual);
 		_avatarRig?.ReproducirRecarga();
@@ -8942,6 +8951,12 @@ public partial class Jugador : CharacterBody3D
 		ConfigMiraMecanica cfgAdsMec = null;
 		bool usarAdsMecanica = !usarMiraPiP && PuedeUsarMiraMecanica(out cfgAdsMec) && _fovObjetivo <= 71.5f;
 		_adsMecanicaPeso = Mathf.MoveToward(_adsMecanicaPeso, usarAdsMecanica ? 1.0f : 0.0f, dt * (usarAdsMecanica ? 8.5f : 10.5f));
+
+		// Zoom Akimbo suave estilo o_s_s para Dual Desert Eagle y Dual SMGs (1ª y 3ª persona: ambas armas convergen e inclinan juntas!)
+		bool esArmaDual = _armaActual == ArmaTipo.DualDesertEagle || _armaActual == ArmaTipo.DualSmgs;
+		bool dualEnZoom = esArmaDual && !EstaMuerto && !EnModoCasual && !EnModoKungFu && !_modoDron && !EnVehiculo && !BinocularesActivos && _fovObjetivo <= FovNormal - 2.0f;
+		_akimboAdsBlend = Mathf.MoveToward(_akimboAdsBlend, dualEnZoom ? 1.0f : 0.0f, dt * 12.0f);
+		_avatarRig?.EstablecerZoomAkimbo(_akimboAdsBlend);
 
 		if (_camara != null)
 		{

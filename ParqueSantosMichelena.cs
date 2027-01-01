@@ -500,6 +500,7 @@ public partial class ParqueSantosMichelena : Node3D
 	{
 		var stSuelo = new SurfaceTool();
 		stSuelo.Begin(Mesh.PrimitiveType.Triangles);
+		var carasColCanchas = new List<Vector3>(4096);
 
 		Vector2 pNW = new Vector2(350.0f, -304.0f);
 		Vector2 pNE = new Vector2(670.0f, -231.0f);
@@ -517,18 +518,24 @@ public partial class ParqueSantosMichelena : Node3D
 		Color colLineaBlanca = new Color(0.92f, 0.92f, 0.90f);
 		Color colConcretoSendero = new Color(0.68f, 0.65f, 0.59f);
 
-		AddQuadRotado(stSuelo, garitaXZ + inwardGarita * 9.0f, 7.2f, 34.0f, Mathf.Atan2(inwardGarita.X, inwardGarita.Y), 0.14f, colAsfaltoInterno);
-		AddQuadRotado(stSuelo, parkCenter, 26.0f, 18.0f, yawNarvaez, 0.15f, colAsfaltoInterno);
+		// Alturas al ras exacto del terreno (subdivididas en cuadrícula + colisión física real para que los pies JAMÁS se hundan!)
+		const float yBaseSendero = 0.025f;
+		const float yBaseCancha = 0.030f;
+		const float yZonaCancha = 0.036f;
+		const float yLineaCancha = 0.042f;
+
+		AddQuadRotado(stSuelo, garitaXZ + inwardGarita * 9.0f, 7.2f, 34.0f, Mathf.Atan2(inwardGarita.X, inwardGarita.Y), yBaseSendero, colAsfaltoInterno, carasColCanchas);
+		AddQuadRotado(stSuelo, parkCenter, 26.0f, 18.0f, yawNarvaez, yBaseSendero, colAsfaltoInterno, carasColCanchas);
 		for (int i = -2; i <= 2; i++)
 		{
 			Vector2 pLinea = parkCenter + dirNarvaez * (i * 4.4f);
-			AddQuadRotado(stSuelo, pLinea, 0.16f, 5.4f, yawNarvaez, 0.18f, colLineaBlanca);
+			AddQuadRotado(stSuelo, pLinea, 0.16f, 5.4f, yawNarvaez, yBaseSendero + 0.010f, colLineaBlanca);
 		}
 
 		Vector2 gateBusXZ = new Vector2(627.0f, -240.8f);
 		Vector2 inwardGate = new Vector2(-dirConcepcion.Y, dirConcepcion.X);
 		if (inwardGate.Y < 0) inwardGate = -inwardGate;
-		AddQuadRotado(stSuelo, gateBusXZ + inwardGate * 4.0f, 9.4f, 34.0f, Mathf.Atan2(inwardGate.X, inwardGate.Y), 0.15f, colAsfaltoInterno);
+		AddQuadRotado(stSuelo, gateBusXZ + inwardGate * 4.0f, 9.4f, 34.0f, Mathf.Atan2(inwardGate.X, inwardGate.Y), yBaseSendero, colAsfaltoInterno, carasColCanchas);
 
 		Vector2 futsalCentro = XzGps(10.26152, -67.61482);
 		Vector2 beisNorte = XzGps(10.26025, -67.61528);
@@ -537,28 +544,28 @@ public partial class ParqueSantosMichelena : Node3D
 		Vector2 futbolCentro = XzGps(10.25735, -67.61622);
 		Vector2 entradaPeatSW = XzGps(10.25725, -67.61678);
 
-		AddSendero(stSuelo, parkCenter, futsalCentro, 3.2f, 0.14f, colConcretoSendero);
-		AddSendero(stSuelo, futsalCentro, gateBusXZ + inwardGate * 12.0f, 3.2f, 0.14f, colConcretoSendero);
-		AddSendero(stSuelo, parkCenter, beisNorte, 3.0f, 0.14f, colConcretoSendero);
-		AddSendero(stSuelo, beisNorte, beisPrincipal, 3.2f, 0.14f, colConcretoSendero);
-		AddSendero(stSuelo, beisPrincipal, basketCentro, 3.0f, 0.14f, colConcretoSendero);
-		AddSendero(stSuelo, basketCentro, futbolCentro, 2.8f, 0.14f, colConcretoSendero);
-		AddSendero(stSuelo, entradaPeatSW, futbolCentro, 3.0f, 0.14f, colConcretoSendero);
+		AddSendero(stSuelo, parkCenter, futsalCentro, 3.2f, yBaseSendero, colConcretoSendero, carasColCanchas);
+		AddSendero(stSuelo, futsalCentro, gateBusXZ + inwardGate * 12.0f, 3.2f, yBaseSendero, colConcretoSendero, carasColCanchas);
+		AddSendero(stSuelo, parkCenter, beisNorte, 3.0f, yBaseSendero, colConcretoSendero, carasColCanchas);
+		AddSendero(stSuelo, beisNorte, beisPrincipal, 3.2f, yBaseSendero, colConcretoSendero, carasColCanchas);
+		AddSendero(stSuelo, beisPrincipal, basketCentro, 3.0f, yBaseSendero, colConcretoSendero, carasColCanchas);
+		AddSendero(stSuelo, basketCentro, futbolCentro, 2.8f, yBaseSendero, colConcretoSendero, carasColCanchas);
+		AddSendero(stSuelo, entradaPeatSW, futbolCentro, 3.0f, yBaseSendero, colConcretoSendero, carasColCanchas);
 
 		// A) 2 Canchas gemelas de Futsal / Multiusos (Norte)
 		Color colFutsal = new Color(0.16f, 0.42f, 0.25f);
 		foreach (var fPt in new[] { XzGps(10.26158, -67.61494), XzGps(10.26141, -67.61471) })
 		{
-			AddQuadRotado(stSuelo, fPt, 16.5f, 28.0f, yawConcepcion, 0.17f, colFutsal);
-			AddMarcoBlanco(stSuelo, fPt, 15.6f, 26.8f, yawConcepcion, 0.20f, colLineaBlanca);
-			AddQuadRotado(stSuelo, fPt, 15.6f, 0.18f, yawConcepcion, 0.20f, colLineaBlanca);
+			AddQuadRotado(stSuelo, fPt, 16.5f, 28.0f, yawConcepcion, yBaseCancha, colFutsal, carasColCanchas);
+			AddMarcoBlanco(stSuelo, fPt, 15.6f, 26.8f, yawConcepcion, yLineaCancha, colLineaBlanca);
+			AddQuadRotado(stSuelo, fPt, 15.6f, 0.18f, yawConcepcion, yLineaCancha, colLineaBlanca);
 		}
 
 		// B) Campos de Béisbol (Principal + Norte)
 		Color colOutfield = new Color(0.19f, 0.48f, 0.18f);
 		Color colArcilla = new Color(0.64f, 0.45f, 0.28f);
-		AgregarCampoBeisbol(stSuelo, beisPrincipal, radioOutfield: 34.0f, escalaDiamante: 17.5f, yaw: yawNarvaez + 0.55f, colOutfield, colArcilla, colLineaBlanca);
-		AgregarCampoBeisbol(stSuelo, beisNorte, radioOutfield: 27.0f, escalaDiamante: 14.0f, yaw: yawNarvaez - 0.35f, colOutfield, colArcilla, colLineaBlanca);
+		AgregarCampoBeisbol(stSuelo, beisPrincipal, radioOutfield: 34.0f, escalaDiamante: 17.5f, yaw: yawNarvaez + 0.55f, colOutfield, colArcilla, colLineaBlanca, carasColCanchas);
+		AgregarCampoBeisbol(stSuelo, beisNorte, radioOutfield: 27.0f, escalaDiamante: 14.0f, yaw: yawNarvaez - 0.35f, colOutfield, colArcilla, colLineaBlanca, carasColCanchas);
 
 		// C) 4 Canchas de Baloncesto (Centro-Oeste)
 		Color colBasket = new Color(0.58f, 0.28f, 0.21f);
@@ -572,32 +579,42 @@ public partial class ParqueSantosMichelena : Node3D
 		};
 		foreach (var bc in bCents)
 		{
-			AddQuadRotado(stSuelo, bc, 13.0f, 22.5f, yawNarvaez, 0.17f, colBasket);
-			AddQuadRotado(stSuelo, bc, 4.4f, 4.4f, yawNarvaez, 0.19f, colZonaBasket);
-			AddMarcoBlanco(stSuelo, bc, 12.2f, 21.4f, yawNarvaez, 0.20f, colLineaBlanca);
-			AddQuadRotado(stSuelo, bc, 12.2f, 0.16f, yawNarvaez, 0.20f, colLineaBlanca);
+			AddQuadRotado(stSuelo, bc, 13.0f, 22.5f, yawNarvaez, yBaseCancha, colBasket, carasColCanchas);
+			AddQuadRotado(stSuelo, bc, 4.4f, 4.4f, yawNarvaez, yZonaCancha, colZonaBasket);
+			AddMarcoBlanco(stSuelo, bc, 12.2f, 21.4f, yawNarvaez, yLineaCancha, colLineaBlanca);
+			AddQuadRotado(stSuelo, bc, 12.2f, 0.16f, yawNarvaez, yLineaCancha, colLineaBlanca);
 		}
 
 		// D) Cancha de Fútbol SW (paralela a Av. Ramón Narváez)
 		Color colCespedFut = new Color(0.17f, 0.52f, 0.20f);
-		AddQuadRotado(stSuelo, futbolCentro, 36.0f, 64.0f, yawNarvaez, 0.17f, colCespedFut);
-		AddMarcoBlanco(stSuelo, futbolCentro, 34.0f, 60.0f, yawNarvaez, 0.20f, colLineaBlanca);
-		AddQuadRotado(stSuelo, futbolCentro, 34.0f, 0.22f, yawNarvaez, 0.20f, colLineaBlanca);
-		AddCirculoPlano(stSuelo, futbolCentro, 6.5f, 18, 0.20f, colLineaBlanca, soloAnillo: true);
+		AddQuadRotado(stSuelo, futbolCentro, 36.0f, 64.0f, yawNarvaez, yBaseCancha, colCespedFut, carasColCanchas);
+		AddMarcoBlanco(stSuelo, futbolCentro, 34.0f, 60.0f, yawNarvaez, yLineaCancha, colLineaBlanca);
+		AddQuadRotado(stSuelo, futbolCentro, 34.0f, 0.22f, yawNarvaez, yLineaCancha, colLineaBlanca);
+		AddCirculoPlano(stSuelo, futbolCentro, 6.5f, 18, yLineaCancha, colLineaBlanca, soloAnillo: true);
 
 		var matCanchas = new StandardMaterial3D
 		{
 			VertexColorUseAsAlbedo = true,
 			Roughness = 0.88f
 		};
-		_nodoBase.AddChild(new MeshInstance3D
+		var canchasBody = new StaticBody3D { Name = "Canchas_Y_Senderos_Parque" };
+		canchasBody.SetMeta("is_road_surface", true);
+		canchasBody.AddChild(new MeshInstance3D
 		{
-			Name = "Canchas_Y_Senderos_Parque",
+			Name = "Canchas_Y_Senderos_Parque_Mesh",
 			Mesh = stSuelo.Commit(),
 			MaterialOverride = matCanchas,
 			CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 			VisibilityRangeEnd = _esMovil ? 165.0f : (GestorGraficosMaracay.EsGpuIntegradaActual ? 220.0f : 420.0f)
 		});
+		if (carasColCanchas.Count >= 3)
+		{
+			var colShape = new ConcavePolygonShape3D { BackfaceCollision = true };
+			colShape.SetFaces(carasColCanchas.ToArray());
+			canchasBody.AddChild(new CollisionShape3D { Name = "Canchas_Y_Senderos_Parque_Col", Shape = colShape });
+		}
+		_nodoBase.AddChild(canchasBody);
+		_mundo?.CuerposSuperficieSuelo.Add(canchasBody);
 	}
 
 	// -------------------------------------------------------------------------
@@ -902,22 +919,22 @@ public partial class ParqueSantosMichelena : Node3D
 		col.Add(v0); col.Add(v2); col.Add(v3);
 	}
 
-	private void AgregarCampoBeisbol(SurfaceTool st, Vector2 centro, float radioOutfield, float escalaDiamante, float yaw, Color colGrass, Color colClay, Color colWhite)
+	private void AgregarCampoBeisbol(SurfaceTool st, Vector2 centro, float radioOutfield, float escalaDiamante, float yaw, Color colGrass, Color colClay, Color colWhite, List<Vector3> carasCol = null)
 	{
-		AddCirculoPlano(st, centro, radioOutfield, 20, 0.15f, colGrass, soloAnillo: false);
+		AddCirculoPlano(st, centro, radioOutfield, 20, 0.028f, colGrass, soloAnillo: false, carasCol: carasCol);
 		Vector2 diamCenter = centro - new Vector2(Mathf.Sin(yaw), Mathf.Cos(yaw)) * (radioOutfield * 0.24f);
-		AddQuadRotado(st, diamCenter, escalaDiamante, escalaDiamante, yaw + Mathf.Pi * 0.25f, 0.18f, colClay);
-		AddQuadRotado(st, diamCenter, escalaDiamante * 0.65f, escalaDiamante * 0.65f, yaw + Mathf.Pi * 0.25f, 0.19f, colGrass);
-		AddMarcoBlanco(st, diamCenter, escalaDiamante * 0.94f, escalaDiamante * 0.94f, yaw + Mathf.Pi * 0.25f, 0.21f, colWhite);
+		AddQuadRotado(st, diamCenter, escalaDiamante, escalaDiamante, yaw + Mathf.Pi * 0.25f, 0.036f, colClay);
+		AddQuadRotado(st, diamCenter, escalaDiamante * 0.65f, escalaDiamante * 0.65f, yaw + Mathf.Pi * 0.25f, 0.041f, colGrass);
+		AddMarcoBlanco(st, diamCenter, escalaDiamante * 0.94f, escalaDiamante * 0.94f, yaw + Mathf.Pi * 0.25f, 0.046f, colWhite);
 	}
 
-	private void AddSendero(SurfaceTool st, Vector2 a, Vector2 b, float width, float yOff, Color col)
+	private void AddSendero(SurfaceTool st, Vector2 a, Vector2 b, float width, float yOff, Color col, List<Vector3> carasCol = null)
 	{
 		Vector2 d = b - a;
 		float len = d.Length();
 		if (len < 1.0f) return;
 		float yaw = Mathf.Atan2(d.X, d.Y);
-		AddQuadRotado(st, (a + b) * 0.5f, width, len + width * 0.35f, yaw, yOff, col);
+		AddQuadRotado(st, (a + b) * 0.5f, width, len + width * 0.35f, yaw, yOff, col, carasCol);
 	}
 
 	private void AddMarcoBlanco(SurfaceTool st, Vector2 c, float w, float l, float yaw, float yOff, Color col)
@@ -932,46 +949,110 @@ public partial class ParqueSantosMichelena : Node3D
 		AddQuadRotado(st, c - rx * hw, 0.18f, l, yaw, yOff, col);
 	}
 
-	private void AddCirculoPlano(SurfaceTool st, Vector2 c, float r, int segs, float yOff, Color col, bool soloAnillo)
+	private void AddCirculoPlano(SurfaceTool st, Vector2 c, float r, int segs, float yOff, Color col, bool soloAnillo, List<Vector3> carasCol = null)
 	{
+		if (soloAnillo)
+		{
+			for (int i = 0; i < segs; i++)
+			{
+				float a0 = (float)i / segs * Mathf.Tau;
+				float a1 = (float)(i + 1) / segs * Mathf.Tau;
+				Vector2 p0 = c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r;
+				Vector2 p1 = c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r;
+				Vector2 q0 = c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * (r - 0.22f);
+				Vector2 q1 = c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * (r - 0.22f);
+				EmitQuadConCol(st, carasCol,
+					new Vector3(q0.X, _mundo.ObtenerAlturaSuelo(q0.X, q0.Y) + yOff, q0.Y),
+					new Vector3(q1.X, _mundo.ObtenerAlturaSuelo(q1.X, q1.Y) + yOff, q1.Y),
+					new Vector3(p1.X, _mundo.ObtenerAlturaSuelo(p1.X, p1.Y) + yOff, p1.Y),
+					new Vector3(p0.X, _mundo.ObtenerAlturaSuelo(p0.X, p0.Y) + yOff, p0.Y),
+					col);
+			}
+			return;
+		}
+
+		// Subdivisión radial ceñida al relieve real del terreno (evita flotación en el centro de campos de béisbol grandes)
+		int anillos = Mathf.Clamp(Mathf.CeilToInt(r / 4.0f), 2, 12);
 		float yC = _mundo.ObtenerAlturaSuelo(c.X, c.Y) + yOff;
+		Vector3 vC = new Vector3(c.X, yC, c.Y);
 		for (int i = 0; i < segs; i++)
 		{
 			float a0 = (float)i / segs * Mathf.Tau;
 			float a1 = (float)(i + 1) / segs * Mathf.Tau;
-			Vector2 p0 = c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r;
-			Vector2 p1 = c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r;
-			float y0 = _mundo.ObtenerAlturaSuelo(p0.X, p0.Y) + yOff;
-			float y1 = _mundo.ObtenerAlturaSuelo(p1.X, p1.Y) + yOff;
-			if (!soloAnillo)
+			Vector2 d0 = new Vector2(Mathf.Cos(a0), Mathf.Sin(a0));
+			Vector2 d1 = new Vector2(Mathf.Cos(a1), Mathf.Sin(a1));
+			for (int k = 0; k < anillos; k++)
 			{
-				st.SetColor(col); st.SetNormal(Vector3.Up); st.AddVertex(new Vector3(c.X, yC, c.Y));
-				st.SetColor(col); st.SetNormal(Vector3.Up); st.AddVertex(new Vector3(p1.X, y1, p1.Y));
-				st.SetColor(col); st.SetNormal(Vector3.Up); st.AddVertex(new Vector3(p0.X, y0, p0.Y));
-			}
-			else
-			{
-				Vector2 q0 = c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * (r - 0.22f);
-				Vector2 q1 = c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * (r - 0.22f);
-				float yq0 = _mundo.ObtenerAlturaSuelo(q0.X, q0.Y) + yOff;
-				float yq1 = _mundo.ObtenerAlturaSuelo(q1.X, q1.Y) + yOff;
-				EmitQuad(st, new Vector3(q0.X, yq0, q0.Y), new Vector3(q1.X, yq1, q1.Y), new Vector3(p1.X, y1, p1.Y), new Vector3(p0.X, y0, p0.Y), col);
+				float r0 = r * (k / (float)anillos);
+				float r1 = r * ((k + 1) / (float)anillos);
+				if (k == 0)
+				{
+					Vector2 p0 = c + d0 * r1;
+					Vector2 p1 = c + d1 * r1;
+					Vector3 v0 = new Vector3(p0.X, _mundo.ObtenerAlturaSuelo(p0.X, p0.Y) + yOff, p0.Y);
+					Vector3 v1 = new Vector3(p1.X, _mundo.ObtenerAlturaSuelo(p1.X, p1.Y) + yOff, p1.Y);
+					st.SetColor(col); st.SetNormal(Vector3.Up); st.AddVertex(vC);
+					st.SetColor(col); st.SetNormal(Vector3.Up); st.AddVertex(v1);
+					st.SetColor(col); st.SetNormal(Vector3.Up); st.AddVertex(v0);
+					if (carasCol != null) { carasCol.Add(vC); carasCol.Add(v1); carasCol.Add(v0); }
+				}
+				else
+				{
+					Vector2 q0 = c + d0 * r0;
+					Vector2 q1 = c + d1 * r0;
+					Vector2 p0 = c + d0 * r1;
+					Vector2 p1 = c + d1 * r1;
+					EmitQuadConCol(st, carasCol,
+						new Vector3(q0.X, _mundo.ObtenerAlturaSuelo(q0.X, q0.Y) + yOff, q0.Y),
+						new Vector3(q1.X, _mundo.ObtenerAlturaSuelo(q1.X, q1.Y) + yOff, q1.Y),
+						new Vector3(p1.X, _mundo.ObtenerAlturaSuelo(p1.X, p1.Y) + yOff, p1.Y),
+						new Vector3(p0.X, _mundo.ObtenerAlturaSuelo(p0.X, p0.Y) + yOff, p0.Y),
+						col);
+				}
 			}
 		}
 	}
 
-	private void AddQuadRotado(SurfaceTool st, Vector2 c, float w, float l, float yaw, float yOff, Color col)
+	private void AddQuadRotado(SurfaceTool st, Vector2 c, float w, float l, float yaw, float yOff, Color col, List<Vector3> carasCol = null)
 	{
 		float sin = Mathf.Sin(yaw), cos = Mathf.Cos(yaw);
 		Vector2 rx = new Vector2(cos, -sin) * (w * 0.5f);
 		Vector2 rz = new Vector2(sin, cos) * (l * 0.5f);
-		Vector2[] pts = { c - rx - rz, c + rx - rz, c + rx + rz, c - rx + rz };
-		Vector3[] v = new Vector3[4];
-		for (int i = 0; i < 4; i++)
+		// Subdividir en celdas ≤ 3.0m ceñidas a ObtenerAlturaSuelo para que canchas y caminerías jamás floten ni hundan los pies
+		int nx = Mathf.Clamp(Mathf.CeilToInt(w / 3.0f), 1, 24);
+		int nz = Mathf.Clamp(Mathf.CeilToInt(l / 3.0f), 1, 40);
+		var grid = new Vector3[(nx + 1) * (nz + 1)];
+		for (int iz = 0; iz <= nz; iz++)
 		{
-			v[i] = new Vector3(pts[i].X, _mundo.ObtenerAlturaSuelo(pts[i].X, pts[i].Y) + yOff, pts[i].Y);
+			float fz = (iz / (float)nz) * 2.0f - 1.0f;
+			for (int ix = 0; ix <= nx; ix++)
+			{
+				float fx = (ix / (float)nx) * 2.0f - 1.0f;
+				Vector2 pt = c + rx * fx + rz * fz;
+				grid[iz * (nx + 1) + ix] = new Vector3(pt.X, _mundo.ObtenerAlturaSuelo(pt.X, pt.Y) + yOff, pt.Y);
+			}
 		}
-		EmitQuad(st, v[0], v[1], v[2], v[3], col);
+		for (int iz = 0; iz < nz; iz++)
+		{
+			for (int ix = 0; ix < nx; ix++)
+			{
+				Vector3 v0 = grid[iz * (nx + 1) + ix];
+				Vector3 v1 = grid[iz * (nx + 1) + ix + 1];
+				Vector3 v2 = grid[(iz + 1) * (nx + 1) + ix + 1];
+				Vector3 v3 = grid[(iz + 1) * (nx + 1) + ix];
+				EmitQuadConCol(st, carasCol, v0, v1, v2, v3, col);
+			}
+		}
+	}
+
+	private static void EmitQuadConCol(SurfaceTool st, List<Vector3> carasCol, Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, Color col)
+	{
+		EmitQuad(st, v0, v1, v2, v3, col);
+		if (carasCol != null)
+		{
+			carasCol.Add(v0); carasCol.Add(v1); carasCol.Add(v2);
+			carasCol.Add(v0); carasCol.Add(v2); carasCol.Add(v3);
+		}
 	}
 
 	private static void EmitQuad(SurfaceTool st, Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, Color col)

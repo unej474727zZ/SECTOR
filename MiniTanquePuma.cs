@@ -1589,9 +1589,16 @@ public partial class MiniTanquePuma : CharacterBody3D
 			else
 			{
 				var veh = VehiculoUrbano.ResolverDesdeCollider(colHit, out _, out _);
-				if (veh != null && !veh.Destruido)
+				if (veh != null)
 				{
-					veh.RecibirDano(46.0f * mult, destino, dir * 12.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestor);
+					if (!veh.Destruido)
+					{
+						veh.RecibirDano(46.0f * mult, destino, dir * 12.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestor);
+					}
+					if (!veh.Desintegrado)
+					{
+						_gestor?.CrearMarcaBala(destino, normalHit, dir, veh, armaSlot: 7, esMetal: true);
+					}
 				}
 				else if (_mundo?.ParqueSantos != null && _mundo.ParqueSantos.DanarRejaPorCollider(colHit, 60.0f * mult, dir * 12.0f, _gestor))
 				{
@@ -1599,6 +1606,8 @@ public partial class MiniTanquePuma : CharacterBody3D
 				}
 				else
 				{
+					bool esMet = colHit is TanqueT72 || colHit is MotoUrbana || colHit.HasMeta("is_carros_ambient") || colHit.HasMeta("is_postes_ambient");
+					_gestor?.CrearMarcaBala(destino, normalHit, dir, colHit, armaSlot: 7, esMetal: esMet);
 					_gestor?.CrearPuffVfx(destino, normalHit * 2.5f, esCanonPesado ? 0.36f : 0.24f, esCanonPesado ? 1.45f : 0.95f, 0.26f, new Color(1.0f, 0.78f, 0.36f, 0.94f), true);
 				}
 			}

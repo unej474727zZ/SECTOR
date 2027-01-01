@@ -20,7 +20,6 @@ public partial class LobbyAvatar : Control
 	private const string EscenaMundo = "res://mundo.tscn";
 
 	private LineEdit _txtNick;
-	private Button _btnVistaToggle;
 	private Button _btnCreditosLobby;
 	private PantallaCreditosLicencias _pantallaCreditos;
 	private Label _lblAvatarNombre;
@@ -39,16 +38,8 @@ public partial class LobbyAvatar : Control
 	private LineEdit _txtVpsHost;
 	private Button _btnSolo;
 	private Button _btnModoOpen;
-	private Button _btnModoMisiones;
-	private Button _btnModoCarreras;
 	private Button _btnModoAr;
-	private PanelContainer _panelMisiones;
-	private PanelContainer _panelCarreras;
 	private PanelContainer _panelAr;
-	private Button _btnCompCarreras;
-	private Button _btnCompCorte;
-	private Button _btnCompParkour;
-	private Label _lblCompResumen;
 	private PanelContainer _panelRanurasSave;
 	private readonly Button[] _botonesRanura = new Button[Sector5SaveManager.TotalRanuras];
 	private Button _btnNuevaEnRanura;
@@ -60,9 +51,6 @@ public partial class LobbyAvatar : Control
 	private Button _btnArColision;
 	private Button _btnArPerimetro;
 	private Label _lblArResumen;
-	private VBoxContainer _listaMisiones;
-	private Label _lblMisionResumen;
-	private readonly Dictionary<string, Button> _botonesMision = new();
 	private Button _btnHostLan;
 	private Button _btnConectarVps;
 	private Label _lblVpsSalaEstado;
@@ -190,6 +178,7 @@ public partial class LobbyAvatar : Control
 
 	private void ConstruirUi()
 	{
+		SetAnchorsPreset(LayoutPreset.FullRect);
 		_esMovilLobby = OS.GetName().Equals("Android", StringComparison.OrdinalIgnoreCase) || OS.HasFeature("mobile");
 		int fsTitulo = _esMovilLobby ? 30 : 25;
 		int fsSec = _esMovilLobby ? 20 : 17;
@@ -231,36 +220,6 @@ public partial class LobbyAvatar : Control
 		lblTitulo.AddThemeColorOverride("font_color", new Color(0.32f, 0.88f, 1.0f));
 		hdr.AddChild(lblTitulo);
 
-		_btnVistaToggle = CrearBotonAccion(
-			AvatarCatalog.PerfilActual.VistaTerceraPersona ? "VISTA: 3ª PERSONA ⇄" : "VISTA: 1ª PERSONA ⇄",
-			new Color(0.10f, 0.44f, 0.78f),
-			hBtn);
-		_btnVistaToggle.CustomMinimumSize = new Vector2(_esMovilLobby ? 270 : 230, hBtn);
-		_btnVistaToggle.AddThemeFontSizeOverride("font_size", fsBtn);
-		var sbVista = new StyleBoxFlat
-		{
-			BgColor = new Color(0.08f, 0.36f, 0.66f, 0.96f),
-			BorderColor = new Color(0.32f, 0.90f, 1.0f, 0.92f),
-			BorderWidthLeft = 2,
-			BorderWidthRight = 2,
-			BorderWidthTop = 2,
-			BorderWidthBottom = 2,
-			CornerRadiusTopLeft = 9,
-			CornerRadiusTopRight = 9,
-			CornerRadiusBottomLeft = 9,
-			CornerRadiusBottomRight = 9
-		};
-		_btnVistaToggle.AddThemeStyleboxOverride("normal", sbVista);
-		_btnVistaToggle.AddThemeStyleboxOverride("hover", sbVista);
-		_btnVistaToggle.AddThemeStyleboxOverride("pressed", sbVista);
-		_btnVistaToggle.Pressed += () =>
-		{
-			AvatarCatalog.PerfilActual.VistaTerceraPersona = !AvatarCatalog.PerfilActual.VistaTerceraPersona;
-			AvatarCatalog.GuardarPerfil();
-			_btnVistaToggle.Text = AvatarCatalog.PerfilActual.VistaTerceraPersona ? "VISTA: 3ª PERSONA ⇄" : "VISTA: 1ª PERSONA ⇄";
-		};
-		hdr.AddChild(_btnVistaToggle);
-
 		_btnCreditosLobby = CrearBotonAccion("📜 CRÉDITOS", new Color(0.18f, 0.28f, 0.44f), hBtn);
 		_btnCreditosLobby.CustomMinimumSize = new Vector2(_esMovilLobby ? 168 : 148, hBtn);
 		_btnCreditosLobby.AddThemeFontSizeOverride("font_size", Mathf.Max(13, fsBtn - 1));
@@ -288,13 +247,13 @@ public partial class LobbyAvatar : Control
 		cols.AddThemeConstantOverride("separation", 12);
 		rootVbox.AddChild(cols);
 
-		// ---- COLUMNA 1: PERFIL + 7 AVATARES EN LISTA COMPACTA (1 COLUMNA HORIZONTAL) ----
-		var panelIzq = CrearPanel(new Vector2(_esMovilLobby ? 196 : 192, 0));
+		// ---- COLUMNA 1: PERFIL + 7 AVATARES EN CUADRÍCULA DE RETRATOS GRANDES (SIN NOMBRE NI DESCRIPCIÓN AQUÍ) ----
+		var panelIzq = CrearPanel(new Vector2(_esMovilLobby ? 215 : 228, 0));
 		panelIzq.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		panelIzq.SizeFlagsStretchRatio = 0.62f;
+		panelIzq.SizeFlagsStretchRatio = 0.68f;
 		cols.AddChild(panelIzq);
 
-		var vIzq = new VBoxContainer();
+		var vIzq = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
 		vIzq.AddThemeConstantOverride("separation", 8);
 		panelIzq.AddChild(vIzq);
 
@@ -321,82 +280,66 @@ public partial class LobbyAvatar : Control
 		};
 		filaNick.AddChild(_txtNick);
 
-		var scrollAv = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-		vIzq.AddChild(scrollAv);
-
-		var gridAv = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+		var gridAv = new VBoxContainer
+		{
+			SizeFlagsHorizontal = SizeFlags.ExpandFill,
+			SizeFlagsVertical = SizeFlags.ExpandFill
+		};
 		gridAv.AddThemeConstantOverride("separation", 7);
-		scrollAv.AddChild(gridAv);
+		vIzq.AddChild(gridAv);
 
 		_botonesAvatar.Clear();
-		foreach (var av in AvatarCatalog.Avatares)
+		int totalAv = AvatarCatalog.Avatares.Count;
+		for (int i = 0; i < totalAv; i += 2)
 		{
-			var btn = new Button
+			var filaAv = new HBoxContainer
 			{
-				CustomMinimumSize = new Vector2(0, _esMovilLobby ? 68 : 58),
 				SizeFlagsHorizontal = SizeFlags.ExpandFill,
-				ClipText = true
+				SizeFlagsVertical = SizeFlags.ExpandFill
 			};
-			var mCard = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
-			mCard.SetAnchorsPreset(LayoutPreset.FullRect);
-			mCard.AddThemeConstantOverride("margin_left", 6);
-			mCard.AddThemeConstantOverride("margin_right", 6);
-			mCard.AddThemeConstantOverride("margin_top", 4);
-			mCard.AddThemeConstantOverride("margin_bottom", 4);
-			btn.AddChild(mCard);
+			filaAv.AddThemeConstantOverride("separation", 7);
+			gridAv.AddChild(filaAv);
 
-			var hbCard = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-			hbCard.AddThemeConstantOverride("separation", 8);
-			mCard.AddChild(hbCard);
+			int finFila = Mathf.Min(i + 2, totalAv);
+			for (int j = i; j < finFila; j++)
+			{
+				var av = AvatarCatalog.Avatares[j];
+				var btn = new Button
+				{
+					CustomMinimumSize = new Vector2(_esMovilLobby ? 86 : 92, _esMovilLobby ? 92 : 108),
+					SizeFlagsHorizontal = SizeFlags.ExpandFill,
+					SizeFlagsVertical = SizeFlags.ExpandFill,
+					TooltipText = $"{av.Nombre} — {av.Rol}",
+					FocusMode = FocusModeEnum.None,
+					MouseDefaultCursorShape = CursorShape.PointingHand
+				};
+				var mCard = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+				mCard.SetAnchorsPreset(LayoutPreset.FullRect);
+				mCard.AddThemeConstantOverride("margin_left", 2);
+				mCard.AddThemeConstantOverride("margin_right", 2);
+				mCard.AddThemeConstantOverride("margin_top", 2);
+				mCard.AddThemeConstantOverride("margin_bottom", 2);
+				btn.AddChild(mCard);
 
-			var texRect = new TextureRect
-			{
-				ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-				StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-				CustomMinimumSize = new Vector2(_esMovilLobby ? 54 : 46, _esMovilLobby ? 54 : 46),
-				MouseFilter = MouseFilterEnum.Ignore
-			};
-			if (ResourceLoader.Exists(av.RutaThumb))
-			{
-				texRect.Texture = ResourceLoader.Load<Texture2D>(av.RutaThumb);
+				var texRect = new TextureRect
+				{
+					ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+					StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+					SizeFlagsHorizontal = SizeFlags.ExpandFill,
+					SizeFlagsVertical = SizeFlags.ExpandFill,
+					MouseFilter = MouseFilterEnum.Ignore
+				};
+				if (ResourceLoader.Exists(av.RutaThumb))
+				{
+					texRect.Texture = ResourceLoader.Load<Texture2D>(av.RutaThumb);
+				}
+				mCard.AddChild(texRect);
+
+				int capturedId = av.Id;
+				btn.Pressed += () => SeleccionarAvatar(capturedId, guardar: true);
+				filaAv.AddChild(btn);
+				_botonesAvatar.Add(btn);
 			}
-			hbCard.AddChild(texRect);
-
-			var vbTxt = new VBoxContainer
-			{
-				SizeFlagsHorizontal = SizeFlags.ExpandFill,
-				Alignment = BoxContainer.AlignmentMode.Center,
-				MouseFilter = MouseFilterEnum.Ignore
-			};
-			vbTxt.AddThemeConstantOverride("separation", 1);
-			hbCard.AddChild(vbTxt);
-
-			var lblAv = new Label
-			{
-				Text = av.Nombre,
-				HorizontalAlignment = HorizontalAlignment.Left,
-				MouseFilter = MouseFilterEnum.Ignore,
-				ClipText = true
-			};
-			lblAv.AddThemeFontSizeOverride("font_size", Mathf.Max(13, fsBody - 1));
-			lblAv.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.0f));
-			vbTxt.AddChild(lblAv);
-
-			var lblRolCard = new Label
-			{
-				Text = av.Rol,
-				HorizontalAlignment = HorizontalAlignment.Left,
-				MouseFilter = MouseFilterEnum.Ignore,
-				ClipText = true
-			};
-			lblRolCard.AddThemeFontSizeOverride("font_size", Mathf.Max(11, fsSub - 2));
-			lblRolCard.AddThemeColorOverride("font_color", new Color(0.56f, 0.82f, 0.96f));
-			vbTxt.AddChild(lblRolCard);
-
-			int capturedId = av.Id;
-			btn.Pressed += () => SeleccionarAvatar(capturedId, guardar: true);
-			gridAv.AddChild(btn);
-			_botonesAvatar.Add(btn);
 		}
 
 		// ---- COLUMNA 2: VISOR 3D GIRATORIO EXTRA AMPLIO (SIN DEFORMAR ASPECTO DEL AVATAR) ----
@@ -582,23 +525,17 @@ public partial class LobbyAvatar : Control
 		gridModoBtns.AddThemeConstantOverride("v_separation", 8);
 		vModo.AddChild(gridModoBtns);
 
+		if (SistemaMisiones.ModoSeleccionado != SistemaMisiones.ModoJuego.MundoAbierto &&
+			SistemaMisiones.ModoSeleccionado != SistemaMisiones.ModoJuego.VisorArMixta)
+		{
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.MundoAbierto;
+		}
+
 		_btnModoOpen = CrearBotonAccion("🌍 OPEN", new Color(0.10f, 0.54f, 0.82f), hBtn + 4);
 		_btnModoOpen.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 		_btnModoOpen.AddThemeFontSizeOverride("font_size", fsBtn);
 		_btnModoOpen.Pressed += () => SeleccionarModoJuego(SistemaMisiones.ModoJuego.MundoAbierto);
 		gridModoBtns.AddChild(_btnModoOpen);
-
-		_btnModoMisiones = CrearBotonAccion("🎯 MISIONES", new Color(0.22f, 0.30f, 0.44f), hBtn + 4);
-		_btnModoMisiones.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		_btnModoMisiones.AddThemeFontSizeOverride("font_size", fsBtn);
-		_btnModoMisiones.Pressed += () => SeleccionarModoJuego(SistemaMisiones.ModoJuego.Misiones);
-		gridModoBtns.AddChild(_btnModoMisiones);
-
-		_btnModoCarreras = CrearBotonAccion("🏆 COMPETENCIAS", new Color(0.76f, 0.14f, 0.24f), hBtn + 4);
-		_btnModoCarreras.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-		_btnModoCarreras.AddThemeFontSizeOverride("font_size", fsBtn);
-		_btnModoCarreras.Pressed += () => SeleccionarModoJuego(SistemaMisiones.ModoJuego.CarrerasCaoticas);
-		gridModoBtns.AddChild(_btnModoCarreras);
 
 		_btnModoAr = CrearBotonAccion("📷 AR / VR", new Color(0.08f, 0.52f, 0.46f), hBtn + 4);
 		_btnModoAr.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -640,110 +577,6 @@ public partial class LobbyAvatar : Control
 		_lblArResumen.AddThemeFontSizeOverride("font_size", fsSub);
 		_lblArResumen.AddThemeColorOverride("font_color", new Color(0.76f, 0.96f, 0.92f));
 		vAr.AddChild(_lblArResumen);
-
-		_panelCarreras = new PanelContainer { Visible = SistemaMisiones.EnModoCompetencias };
-		_panelCarreras.AddThemeStyleboxOverride("panel", new StyleBoxFlat
-		{
-			BgColor = new Color(0.075f, 0.025f, 0.045f, 0.94f),
-			BorderColor = new Color(1.0f, 0.24f, 0.36f, 0.85f),
-			BorderWidthLeft = 2,
-			BorderWidthRight = 2,
-			BorderWidthTop = 2,
-			BorderWidthBottom = 2,
-			CornerRadiusTopLeft = 8,
-			CornerRadiusTopRight = 8,
-			CornerRadiusBottomLeft = 8,
-			CornerRadiusBottomRight = 8,
-			ContentMarginLeft = 10,
-			ContentMarginRight = 10,
-			ContentMarginTop = 8,
-			ContentMarginBottom = 8
-		});
-		vModo.AddChild(_panelCarreras);
-
-		var vComp = new VBoxContainer();
-		vComp.AddThemeConstantOverride("separation", 6);
-		_panelCarreras.AddChild(vComp);
-
-		_btnCompCarreras = new Button { Text = "🏁 CARRERAS CAÓTICAS EN MARACAY", CustomMinimumSize = new Vector2(0, hBtn), ClipText = true };
-		_btnCompCarreras.AddThemeFontSizeOverride("font_size", fsBody);
-		_btnCompCarreras.Pressed += () => { SistemaMisiones.CompetenciaSubModo = 0; ActualizarUiModoJuego(); };
-		vComp.AddChild(_btnCompCarreras);
-
-		_btnCompCorte = new Button { Text = "✂️ COMPETENCIA DE CORTE AÉREO ($)", CustomMinimumSize = new Vector2(0, hBtn), ClipText = true };
-		_btnCompCorte.AddThemeFontSizeOverride("font_size", fsBody);
-		_btnCompCorte.Pressed += () => { SistemaMisiones.CompetenciaSubModo = 1; ActualizarUiModoJuego(); };
-		vComp.AddChild(_btnCompCorte);
-
-		_btnCompParkour = new Button { Text = "🤸 PARKOUR EN MARACAY (VS RIVALES)", CustomMinimumSize = new Vector2(0, hBtn), ClipText = true };
-		_btnCompParkour.AddThemeFontSizeOverride("font_size", fsBody);
-		_btnCompParkour.Pressed += () => { SistemaMisiones.CompetenciaSubModo = 2; ActualizarUiModoJuego(); };
-		vComp.AddChild(_btnCompParkour);
-
-		_lblCompResumen = new Label { AutowrapMode = TextServer.AutowrapMode.Word, CustomMinimumSize = new Vector2(0, 52) };
-		_lblCompResumen.AddThemeFontSizeOverride("font_size", fsSub);
-		_lblCompResumen.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.90f));
-		vComp.AddChild(_lblCompResumen);
-
-		_panelMisiones = new PanelContainer { Visible = SistemaMisiones.EnModoMision };
-		_panelMisiones.AddThemeStyleboxOverride("panel", new StyleBoxFlat
-		{
-			BgColor = new Color(0.055f, 0.045f, 0.02f, 0.94f),
-			BorderColor = new Color(1.0f, 0.76f, 0.24f, 0.72f),
-			BorderWidthLeft = 2,
-			BorderWidthRight = 2,
-			BorderWidthTop = 2,
-			BorderWidthBottom = 2,
-			CornerRadiusTopLeft = 8,
-			CornerRadiusTopRight = 8,
-			CornerRadiusBottomLeft = 8,
-			CornerRadiusBottomRight = 8,
-			ContentMarginLeft = 10,
-			ContentMarginRight = 10,
-			ContentMarginTop = 8,
-			ContentMarginBottom = 8
-		});
-		vModo.AddChild(_panelMisiones);
-
-		var vMis = new VBoxContainer();
-		vMis.AddThemeConstantOverride("separation", 8);
-		_panelMisiones.AddChild(vMis);
-
-		_listaMisiones = new VBoxContainer();
-		_listaMisiones.AddThemeConstantOverride("separation", 6);
-		vMis.AddChild(_listaMisiones);
-
-		_botonesMision.Clear();
-		foreach (var m in SistemaMisiones.Catalogo)
-		{
-			if (m.EsCompetencia) continue; // Parkour ahora vive dentro de 🏆 COMPETENCIAS
-			if (m.SoloPc && _esMovilLobby) continue;
-			var btnM = new Button
-			{
-				Text = m.Titulo,
-				Disabled = !m.Disponible,
-				CustomMinimumSize = new Vector2(0, hBtn),
-				ClipText = true
-			};
-			btnM.AddThemeFontSizeOverride("font_size", fsBody);
-			string idCap = m.Id;
-			btnM.Pressed += () =>
-			{
-				SistemaMisiones.MisionSeleccionadaId = idCap;
-				ActualizarUiModoJuego();
-			};
-			_listaMisiones.AddChild(btnM);
-			_botonesMision[m.Id] = btnM;
-		}
-
-		_lblMisionResumen = new Label
-		{
-			AutowrapMode = TextServer.AutowrapMode.Word,
-			CustomMinimumSize = new Vector2(0, 48)
-		};
-		_lblMisionResumen.AddThemeFontSizeOverride("font_size", fsSub);
-		_lblMisionResumen.AddThemeColorOverride("font_color", new Color(0.98f, 0.88f, 0.58f));
-		vMis.AddChild(_lblMisionResumen);
 
 		// Selector de Cuenta + 3 Ranuras de Guardado (Jugador de cero vs Admin todo liberado)
 		Sector5SaveManager.AsegurarPerfilCuentaCargado();
@@ -1747,12 +1580,13 @@ public partial class LobbyAvatar : Control
 
 	private void ActualizarUiModoJuego()
 	{
-		bool enMis = SistemaMisiones.ModoSeleccionado == SistemaMisiones.ModoJuego.Misiones;
+		if (SistemaMisiones.ModoSeleccionado != SistemaMisiones.ModoJuego.MundoAbierto &&
+			SistemaMisiones.ModoSeleccionado != SistemaMisiones.ModoJuego.VisorArMixta)
+		{
+			SistemaMisiones.ModoSeleccionado = SistemaMisiones.ModoJuego.MundoAbierto;
+		}
 		bool enAr = SistemaMisiones.EnModoArMixta;
-		bool enComp = SistemaMisiones.EnModoCompetencias;
-		bool enOpen = !enMis && !enAr && !enComp;
-		if (_panelMisiones != null) _panelMisiones.Visible = enMis;
-		if (_panelCarreras != null) _panelCarreras.Visible = enComp;
+		bool enOpen = !enAr;
 		if (_panelAr != null) _panelAr.Visible = enAr;
 		if (_panelRanurasSave != null) _panelRanurasSave.Visible = enOpen && !Sector5SaveManager.EsModoAdmin;
 
@@ -1770,26 +1604,12 @@ public partial class LobbyAvatar : Control
 			CornerRadiusBottomRight = 7
 		};
 		var sbOpen = MkTab(enOpen, new Color(0.10f, 0.54f, 0.86f, 0.98f), new Color(0.42f, 0.92f, 1.0f, 0.95f));
-		var sbMis = MkTab(enMis, new Color(0.76f, 0.46f, 0.08f, 0.98f), new Color(1.0f, 0.84f, 0.30f, 0.98f));
-		var sbComp = MkTab(enComp, new Color(0.84f, 0.14f, 0.26f, 0.98f), new Color(1.0f, 0.52f, 0.62f, 0.98f));
 		var sbAr = MkTab(enAr, new Color(0.06f, 0.60f, 0.54f, 0.98f), new Color(0.30f, 1.0f, 0.88f, 0.98f));
 		if (_btnModoOpen != null)
 		{
 			_btnModoOpen.AddThemeStyleboxOverride("normal", sbOpen);
 			_btnModoOpen.AddThemeStyleboxOverride("hover", sbOpen);
 			_btnModoOpen.AddThemeStyleboxOverride("pressed", sbOpen);
-		}
-		if (_btnModoMisiones != null)
-		{
-			_btnModoMisiones.AddThemeStyleboxOverride("normal", sbMis);
-			_btnModoMisiones.AddThemeStyleboxOverride("hover", sbMis);
-			_btnModoMisiones.AddThemeStyleboxOverride("pressed", sbMis);
-		}
-		if (_btnModoCarreras != null)
-		{
-			_btnModoCarreras.AddThemeStyleboxOverride("normal", sbComp);
-			_btnModoCarreras.AddThemeStyleboxOverride("hover", sbComp);
-			_btnModoCarreras.AddThemeStyleboxOverride("pressed", sbComp);
 		}
 		if (_btnModoAr != null)
 		{
@@ -1798,78 +1618,9 @@ public partial class LobbyAvatar : Control
 			_btnModoAr.AddThemeStyleboxOverride("pressed", sbAr);
 		}
 
-		var sel = SistemaMisiones.ObtenerMisionSeleccionada();
-		foreach (var kv in _botonesMision)
-		{
-			bool activo = kv.Key == sel.Id;
-			kv.Value.AddThemeStyleboxOverride("normal", new StyleBoxFlat
-			{
-				BgColor = activo ? new Color(0.62f, 0.38f, 0.08f, 0.96f) : new Color(0.13f, 0.16f, 0.22f, 0.88f),
-				BorderColor = activo ? new Color(1.0f, 0.86f, 0.32f, 0.95f) : new Color(0.32f, 0.38f, 0.46f, 0.45f),
-				BorderWidthLeft = activo ? 2 : 1,
-				BorderWidthRight = activo ? 2 : 1,
-				BorderWidthTop = activo ? 2 : 1,
-				BorderWidthBottom = activo ? 2 : 1,
-				CornerRadiusTopLeft = 5,
-				CornerRadiusTopRight = 5,
-				CornerRadiusBottomLeft = 5,
-				CornerRadiusBottomRight = 5
-			});
-		}
-
-		if (_lblMisionResumen != null) _lblMisionResumen.Text = sel.Resumen;
 		if (_btnSolo != null)
 		{
-			if (enComp)
-			{
-				void EstCompSub(Button b, bool on, Color bgOn, Color bdOn)
-				{
-					if (b == null) return;
-					var sbS = MkTab(on, bgOn, bdOn);
-					b.AddThemeStyleboxOverride("normal", sbS);
-					b.AddThemeStyleboxOverride("hover", sbS);
-					b.AddThemeStyleboxOverride("pressed", sbS);
-				}
-				int subC = SistemaMisiones.CompetenciaSubModo;
-				EstCompSub(_btnCompCarreras, subC == 0, new Color(0.80f, 0.14f, 0.26f, 0.98f), new Color(1.0f, 0.56f, 0.64f, 0.98f));
-				EstCompSub(_btnCompCorte, subC == 1, new Color(0.76f, 0.46f, 0.08f, 0.98f), new Color(1.0f, 0.88f, 0.28f, 0.98f));
-				EstCompSub(_btnCompParkour, subC == 2, new Color(0.06f, 0.58f, 0.52f, 0.98f), new Color(0.34f, 1.0f, 0.88f, 0.98f));
-
-				if (_lblCompResumen != null)
-				{
-					_lblCompResumen.Text = subC switch
-					{
-						1 => "✂️ COMPETENCIA DE CORTE AÉREO ($) — 45 s en la Arena de La Coromoto con pilas de madera apiladas: Patada Baja [H] lanza los troncos al aire, párteolos antes de caer con tu Katana Samurai [,] para llenar la Barra de Furia (0–100%) y desata la TORMENTA DE CORTES Slow-Mo [U]. Premios $200–$1,400.",
-						2 => "🤸 PARKOUR EN MARACAY (VS RIVALES) — PC y Android · 100% al aire libre por azoteas verificadas: rampas neón, trampolines dorados y cajas empujables vs 2–6 rivales NPC (Amara Cyber, Amara Urban y Escuadrón). Combo Flow, Rango S/A/B/C y premios en $.",
-						_ => "🏁 CARRERAS CAÓTICAS EN MARACAY — 4 Superdeportivos (Ferrari SF90 XX, McLaren 650S GT3, Lexus BEV Sport, Bugatti EB110 SS) · Circuito 2/3 Vueltas vs IA, Drift & Donuts 360° y Contrarreloj · Nieve/Granizo/Huracán y CAOS HARD.",
-					};
-				}
-
-				_btnSolo.Text = subC switch
-				{
-					1 => "✂️ INICIAR COMPETENCIA DE CORTE AÉREO",
-					2 => "🤸 INICIAR PARKOUR EN MARACAY",
-					_ => "🏁 ENTRAR A CARRERAS CAÓTICAS",
-				};
-				Color bgCta = subC switch
-				{
-					1 => new Color(0.84f, 0.50f, 0.08f, 0.98f),
-					2 => new Color(0.06f, 0.58f, 0.52f, 0.98f),
-					_ => new Color(0.84f, 0.14f, 0.24f, 0.98f),
-				};
-				var sbPlayComp = new StyleBoxFlat
-				{
-					BgColor = bgCta,
-					CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8
-				};
-				_btnSolo.AddThemeStyleboxOverride("normal", sbPlayComp);
-				_btnSolo.AddThemeStyleboxOverride("hover", new StyleBoxFlat
-				{
-					BgColor = bgCta.Lightened(0.12f),
-					CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8
-				});
-			}
-			else if (enAr)
+			if (enAr)
 			{
 				void EstArSub(Button b, bool on, Color bgOn, Color bdOn)
 				{
@@ -1910,21 +1661,6 @@ public partial class LobbyAvatar : Control
 				_btnSolo.AddThemeStyleboxOverride("hover", new StyleBoxFlat
 				{
 					BgColor = bgArCta.Lightened(0.12f),
-					CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8
-				});
-			}
-			else if (enMis)
-			{
-				_btnSolo.Text = $"▶ INICIAR MISIÓN {sel.Numero:D2} (OFFLINE)";
-				var sbPlayMis = new StyleBoxFlat
-				{
-					BgColor = new Color(0.84f, 0.46f, 0.08f, 0.98f),
-					CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8
-				};
-				_btnSolo.AddThemeStyleboxOverride("normal", sbPlayMis);
-				_btnSolo.AddThemeStyleboxOverride("hover", new StyleBoxFlat
-				{
-					BgColor = new Color(0.92f, 0.56f, 0.14f, 0.98f),
 					CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8
 				});
 			}

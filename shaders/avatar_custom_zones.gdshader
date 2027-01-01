@@ -141,9 +141,10 @@ void fragment() {
 				zone = 0;
 			} else {
 				// Torso y brazos: top gris/cian completo (borde inferior exacto en Y=1.102m) vs brazos y abdomen piel
+				// Nota: la tela gris cálida de la espalda superior (RGB ~119,104,99) tiene (r-b)/r ~0.17; la piel real siempre supera 0.32
 				if (yellow_px) zone = 3;
 				else if (ax > 0.185 || y < 1.102) zone = 0;
-				else if (y > 1.255 && ax < 0.068 && skin_px) zone = 0;
+				else if (y > 1.255 && ax < 0.068 && skin_px && (tex.r - tex.b) > tex.r * 0.32) zone = 0;
 				else if (skin_px && ax > 0.132) zone = 0;
 				else zone = 2;
 			}

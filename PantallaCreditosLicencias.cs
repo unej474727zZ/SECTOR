@@ -326,5 +326,10 @@ Gracias a todos los autores, equipos open-source y artistas 3D cuya obra hace po
 - **tonia.willis, rahmikarajeh, rodgercarr13601, pve771309, neutralize, gautam111nitt, FAraujo, Metora** (Sketchfab, CC-BY-4.0) — Personajes y acrobacias Parkour.
 - **Synty Studios, ithappy, SainDeveloper** — Standard Unity Asset Store EULA.
 - **Adobe Mixamo** — Avatares base y locomoción.
-- **@Quaternius** (Universal Animation Library 1 y 2, CC0 1.0), **Kenney Assets** (CC0 1.0), **Poly Haven** (CC0 1.0) y **NASA** (Dominio Público).";
+- **@Quaternius** (Universal Animation Library 1 y 2, CC0 1.0), **Kenney Assets** (CC0 1.0), **Poly Haven** (CC0 1.0) y **NASA** (Dominio Público).
+
+## Sonidos, Efectos de Audio y Voces
+- **Pixabay Sound Effects** (https://pixabay.com/sound-effects/) — Efectos de armas, fuego, vehículos y pasos (Pixabay Content License).
+- **Freesound & Comunidad Freesound** (https://freesound.org/) — Muestras y efectos de sonido de comunidad (`freesound_community`, CC0 / Creative Commons).
+- **ElevenLabs** (https://elevenlabs.io/) — Generación de efectos de sonido ambientales, impactos y voces tácticas.";
 }

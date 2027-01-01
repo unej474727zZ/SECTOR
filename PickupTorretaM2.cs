@@ -1512,9 +1512,10 @@ public partial class PickupTorretaM2 : CharacterBody3D
 				else
 				{
 					var veh = VehiculoUrbano.ResolverDesdeCollider(colHit, out _, out _);
-					if (veh != null && !veh.Destruido)
+					if (veh != null)
 					{
 						veh.RecibirDano(52.0f, destino, dir * 14.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestor);
+						if (!veh.Desintegrado) _gestor?.CrearMarcaBala(destino, normalHit, dir, veh, armaSlot: 7, esMetal: true);
 					}
 					else if (_mundo?.ParqueSantos != null && _mundo.ParqueSantos.DanarRejaPorCollider(colHit, 75.0f, dir * 14.0f, _gestor))
 					{
@@ -1523,6 +1524,8 @@ public partial class PickupTorretaM2 : CharacterBody3D
 					else
 					{
 						_gestor?.CrearPuffVfx(destino, normalHit * 2.4f, 0.22f, 0.85f, 0.22f, new Color(1.0f, 0.80f, 0.34f, 0.92f), true);
+						bool esMet = colHit is TanqueT72 || colHit is MotoUrbana || colHit.HasMeta("is_carros_ambient") || colHit.HasMeta("is_postes_ambient");
+						_gestor?.CrearMarcaBala(destino, normalHit, dir, colHit, armaSlot: 7, esMetal: esMet);
 					}
 				}
 			}

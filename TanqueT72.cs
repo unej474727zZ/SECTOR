@@ -1884,7 +1884,7 @@ void fragment() {
 		{
 			_gestor.CrearPuffVfx(puntoFin + hitNormal * 0.05f, hitNormal * 2.5f + Vector3.Up * 0.7f, 0.24f, 0.58f, 0.24f, new Color(1.0f, 0.84f, 0.28f, 0.94f), true);
 			bool dest = motoMg.RecibirDano(26.0f, puntoFin, dir * 8.0f, MotoUrbana.TipoDanoMoto.BalaPesada, desdeRed: false, origenAtacante: origen);
-			if (!dest) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, motoMg, armaSlot: 7, esMetal: true);
+			_gestor.CrearMarcaBala(puntoFin, hitNormal, dir, motoMg, armaSlot: 7, esMetal: true);
 			_piloto?.MostrarConfirmacionImpacto(dest);
 			return;
 		}
@@ -1892,7 +1892,7 @@ void fragment() {
 		{
 			_gestor.CrearPuffVfx(puntoFin + hitNormal * 0.06f, hitNormal * 2.5f + Vector3.Up * 0.8f, 0.24f, 0.68f, 0.26f, new Color(1.0f, 0.72f, 0.20f, 0.92f), true);
 			bool dest = vehMg.RecibirDano(26.0f, puntoFin, dir * 14.0f, VehiculoUrbano.TipoDanoVehiculo.BalaPesada, _gestor);
-			if (!dest) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, vehMg, armaSlot: 7, esMetal: true);
+			if (!vehMg.Desintegrado) _gestor.CrearMarcaBala(puntoFin, hitNormal, dir, vehMg, armaSlot: 7, esMetal: true);
 			_piloto?.MostrarConfirmacionImpacto(dest);
 			return;
 		}

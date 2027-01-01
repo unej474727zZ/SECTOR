@@ -484,7 +484,7 @@ def check_interiores_escaleras_avatares_tanques_parkour():
         err("Todavía existe referencia a 'Bigote' en AvatarCatalog.cs o AvatarRigController.cs!")
     elif "Visor Cyber" in av_cat_cs or "Máscara Táctica" in av_cat_cs or "Gear_Glasses_VisorCyber" in av_rig_cs or "Gear_Glasses_Mascara" in av_rig_cs:
         err("Todavía existen referencias a 'Visor Cyber' o 'Máscara Táctica' (prohibidos/eliminados)!")
-    elif "vArmL" not in av_rig_cs or "Custom_ScalpCapAlfa" not in av_rig_cs or "new Vector3(0.0f, 0.130f, -0.036f)" not in av_rig_cs:
+    elif "vArmL" not in av_rig_cs or "Custom_ScalpCapAlfa" not in av_rig_cs or "Custom_NapeCapAlfa" not in av_rig_cs or "new Vector3(0.0f, 0.106f, -0.022f)" not in av_rig_cs:
         err("Falta calibración de hombreras (vArmL) o posición trasera segura de Custom_ScalpCapAlfa en AvatarRigController.cs!")
     elif "_rigPiloto.AplicarPersonalizacionAvatar(" not in moto_cs:
         err("MotoUrbana.cs no aplica la personalización del jugador sobre _rigPiloto al abordar!")

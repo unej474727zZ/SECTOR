@@ -624,8 +624,8 @@ public partial class EstadiosMaracay : Node3D
 			torresLuz.Add((pt, (centroJuego - pt).Normalized(), 35.0f));
 		}
 
-		// Compilar malla de campo (normales estrictamente hacia arriba para iluminación uniforme)
-		FinalizarMallaEstadio("EstadioColmenares_Campo", stCampo, null, _visCampo, dobleCara: true, generarNormales: false);
+		// Compilar malla de campo con colisión física al ras real del terreno (cero pies hundidos en estadios!)
+		FinalizarMallaEstadio("EstadioColmenares_Campo", stCampo, null, _visCampo, dobleCara: true, generarNormales: false, generarColisionDesdeMalla: true);
 		if (carasCol.Count >= 3) FinalizarMallaEstadio("EstadioColmenares_Estructura", stEst, carasCol, _visEstructura, dobleCara: true, generarNormales: true);
 	}
 
@@ -873,8 +873,8 @@ public partial class EstadiosMaracay : Node3D
 			torresLuz.Add((pt, (GhersiCentroXZ - pt).Normalized(), 36.0f));
 		}
 
-		// Compilar malla de campo/pista (normales hacia arriba) y estructura 3D
-		FinalizarMallaEstadio("EstadioGhersi_CampoPista", stCampo, null, _visCampo, dobleCara: true, generarNormales: false);
+		// Compilar malla de campo/pista con colisión física al ras real del terreno (cero pies hundidos!) y estructura 3D
+		FinalizarMallaEstadio("EstadioGhersi_CampoPista", stCampo, null, _visCampo, dobleCara: true, generarNormales: false, generarColisionDesdeMalla: true);
 		FinalizarMallaEstadio("EstadioGhersi_Estructura", stEst, carasCol, _visEstructura, dobleCara: true, generarNormales: true);
 	}
 
@@ -1405,7 +1405,7 @@ public partial class EstadiosMaracay : Node3D
 	// =========================================================================
 	// HELPERS GEOMÉTRICOS (SurfaceTool + MultiMesh optimizados)
 	// =========================================================================
-	private void FinalizarMallaEstadio(string nombre, SurfaceTool st, List<Vector3> carasCol, float visRange, bool dobleCara, bool generarNormales = true)
+	private void FinalizarMallaEstadio(string nombre, SurfaceTool st, List<Vector3> carasCol, float visRange, bool dobleCara, bool generarNormales = true, bool generarColisionDesdeMalla = false)
 	{
 		if (generarNormales) st.GenerateNormals();
 		ArrayMesh mesh = st.Commit();
@@ -1418,6 +1418,7 @@ public partial class EstadiosMaracay : Node3D
 		};
 
 		var body = new StaticBody3D { Name = nombre };
+		if (generarColisionDesdeMalla) body.SetMeta("is_road_surface", true);
 		_nodoBase.AddChild(body);
 		body.AddChild(new MeshInstance3D
 		{
@@ -1433,6 +1434,17 @@ public partial class EstadiosMaracay : Node3D
 			var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
 			shape.SetFaces(carasCol.ToArray());
 			body.AddChild(new CollisionShape3D { Name = nombre + "_Col", Shape = shape });
+		}
+		else if (generarColisionDesdeMalla)
+		{
+			var faces = mesh.GetFaces();
+			if (faces != null && faces.Length >= 3)
+			{
+				var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
+				shape.SetFaces(faces);
+				body.AddChild(new CollisionShape3D { Name = nombre + "_Col", Shape = shape });
+				_mundo?.CuerposSuperficieSuelo.Add(body);
+			}
 		}
 	}
 
@@ -1461,7 +1473,11 @@ public partial class EstadiosMaracay : Node3D
 	}
 
 	private Vector3 P3(Vector2 xz, float yOff)
-		=> new Vector3(xz.X, _mundo.ObtenerAlturaSuelo(xz.X, xz.Y) + yOff, xz.Y);
+	{
+		// Rebajar elevaciones visuales viejas (0.15..0.24m) a ras del terreno (0.025..0.045m) para cero pies hundidos
+		float yAdj = yOff <= 0.25f ? Mathf.Lerp(0.024f, 0.044f, Mathf.Clamp((yOff - 0.14f) / 0.10f, 0.0f, 1.0f)) : (yOff - 0.15f);
+		return new Vector3(xz.X, _mundo.ObtenerAlturaSuelo(xz.X, xz.Y) + yAdj, xz.Y);
+	}
 
 	private void EmitTriPlano(SurfaceTool st, Vector2 a, Vector2 b, Vector2 c, float yOff, Color col)
 	{
@@ -1472,8 +1488,39 @@ public partial class EstadiosMaracay : Node3D
 
 	private void EmitQuadPlano(SurfaceTool st, Vector2 a, Vector2 b, Vector2 c, Vector2 d, float yOff, Color col)
 	{
-		Vector3 va = P3(a, yOff), vb = P3(b, yOff), vc = P3(c, yOff), vd = P3(d, yOff);
-		EmitQuad(st, va, vb, vc, vd, col);
+		float lenU = Mathf.Max(a.DistanceTo(b), d.DistanceTo(c));
+		float lenV = Mathf.Max(a.DistanceTo(d), b.DistanceTo(c));
+		int nu = Mathf.Clamp(Mathf.CeilToInt(lenU / 5.0f), 1, 18);
+		int nv = Mathf.Clamp(Mathf.CeilToInt(lenV / 5.0f), 1, 18);
+		if (nu == 1 && nv == 1)
+		{
+			EmitQuad(st, P3(a, yOff), P3(b, yOff), P3(c, yOff), P3(d, yOff), col);
+			return;
+		}
+		var grid = new Vector3[(nu + 1) * (nv + 1)];
+		for (int iv = 0; iv <= nv; iv++)
+		{
+			float fv = iv / (float)nv;
+			Vector2 pL = a.Lerp(d, fv);
+			Vector2 pR = b.Lerp(c, fv);
+			for (int iu = 0; iu <= nu; iu++)
+			{
+				float fu = iu / (float)nu;
+				grid[iv * (nu + 1) + iu] = P3(pL.Lerp(pR, fu), yOff);
+			}
+		}
+		for (int iv = 0; iv < nv; iv++)
+		{
+			for (int iu = 0; iu < nu; iu++)
+			{
+				EmitQuad(st,
+					grid[iv * (nu + 1) + iu],
+					grid[iv * (nu + 1) + iu + 1],
+					grid[(iv + 1) * (nu + 1) + iu + 1],
+					grid[(iv + 1) * (nu + 1) + iu],
+					col);
+			}
+		}
 	}
 
 	private void AgregarLineaPlano(SurfaceTool st, Vector2 a, Vector2 b, float ancho, float yOff, Color col)

@@ -146,8 +146,8 @@ Ubicados en `assets/models/` y `assets/models/vehicles/`, con física vehicular,
 
 | Modelo 3D | Vehículo | Rol y Características | Peso |
 | :--- | :--- | :--- | :---: |
-| `assets/models/tank.glb` | **Tanque T-72 Ural** | Blindado principal invocable (`T`), cañón principal, MG 12.7mm, escotilla (`O`) y barreminas (`U`) | 1.75 MB |
-| `assets/models/vehicles/spz_puma.glb` | **Blindado SPz Puma** | Vehículo de combate de infantería con autocañón 30mm (`MiniTanquePuma.cs`), protagonista en Misión 01 | 2.96 MB |
+| `assets/models/tank.glb` | **Tanque T-80BVM** | Blindado principal invocable (`T`), cañón principal 125mm, MG 12.7mm, escotilla (`O`) y barreminas (`U`) (`Jeyhun1985`, `CC-BY-4.0`) | 19.76 MB |
+| `assets/models/vehicles/tanque_aranha.glb` | **Tanque Araña Hexápodo** | Blindado articulado de 6 patas con 9 cañones (`MiniTanquePuma.cs`), protagonista en Misión 01 (`jotinh2`, `CC-BY-4.0`) | 730 KB |
 | `assets/models/motorcycle.glb` | **Moto Urbana** | Moto ágil invocable (`Y`) con turbo, granada lateral y acrobacias (`MotoUrbana.cs`) | 150 KB |
 | `assets/models/vehicles/bus_sector_zero.glb` | **Autobús Sector Zero** | Transporte urbano de Maracay con físicas pesadas (`AutobusSectorZero.cs`) | 845 KB |
 | `assets/models/vehicles/car_sedan.glb` | **Sedán Urbano** | Vehículo civil conducible y de tráfico callejero | 519 KB |

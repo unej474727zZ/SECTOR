@@ -1,6 +1,6 @@
 {
-  "bin_version": 217,
-  "bin_version_name": "1.216",
-  "pck_version": 216,
-  "changelog": "Pantalla Creditos y Licencias limpia sin notas internas ni rutas tecnicas"
+  "bin_version": 218,
+  "bin_version_name": "1.217",
+  "pck_version": 217,
+  "changelog": "Fix cráneo/espalda Operador Alfa, Hombreras Tácticas laterales, Lobby limpio con avatares grandes, Misiones/Competencias en START, Dual Deagle/SMG estilo o_s_s, agujeros de bala en vehículos en todas las armas, colisión en canchas/caminerías del parque, créditos de audio y purga caché NC"
 }
